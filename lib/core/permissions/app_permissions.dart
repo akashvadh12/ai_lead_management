@@ -55,12 +55,12 @@ class AppPermission {
     projectsUpdate: (group: 'Projects', label: 'Edit projects'),
     projectsManage: (group: 'Projects', label: 'Manage project team assignments'),
     projectsDelete: (group: 'Projects', label: 'Permanently delete projects'),
-    projectsShare: (group: 'Projects', label: 'Share projects with clients (Phase 6)'),
-    meetingsRecord: (group: 'Meetings', label: 'Record meetings (Phase 2)'),
-    meetingsView: (group: 'Meetings', label: 'View meetings (Phase 2)'),
-    recordingsDownload: (group: 'Meetings', label: 'Download recordings (Phase 2)'),
-    requirementsCreate: (group: 'Requirements', label: 'Create requirements (Phase 4)'),
-    requirementsUpdate: (group: 'Requirements', label: 'Update requirements (Phase 4)'),
+    projectsShare: (group: 'Projects', label: 'Share projects with clients'),
+    meetingsRecord: (group: 'Meetings', label: 'Record meetings'),
+    meetingsView: (group: 'Meetings', label: 'View meetings'),
+    recordingsDownload: (group: 'Meetings', label: 'Download recordings'),
+    requirementsCreate: (group: 'Requirements', label: 'Create requirements'),
+    requirementsUpdate: (group: 'Requirements', label: 'Update requirements'),
   };
 
   static List<String> get all => catalogue.keys.toList(growable: false);

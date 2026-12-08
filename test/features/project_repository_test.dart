@@ -69,7 +69,18 @@ void main() {
     expect(p.currency, 'USD');
     expect(p.technologies, ['Flutter', 'Firebase']);
     expect(p.leadId, 'l1');
-    await repo.deleteProject(orgId: 'org1', leadId: 'l1', projectId: id);
+    await ProjectRepository(db, callable, useCloudFunctions: true).deleteProject(orgId: 'org1', leadId: 'l1', projectId: id);
     expect(callable.calls.single.$1, 'deleteProject');
+  });
+
+  test('without Cloud Functions deleteProject removes analyses and the project client-side', () async {
+    final local = ProjectRepository(db, callable, useCloudFunctions: false);
+    final id = await create('org1', 'l1', 'Doomed');
+    final ref = db.doc('organizations/org1/leads/l1/projects/$id');
+    await ref.collection('aiAnalyses').doc('a1').set({'title': 'A'});
+    await local.deleteProject(orgId: 'org1', leadId: 'l1', projectId: id);
+    expect(callable.calls, isEmpty);
+    expect((await ref.get()).exists, isFalse);
+    expect((await ref.collection('aiAnalyses').get()).docs, isEmpty);
   });
 }

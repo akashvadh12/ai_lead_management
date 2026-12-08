@@ -1,18 +1,23 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../../app/app_config.dart';
 import '../../../core/firebase/callable_client.dart';
+import '../../../core/firebase/firestore_cascade.dart';
 import '../domain/lead.dart';
 import '../domain/lead_note.dart';
 
 /// Lead persistence. Create/update/archive/assign are direct Firestore writes
 /// validated by Security Rules (permission + field validation). Permanent
-/// deletion goes through the `deleteLead` function because sub-collections
-/// (notes, projects, …) must be removed in a controlled cascade.
+/// deletion cascades through notes, projects and their AI analyses: via the
+/// `deleteLead` function when Cloud Functions are deployed, otherwise as
+/// client-side batched deletes (allowed by the rules for `leads.delete`).
 class LeadRepository {
-  LeadRepository(this._db, this._callable);
+  LeadRepository(this._db, this._callable, {bool? useCloudFunctions})
+      : _useFunctions = useCloudFunctions ?? AppConfig.cloudFunctionsEnabled;
 
   final FirebaseFirestore _db;
   final CallableClient _callable;
+  final bool _useFunctions;
 
   CollectionReference<Map<String, dynamic>> _leads(String orgId) =>
       _db.collection('organizations').doc(orgId).collection('leads');
@@ -93,8 +98,24 @@ class LeadRepository {
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
-  Future<void> deleteLead({required String orgId, required String leadId}) =>
-      _callable.call('deleteLead', {'organizationId': orgId, 'leadId': leadId});
+  Future<void> deleteLead({required String orgId, required String leadId}) async {
+    if (_useFunctions) {
+      await _callable.call('deleteLead', {'organizationId': orgId, 'leadId': leadId});
+      return;
+    }
+    final lead = _leads(orgId).doc(leadId);
+    final refs = <DocumentReference<Map<String, dynamic>>>[];
+    final projects = await lead.collection('projects').get();
+    for (final project in projects.docs) {
+      final analyses = await project.reference.collection('aiAnalyses').get();
+      refs.addAll(analyses.docs.map((d) => d.reference));
+      refs.add(project.reference);
+    }
+    final notes = await lead.collection('notes').get();
+    refs.addAll(notes.docs.map((d) => d.reference));
+    refs.add(lead);
+    await deleteInBatches(_db, refs);
+  }
 
   // ---- Internal notes ----
 

@@ -1,16 +1,20 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../../app/app_config.dart';
 import '../../../core/firebase/callable_client.dart';
+import '../../../core/firebase/firestore_cascade.dart';
 import '../domain/project.dart';
 
 /// Project persistence. Projects live under their lead; organisation-wide
 /// lists use a collection-group query filtered by `organizationId` (rules
 /// verify membership from that field).
 class ProjectRepository {
-  ProjectRepository(this._db, this._callable);
+  ProjectRepository(this._db, this._callable, {bool? useCloudFunctions})
+      : _useFunctions = useCloudFunctions ?? AppConfig.cloudFunctionsEnabled;
 
   final FirebaseFirestore _db;
   final CallableClient _callable;
+  final bool _useFunctions;
 
   CollectionReference<Map<String, dynamic>> _projects(String orgId, String leadId) =>
       _db.collection('organizations').doc(orgId).collection('leads').doc(leadId).collection('projects');
@@ -112,6 +116,16 @@ class ProjectRepository {
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
-  Future<void> deleteProject({required String orgId, required String leadId, required String projectId}) =>
-      _callable.call('deleteProject', {'organizationId': orgId, 'leadId': leadId, 'projectId': projectId});
+  /// Deletes the project and its AI analyses: via the `deleteProject`
+  /// function when Cloud Functions are deployed, otherwise client-side
+  /// (analyses first, then the project, as the rules expect).
+  Future<void> deleteProject({required String orgId, required String leadId, required String projectId}) async {
+    if (_useFunctions) {
+      await _callable.call('deleteProject', {'organizationId': orgId, 'leadId': leadId, 'projectId': projectId});
+      return;
+    }
+    final project = _projects(orgId, leadId).doc(projectId);
+    final analyses = await project.collection('aiAnalyses').get();
+    await deleteInBatches(_db, [...analyses.docs.map((d) => d.reference), project]);
+  }
 }

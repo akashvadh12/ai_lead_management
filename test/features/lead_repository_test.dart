@@ -80,10 +80,26 @@ void main() {
     expect(archived.single.name, 'Three');
   });
 
-  test('deleteLead goes through the cascading Cloud Function', () async {
-    await repo.deleteLead(orgId: 'org1', leadId: 'l1');
+  test('deleteLead goes through the cascading Cloud Function when deployed', () async {
+    final withFunctions = LeadRepository(db, callable, useCloudFunctions: true);
+    await withFunctions.deleteLead(orgId: 'org1', leadId: 'l1');
     expect(callable.calls.single.$1, 'deleteLead');
     expect(callable.calls.single.$2, {'organizationId': 'org1', 'leadId': 'l1'});
+  });
+
+  test('without Cloud Functions deleteLead cascades client-side', () async {
+    final leadsRepo = LeadRepository(db, callable, useCloudFunctions: false);
+    final id = await leadsRepo.createLead(orgId: 'org1', uid: 'u1', input: const LeadInput(name: 'Gone'));
+    final lead = db.doc('organizations/org1/leads/$id');
+    await lead.collection('notes').doc('n1').set({'content': 'x'});
+    await lead.collection('projects').doc('p1').set({'name': 'P'});
+    await lead.collection('projects').doc('p1').collection('aiAnalyses').doc('a1').set({'title': 'A'});
+    await leadsRepo.deleteLead(orgId: 'org1', leadId: id);
+    expect(callable.calls, isEmpty);
+    expect((await lead.get()).exists, isFalse);
+    expect((await lead.collection('notes').get()).docs, isEmpty);
+    expect((await lead.collection('projects').get()).docs, isEmpty);
+    expect((await lead.collection('projects').doc('p1').collection('aiAnalyses').get()).docs, isEmpty);
   });
 
   test('notes are added newest first and can be deleted', () async {

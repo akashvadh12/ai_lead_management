@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../app/app_config.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/state_views.dart';
@@ -27,8 +28,10 @@ class RolePermissionsScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(16),
                 children: [
                   Text(
-                    'Permissions are enforced by the server (Security Rules and Cloud Functions). '
-                    'The owner always has every permission.',
+                    AppConfig.cloudFunctionsEnabled
+                        ? 'Permissions are enforced by the server. The owner always has every permission.'
+                        : 'Permissions are enforced by the server. The owner always has every permission. '
+                            'Editing roles needs Cloud Functions (Firebase Blaze plan), so roles are read-only for now.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),
@@ -44,7 +47,7 @@ class RolePermissionsScreen extends StatelessWidget {
                                 : '${_permissionsFor(org, role).length} of ${AppPermission.all.length} permissions',
                           ),
                           trailing: Icon(
-                            orgState.permissions.can(AppPermission.rolesManage) && orgState.permissions.canAssignRole(role)
+                            AppConfig.cloudFunctionsEnabled && orgState.permissions.can(AppPermission.rolesManage) && orgState.permissions.canAssignRole(role)
                                 ? Icons.edit_outlined
                                 : Icons.visibility_outlined,
                           ),
@@ -91,6 +94,7 @@ class _RoleEditorState extends State<_RoleEditor> {
     final current = _permissionsFor(org, widget.role).toSet();
     final selected = _selected ??= {...current};
     final editable = widget.role != OrgRole.owner &&
+        AppConfig.cloudFunctionsEnabled &&
         orgState.permissions.can(AppPermission.rolesManage) &&
         orgState.permissions.canAssignRole(widget.role);
     final groups = <String, List<String>>{};

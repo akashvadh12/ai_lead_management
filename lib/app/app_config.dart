@@ -38,6 +38,13 @@ class AppConfig {
   /// users can then add their own key in Settings → AI management.
   static const String geminiApiKey = String.fromEnvironment('GEMINI_API_KEY');
 
+  /// Whether the Cloud Functions in `functions/` are deployed. They need the
+  /// Firebase Blaze plan; on the free Spark plan they are not, so features
+  /// that depend on them (team invites, role changes, activity log) are hidden
+  /// and deletes run as client-side cascades allowed by the Security Rules.
+  /// Enable with `--dart-define=CLOUD_FUNCTIONS_ENABLED=true` after deploying.
+  static const bool cloudFunctionsEnabled = bool.fromEnvironment('CLOUD_FUNCTIONS_ENABLED');
+
   /// Page size used for list screens (leads, projects).
   static const int pageSize = 50;
 }

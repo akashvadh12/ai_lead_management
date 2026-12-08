@@ -4,9 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../core/errors/app_exception.dart';
-import '../../../core/permissions/app_permissions.dart';
-
 import '../../../core/firebase/callable_client.dart';
+import '../../../core/permissions/app_permissions.dart';
 import '../domain/invitation.dart';
 import '../domain/membership.dart';
 import '../domain/org_member.dart';
@@ -182,7 +181,9 @@ class OrganizationRepository {
   ).join();
 
   /// Direct update — Security Rules require `organization.manage` and only
-  /// allow profile fields to change.
+  /// allow profile fields to change. The caller's own membership mirror is
+  /// renamed in the same batch (without Cloud Functions nothing else would
+  /// propagate the new name to the organisation switcher).
   Future<void> updateProfile({
     required String orgId,
     required String uid,
@@ -192,8 +193,9 @@ class OrganizationRepository {
     required String phone,
     required String address,
     required String description,
-  }) {
-    return _orgs.doc(orgId).update({
+  }) async {
+    final batch = _db.batch();
+    batch.update(_orgs.doc(orgId), {
       'name': name.trim(),
       'industry': industry.trim(),
       'website': website.trim(),
@@ -203,6 +205,11 @@ class OrganizationRepository {
       'updatedAt': FieldValue.serverTimestamp(),
       'updatedBy': uid,
     });
+    batch.update(
+      _db.collection('users').doc(uid).collection('memberships').doc(orgId),
+      {'organizationName': name.trim()},
+    );
+    await batch.commit();
   }
 
   Future<void> acceptInvitation(Invitation invitation) =>

@@ -22,7 +22,9 @@ String describeError(Object error) {
       'unauthenticated' => 'Please sign in again.',
       'permission-denied' => message ?? 'You do not have permission to do that.',
       'unavailable' => 'Service unavailable. Check your connection and try again.',
-      'not-found' => message ?? 'The item no longer exists.',
+      // An undeployed callable reports NOT_FOUND / INTERNAL with no useful text.
+      'not-found' || 'internal' || 'unimplemented' =>
+        'This action needs Cloud Functions, which are not enabled for this workspace (Firebase Blaze plan required).',
       _ => message ?? 'Request failed (${error.code}).',
     };
   }

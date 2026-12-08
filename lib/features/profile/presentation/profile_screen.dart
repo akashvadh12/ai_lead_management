@@ -70,15 +70,7 @@ class ProfileScreen extends StatelessWidget {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => context.push(AppRoutes.team),
                   ),
-                if (p.can(AppPermission.membersView))
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.admin_panel_settings_outlined),
-                    title: const Text('Roles & permissions'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push(AppRoutes.roles),
-                  ),
-                if (p.can(AppPermission.activityView))
+                if (AppConfig.cloudFunctionsEnabled && p.can(AppPermission.activityView))
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.history),

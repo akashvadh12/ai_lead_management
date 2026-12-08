@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/app_config.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../core/utils/formatters.dart';
@@ -45,7 +46,7 @@ class _MemberDetails extends StatelessWidget {
     final orgState = context.watch<OrganizationCubit>().state;
     final me = orgState.permissions;
     final isMe = member.userId == orgState.uid;
-    final canManage = !isMe && me.canManageMemberWithRole(member.role);
+    final canManage = AppConfig.cloudFunctionsEnabled && !isMe && me.canManageMemberWithRole(member.role);
     final repo = context.read<TeamRepository>();
     final orgId = orgState.orgId;
     final theme = Theme.of(context);
@@ -165,7 +166,10 @@ class _MemberDetails extends StatelessWidget {
             ),
           ] else if (!isMe && me.can(AppPermission.membersManage))
             Text(
-              member.role == OrgRole.owner
+              !AppConfig.cloudFunctionsEnabled
+                  ? 'Changing roles or removing members needs Cloud Functions (Firebase Blaze plan), '
+                      'which are not enabled for this workspace yet.'
+                  : member.role == OrgRole.owner
                   ? 'The organization owner cannot be changed or removed.'
                   : 'You can only manage members whose role is below yours.',
               style: theme.textTheme.bodySmall,

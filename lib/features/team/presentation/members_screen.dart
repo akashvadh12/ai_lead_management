@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/app_config.dart';
 import '../../../app/app_stage.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
@@ -21,10 +22,20 @@ class MembersScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final orgState = context.watch<OrganizationCubit>().state;
-    final canInvite = orgState.permissions.can(AppPermission.membersInvite);
+    final canInvite = AppConfig.cloudFunctionsEnabled && orgState.permissions.can(AppPermission.membersInvite);
     final canView = orgState.permissions.can(AppPermission.membersView);
     final body = Scaffold(
-      appBar: AppBar(title: const Text('Team members')),
+      appBar: AppBar(
+        title: const Text('Team'),
+        actions: [
+          if (canView)
+            TextButton.icon(
+              onPressed: () => context.push(AppRoutes.roles),
+              icon: const Icon(Icons.admin_panel_settings_outlined, size: 20),
+              label: const Text('Roles'),
+            ),
+        ],
+      ),
       floatingActionButton: canInvite
           ? FloatingActionButton.extended(
               onPressed: () => showInviteMemberDialog(context),
@@ -47,6 +58,15 @@ class MembersScreen extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                     children: [
                       if (canInvite) const _PendingInvitations(),
+                      if (!AppConfig.cloudFunctionsEnabled && orgState.permissions.can(AppPermission.membersInvite))
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 16),
+                          child: InfoBanner(
+                            icon: Icons.info_outline,
+                            message: 'Inviting teammates and changing roles need Cloud Functions, which require the '
+                                'Firebase Blaze plan. They will appear here once the functions are deployed.',
+                          ),
+                        ),
                       Text('${members.length} member${members.length == 1 ? '' : 's'}',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 8),

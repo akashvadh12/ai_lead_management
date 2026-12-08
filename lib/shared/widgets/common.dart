@@ -221,3 +221,46 @@ class ContentWidth extends StatelessWidget {
     );
   }
 }
+
+/// Calm, inline notice (info / warning) used for plan limitations and hints.
+class InfoBanner extends StatelessWidget {
+  const InfoBanner({super.key, required this.message, this.icon = Icons.info_outline, this.title, this.action});
+  final String message;
+  final IconData icon;
+  final String? title;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: scheme.primary.withValues(alpha: 0.18)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: scheme.primary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (title != null) ...[
+                  Text(title!, style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 2),
+                ],
+                Text(message, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.4)),
+                if (action != null) ...[const SizedBox(height: 8), action!],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

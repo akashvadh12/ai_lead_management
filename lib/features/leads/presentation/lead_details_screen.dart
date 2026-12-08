@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../app/app_config.dart';
 import '../../../app/app_stage.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
@@ -48,7 +49,7 @@ class LeadDetailsScreen extends StatelessWidget {
             canViewAll: p.can(AppPermission.projectsView),
           ),
         ),
-        if (p.can(AppPermission.activityView))
+        if (AppConfig.cloudFunctionsEnabled && p.can(AppPermission.activityView))
           BlocProvider(create: (c) => LeadActivityCubit(c.read<ActivityRepository>(), orgId, leadId)),
       ],
       child: BlocBuilder<LeadCubit, ViewState<Lead?>>(
@@ -184,7 +185,7 @@ class _LeadDetailsView extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             _NotesSection(lead: lead),
-            if (p.can(AppPermission.activityView)) ...[
+            if (AppConfig.cloudFunctionsEnabled && p.can(AppPermission.activityView)) ...[
               const SizedBox(height: 16),
               const _ActivitySection(),
             ],

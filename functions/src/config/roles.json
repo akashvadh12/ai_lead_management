@@ -18,12 +18,12 @@
     { "key": "projects.update", "group": "Projects", "label": "Edit projects" },
     { "key": "projects.manage", "group": "Projects", "label": "Manage project team assignments" },
     { "key": "projects.delete", "group": "Projects", "label": "Permanently delete projects" },
-    { "key": "projects.share", "group": "Projects", "label": "Share projects with clients (Phase 6)" },
-    { "key": "meetings.record", "group": "Meetings", "label": "Record meetings (Phase 2)" },
-    { "key": "meetings.view", "group": "Meetings", "label": "View meetings (Phase 2)" },
-    { "key": "recordings.download", "group": "Meetings", "label": "Download recordings (Phase 2)" },
-    { "key": "requirements.create", "group": "Requirements", "label": "Create requirements (Phase 4)" },
-    { "key": "requirements.update", "group": "Requirements", "label": "Update requirements (Phase 4)" }
+    { "key": "projects.share", "group": "Projects", "label": "Share projects with clients" },
+    { "key": "meetings.record", "group": "Meetings", "label": "Record meetings" },
+    { "key": "meetings.view", "group": "Meetings", "label": "View meetings" },
+    { "key": "recordings.download", "group": "Meetings", "label": "Download recordings" },
+    { "key": "requirements.create", "group": "Requirements", "label": "Create requirements" },
+    { "key": "requirements.update", "group": "Requirements", "label": "Update requirements" }
   ],
   "roles": [
     { "key": "owner", "label": "Organization Owner", "rank": 0, "permissions": ["*"] },

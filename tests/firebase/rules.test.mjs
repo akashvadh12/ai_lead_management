@@ -145,6 +145,15 @@ describe('membership & roles are server-managed', () => {
     await assertFails(setDoc(doc(as('sales'), `users/sales/memberships/${ORG_B}`), { organizationId: ORG_B, role: 'owner' }));
   });
 
+  test('a member may rename only their own mirror, and only to the current organization name', async () => {
+    await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), `organizations/${ORG_A}`), { name: 'Org A Ltd' }));
+    await assertSucceeds(updateDoc(doc(as('sales'), `users/sales/memberships/${ORG_A}`), { organizationName: 'Org A Ltd' }));
+    await assertFails(updateDoc(doc(as('sales'), `users/sales/memberships/${ORG_A}`), { organizationName: 'Something else' }));
+    await assertFails(updateDoc(doc(as('sales'), `users/sales/memberships/${ORG_A}`), { organizationName: 'Org A Ltd', role: 'owner' }));
+    await assertFails(updateDoc(doc(as('sales'), `users/owner/memberships/${ORG_A}`), { organizationName: 'Org A Ltd' }));
+    await assertFails(updateDoc(doc(as('inactive'), `users/inactive/memberships/${ORG_A}`), { organizationName: 'Org A Ltd' }));
+  });
+
   test('users read only their own membership mirror', async () => {
     await assertSucceeds(getDocs(collection(as('sales'), 'users/sales/memberships')));
     await assertFails(getDocs(collection(as('sales'), 'users/owner/memberships')));
@@ -226,10 +235,30 @@ describe('leads', () => {
     await assertFails(updateDoc(doc(db, leadPath(ORG_A, 'lead1')), { status: 'proposal', updatedAt: serverTimestamp(), updatedBy: 'owner' }));
   });
 
-  test('archive requires leads.archive; delete is functions-only', async () => {
+  test('archive requires leads.archive; delete requires leads.delete', async () => {
     await assertFails(updateDoc(doc(as('sales'), leadPath(ORG_A, 'lead1')), { archived: true, updatedAt: serverTimestamp(), updatedBy: 'sales' }));
     await assertSucceeds(updateDoc(doc(as('admin'), leadPath(ORG_A, 'lead1')), { archived: true, updatedAt: serverTimestamp(), updatedBy: 'admin' }));
-    await assertFails(deleteDoc(doc(as('owner'), leadPath(ORG_A, 'lead1'))));
+    await assertFails(deleteDoc(doc(as('sales'), leadPath(ORG_A, 'lead1'))));
+    await assertFails(deleteDoc(doc(as('viewer'), leadPath(ORG_A, 'lead1'))));
+    await assertFails(deleteDoc(doc(as('bOwner'), leadPath(ORG_A, 'lead1'))));
+    await assertSucceeds(deleteDoc(doc(as('owner'), leadPath(ORG_A, 'lead1'))));
+  });
+
+  test('client-side cascade: owner deletes analyses, projects, notes, then the lead in batches', async () => {
+    const lead = leadPath(ORG_A, 'lead1');
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, `${lead}/notes/n1`), { content: 'x', authorId: 'sales', authorName: 'S', createdAt: new Date() });
+      await setDoc(doc(db, `${lead}/projects/p1/aiAnalyses/a1`), { createdBy: 'sales', createdAt: new Date() });
+    });
+    const db = as('owner');
+    const first = writeBatch(db);
+    first.delete(doc(db, `${lead}/projects/p1/aiAnalyses/a1`));
+    first.delete(doc(db, `${lead}/projects/p1`));
+    first.delete(doc(db, `${lead}/projects/p2`));
+    first.delete(doc(db, `${lead}/notes/n1`));
+    await assertSucceeds(first.commit());
+    await assertSucceeds(deleteDoc(doc(db, lead)));
   });
 
   test('read/list/count leads need leads.view', async () => {
@@ -293,9 +322,12 @@ describe('projects', () => {
     await assertFails(updateDoc(doc(as('bOwner'), `${projects}/p1`), { ...ok, overviewVersion: 2, updatedBy: 'bOwner' }));
   });
 
-  test('project sub-collections are read-only for clients; delete via functions', async () => {
+  test('project sub-collections are read-only for clients; delete requires projects.delete', async () => {
     await assertFails(setDoc(doc(as('owner'), `${projects}/p2/meetings/m2`), { title: 'x' }));
-    await assertFails(deleteDoc(doc(as('owner'), `${projects}/p1`)));
+    await assertFails(deleteDoc(doc(as('sales'), `${projects}/p1`)));
+    await assertFails(deleteDoc(doc(as('dev'), `${projects}/p2`)));
+    await assertFails(deleteDoc(doc(as('bOwner'), `${projects}/p1`)));
+    await assertSucceeds(deleteDoc(doc(as('owner'), `${projects}/p1`)));
   });
 });
 
