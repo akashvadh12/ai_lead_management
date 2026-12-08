@@ -79,20 +79,24 @@ class OrganizationRepository {
     final user = (_auth ?? FirebaseAuth.instance).currentUser;
     if (user == null) throw const AppException('Please sign in again.');
     final trimmedName = name.trim();
-    if (trimmedName.isEmpty)
+    if (trimmedName.isEmpty) {
       throw const AppException('Organization name is required.');
+    }
 
     final email = (user.email ?? '').toLowerCase();
     var displayName = user.displayName ?? '';
     try {
       final profile = await _db.collection('users').doc(user.uid).get();
       final stored = profile.data()?['name'];
-      if (stored is String && stored.trim().isNotEmpty)
+      if (stored is String && stored.trim().isNotEmpty) {
         displayName = stored.trim();
+      }
     } catch (_) {
       // Fall back to the Auth display name.
     }
-    if (displayName.isEmpty) displayName = email.split('@').first;
+    if (displayName.isEmpty) {
+      displayName = email.split('@').first;
+    }
 
     final orgRef = _orgs.doc();
     final now = FieldValue.serverTimestamp();
