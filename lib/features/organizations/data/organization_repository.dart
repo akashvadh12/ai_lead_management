@@ -166,7 +166,9 @@ class OrganizationRepository {
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
         .replaceAll(RegExp(r'^-+|-+$'), '');
-    if (slug.isEmpty) return 'org';
+    if (slug.isEmpty) {
+      return 'org';
+    }
     return slug.length > 60 ? slug.substring(0, 60) : slug;
   }
 
