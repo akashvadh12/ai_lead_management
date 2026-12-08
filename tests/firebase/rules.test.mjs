@@ -275,7 +275,7 @@ describe('projects', () => {
     await assertSucceeds(getDoc(doc(db, `${projects}/p2/meetings/m1`)));
   });
 
-  test('team assignment requires projects.manage; overview is server-only', async () => {
+  test('team assignment requires projects.manage; overview only with a version bump', async () => {
     await assertFails(updateDoc(doc(as('sales'), `${projects}/p1`), { assignedTeam: ['sales'], updatedAt: serverTimestamp(), updatedBy: 'sales' }));
     await assertSucceeds(updateDoc(doc(as('admin'), `${projects}/p1`), { assignedTeam: ['dev'], updatedAt: serverTimestamp(), updatedBy: 'admin' }));
     await assertFails(updateDoc(doc(as('owner'), `${projects}/p1`), { overview: 'x', updatedAt: serverTimestamp(), updatedBy: 'owner' }));
@@ -283,9 +283,67 @@ describe('projects', () => {
     await assertFails(updateDoc(doc(as('dev'), `${projects}/p2`), { status: 'testing', updatedAt: serverTimestamp(), updatedBy: 'dev' }));
   });
 
+  test('AI overview: projects.update replaces overview with overviewVersion + 1 only', async () => {
+    const ok = { overview: 'Hospital website overview', overviewVersion: 1, updatedAt: serverTimestamp(), updatedBy: 'sales' };
+    await assertSucceeds(updateDoc(doc(as('sales'), `${projects}/p1`), ok));
+    await assertFails(updateDoc(doc(as('sales'), `${projects}/p1`), { ...ok, overviewVersion: 5 }));
+    await assertFails(updateDoc(doc(as('viewer'), `${projects}/p1`), { ...ok, overviewVersion: 2, updatedBy: 'viewer' }));
+    await assertFails(updateDoc(doc(as('sales'), `${projects}/p1`), { overview: 'x', overviewVersion: 2, status: 'planning', updatedAt: serverTimestamp(), updatedBy: 'sales' }));
+    await assertFails(updateDoc(doc(as('sales'), `${projects}/p1`), { overview: 'x'.repeat(20001), overviewVersion: 2, updatedAt: serverTimestamp(), updatedBy: 'sales' }));
+    await assertFails(updateDoc(doc(as('bOwner'), `${projects}/p1`), { ...ok, overviewVersion: 2, updatedBy: 'bOwner' }));
+  });
+
   test('project sub-collections are read-only for clients; delete via functions', async () => {
     await assertFails(setDoc(doc(as('owner'), `${projects}/p2/meetings/m2`), { title: 'x' }));
     await assertFails(deleteDoc(doc(as('owner'), `${projects}/p1`)));
+  });
+});
+
+describe('AI analyses', () => {
+  const projects = `${leadPath(ORG_A, 'lead1')}/projects`;
+  const analysis = (uid, overrides = {}) => ({
+    organizationId: ORG_A, leadId: 'lead1', projectId: 'p1', title: 'Kickoff call', sourceType: 'audio',
+    sourceFileName: 'kickoff.m4a', language: 'hinglish', provider: 'gemini', transcriptionModel: 'gemini-2.5-flash',
+    analysisModel: 'gemini-2.5-flash',
+    transcript: { fullText: 'Client: We need a hospital website.', language: 'Hinglish', speakers: ['Client'],
+      segments: [{ start: 0, end: 4, speaker: 'Client', text: 'We need a hospital website.' }], voiceAnalysis: null },
+    analysis: { summary: 'Hospital website', requirements: [{ title: 'Doctor profiles', status: 'confirmed' }] },
+    createdBy: uid, createdByName: uid, createdAt: serverTimestamp(), ...overrides,
+  });
+
+  test('meetings.record can create a valid analysis; others cannot', async () => {
+    await assertSucceeds(setDoc(doc(as('sales'), `${projects}/p1/aiAnalyses/a1`), analysis('sales')));
+    await assertFails(setDoc(doc(as('viewer'), `${projects}/p1/aiAnalyses/a2`), analysis('viewer')));
+    await assertFails(setDoc(doc(as('dev'), `${projects}/p2/aiAnalyses/a3`), analysis('dev', { projectId: 'p2' })));
+    await assertFails(setDoc(doc(as('bOwner'), `${projects}/p1/aiAnalyses/a4`), analysis('bOwner')));
+  });
+
+  test('analysis validation rejects spoofing and bad data', async () => {
+    const db = as('sales');
+    await assertFails(setDoc(doc(db, `${projects}/p1/aiAnalyses/b1`), analysis('owner')));
+    await assertFails(setDoc(doc(db, `${projects}/p1/aiAnalyses/b2`), analysis('sales', { organizationId: ORG_B })));
+    await assertFails(setDoc(doc(db, `${projects}/p1/aiAnalyses/b3`), analysis('sales', { projectId: 'p2' })));
+    await assertFails(setDoc(doc(db, `${projects}/p1/aiAnalyses/b4`), analysis('sales', { provider: 'other' })));
+    await assertFails(setDoc(doc(db, `${projects}/p1/aiAnalyses/b5`), analysis('sales', { apiKey: 'secret' })));
+    await assertFails(setDoc(doc(db, `${projects}/p1/aiAnalyses/b6`), analysis('sales', { transcript: { fullText: '' } })));
+    await assertFails(setDoc(doc(db, `${projects}/p1/aiAnalyses/b7`), analysis('sales', { title: '' })));
+  });
+
+  test('project readers can read; analyses are immutable; author or projects.manage can delete', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, `${projects}/p1/aiAnalyses/x1`), { ...analysis('sales'), createdAt: new Date() });
+      await setDoc(doc(db, `${projects}/p1/aiAnalyses/x2`), { ...analysis('sales'), createdAt: new Date() });
+      await setDoc(doc(db, `${projects}/p2/aiAnalyses/x3`), { ...analysis('owner', { projectId: 'p2' }), createdAt: new Date() });
+    });
+    await assertSucceeds(getDocs(query(collection(as('viewer'), `${projects}/p1/aiAnalyses`), orderBy('createdAt', 'desc'))));
+    await assertSucceeds(getDoc(doc(as('dev'), `${projects}/p2/aiAnalyses/x3`)));
+    await assertFails(getDoc(doc(as('dev'), `${projects}/p1/aiAnalyses/x1`)));
+    await assertFails(getDoc(doc(as('bOwner'), `${projects}/p1/aiAnalyses/x1`)));
+    await assertFails(updateDoc(doc(as('sales'), `${projects}/p1/aiAnalyses/x1`), { title: 'Changed' }));
+    await assertFails(deleteDoc(doc(as('viewer'), `${projects}/p1/aiAnalyses/x1`)));
+    await assertSucceeds(deleteDoc(doc(as('sales'), `${projects}/p1/aiAnalyses/x1`)));
+    await assertSucceeds(deleteDoc(doc(as('admin'), `${projects}/p1/aiAnalyses/x2`)));
   });
 });
 

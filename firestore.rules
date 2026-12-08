@@ -272,7 +272,50 @@ service cloud.firestore {
             && (can(orgId, 'projects.update')
                 || request.resource.data.diff(resource.data).affectedKeys()
                      .hasOnly(['assignedTeam', 'updatedAt', 'updatedBy']));
+          // AI-maintained overview: replaced as a whole with a version bump
+          // (generated on-device from the project's saved AI analyses).
+          allow update: if can(orgId, 'projects.update')
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['overview', 'overviewVersion', 'updatedAt', 'updatedBy'])
+            && str(incoming().overview, 20000)
+            && incoming().overviewVersion == resource.data.overviewVersion + 1
+            && stamped();
           allow delete: if false;
+
+          // AI analyses (transcript + meeting intelligence) created on-device
+          // with the Gemini API. Readable by project readers (also covered by
+          // the sub-collection rule below), created with meetings.record,
+          // immutable, deletable by the author or projects.manage.
+          match /aiAnalyses/{analysisId} {
+            function project() {
+              return get(/databases/$(database)/documents/organizations/$(orgId)/leads/$(leadId)/projects/$(projectId)).data;
+            }
+            function validAnalysis(d) {
+              return d.keys().hasOnly(['organizationId', 'leadId', 'projectId', 'title', 'sourceType', 'sourceFileName',
+                       'language', 'provider', 'transcriptionModel', 'analysisModel', 'transcript', 'analysis',
+                       'createdBy', 'createdByName', 'createdAt'])
+                && d.keys().hasAll(['organizationId', 'leadId', 'projectId', 'title', 'sourceType', 'language',
+                       'provider', 'analysisModel', 'transcript', 'analysis', 'createdBy', 'createdAt'])
+                && d.organizationId == orgId && d.leadId == leadId && d.projectId == projectId
+                && nonEmpty(d.title, 200)
+                && d.sourceType in ['audio', 'text']
+                && str(d.get('sourceFileName', ''), 300)
+                && d.language in ['auto', 'en', 'hi', 'hinglish']
+                && d.provider in ['gemini']
+                && nonEmpty(d.analysisModel, 100) && optStr(d.get('transcriptionModel', null), 100)
+                && d.transcript is map && nonEmpty(d.transcript.get('fullText', ''), 300000)
+                && d.transcript.get('segments', []) is list && d.transcript.get('segments', []).size() <= 1500
+                && d.analysis is map
+                && str(d.get('createdByName', ''), 200);
+            }
+            allow read: if canReadProject(orgId, project());
+            allow create: if can(orgId, 'meetings.record') && canReadProject(orgId, project())
+              && validAnalysis(incoming())
+              && incoming().createdBy == uid() && incoming().createdAt == request.time;
+            allow update: if false;
+            allow delete: if canReadProject(orgId, project())
+              && (resource.data.createdBy == uid() || can(orgId, 'projects.manage'));
+          }
 
           // Phase 2+ data (meetings, recordings, transcripts, requirements, …):
           // readable by members who can read the project, written by functions only.

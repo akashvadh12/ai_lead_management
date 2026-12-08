@@ -33,10 +33,68 @@ Analytics, App Check, org logo upload, email delivery of invitations
 (invitees see pending invitations in the app after signing in with the
 invited email).
 
+## AI (Gemini) — transcripts, voice analysis, meeting intelligence ✅
+
+| Feature | Where in the app |
+|---|---|
+| Transcript from an audio file (English / Hindi / Hinglish), timestamped segments, speaker labels | Project → **AI** tab → **New AI analysis** → *Audio file* |
+| Voice analysis from the audio (mood, energy, each speaker's tone, role and talk share) | Analysis → *Insights* → "Tone & voice analysis" |
+| Meeting intelligence (spec §10): summary, key points, sentiment, objectives, requirements (Confirmed vs Suggested, category, priority), decisions, action items, pending questions, budget, timeline, deliverables, tech stack, integrations, design preferences, risks, dependencies, scope changes | Analysis → *Insights* |
+| Analyse a pasted / typed transcript or notes | **New AI analysis** → *Paste transcript* |
+| Consolidated project overview generated from all saved analyses (versioned) | Project → *Overview* → **Generate / Refresh overview with AI** |
+| AI management: provider, separate transcription and analysis models (live list from the provider, custom model id), your own API key (verified, stored securely on the device), test connection, remove key | Profile → Settings → **AI management** |
+
+How it works
+
+- `lib/features/ai_analysis/` — `data/gemini_client.dart` (Gemini REST:
+  list models, `generateContent` with JSON schema output, resumable Files API
+  upload for audio over 14 MB, typed errors, retries with backoff),
+  `data/ai_service.dart` (transcribe / analyse / overview / test connection;
+  falls back to another model if the selected one is overloaded),
+  `data/ai_prompts.dart` (prompts + response schemas),
+  `data/ai_settings_repository.dart` (models in SharedPreferences, user key in
+  `flutter_secure_storage`), `data/ai_analysis_repository.dart` (Firestore).
+- Results are saved to
+  `organizations/{orgId}/leads/{leadId}/projects/{projectId}/aiAnalyses/{id}`
+  (transcript + analysis). Rules: project readers can read; `meetings.record`
+  can create (validated, tenant-checked); documents are immutable; the author
+  or `projects.manage` can delete. The project overview can be replaced by
+  `projects.update` only with `overviewVersion + 1`.
+- Supported audio: wav, mp3, aiff, aac, ogg/opus, flac, m4a/mp4, webm, up to
+  100 MB.
+
+### API key setup
+
+1. `cp .env.example .env` and set `GEMINI_API_KEY=...` (get a key at
+   https://aistudio.google.com/apikey). `.env` is git-ignored.
+2. Run with the key compiled in:
+   ```bash
+   flutter run --dart-define-from-file=.env
+   flutter build apk --debug --dart-define-from-file=.env
+   flutter build web --dart-define-from-file=.env
+   ```
+   VS Code (`.vscode/launch.json`) and the Android Studio `main.dart` run
+   configuration already pass `--dart-define-from-file=.env`. The `.env` file
+   must exist when that flag is used (an empty `GEMINI_API_KEY=` is fine).
+3. Without a build-time key, each user can add their own key in
+   **Profile → AI management**. Key precedence: the user's own key (this
+   device) → the `.env` default → none. The key in use is shown masked.
+
+Security note: calls go directly from the app to Gemini, so a key compiled in
+from `.env` is embedded in the app binary / web bundle and can be extracted.
+That is acceptable for development and internal builds; for a public release
+move AI calls to Cloud Functions (requires the Blaze plan) and keep the key in
+Secret Manager, as the spec recommends. Restrict the key in Google Cloud
+Console (API restriction: Generative Language API; app/website restrictions).
+
+Optional live test (uses quota):
+`flutter test test/live --dart-define-from-file=.env --dart-define=RUN_LIVE_AI=true --dart-define=LIVE_AI_AUDIO=/path/to/meeting.m4a`
+
 ## Tech
 
 - Flutter 3.47 / Dart 3.13, Material 3
 - `flutter_bloc` (Cubit) + `equatable`, `go_router`
+- AI: Google Gemini API over REST (`http`), `file_picker`, `flutter_secure_storage`
 - Firebase: Auth (email/password), Cloud Firestore, Cloud Functions v2
   (TypeScript, Node 22, region `us-central1`)
 - Tests: `flutter_test`, `bloc_test`, `fake_cloud_firestore`,
@@ -60,6 +118,7 @@ lib/
     dashboard/                  aggregate counts
     activity/                   activity log
     profile/                    profile, theme, org switch, logout
+    ai_analysis/                Gemini client, AI service, AI settings, project AI tab, analyses
 functions/                      Cloud Functions (TypeScript); src/config/roles.json is the
                                 canonical role/permission catalogue
 firestore.rules, firestore.indexes.json, storage.rules, firebase.json, .firebaserc
@@ -127,7 +186,7 @@ emulator log / UI.
 ### Run against the real project
 
 ```bash
-flutter run            # uses lib/firebase_options.dart (project ai-lead-management-14396)
+flutter run --dart-define-from-file=.env   # uses lib/firebase_options.dart (project ai-lead-management-14396)
 ```
 
 If `firebase_options.dart` is missing or invalid the app shows a
@@ -137,8 +196,8 @@ If `firebase_options.dart` is missing or invalid the app shows a
 
 ```bash
 flutter analyze
-flutter test                       # 40 unit/widget tests
-bash scripts/test_firebase.sh      # functions unit (12) + rules (25) + functions e2e (14) on emulators
+flutter test                       # 64 unit/widget tests (+3 opt-in live AI tests, skipped by default)
+bash scripts/test_firebase.sh      # functions unit + rules (37) + functions e2e (14) on emulators
 ```
 
 ## Connecting Firebase (project `ai-lead-management-14396`)
@@ -208,8 +267,11 @@ google-services files. The emulator project id `demo-lead-intel` appears in
 
 ## Remaining work (next phases)
 
-- Phase 2: meetings (upload/record), Storage rules, transcripts
-- Phase 3: AI processing (transcription, overview generation/versioning, insights)
+- Phase 2: meetings (in-app recording, upload to Storage), Storage rules,
+  transcript editing and version history
+- Phase 3: move AI calls server-side (Cloud Functions + Secret Manager, needs
+  Blaze), automatic processing after upload, requirements/decisions tabs fed
+  from analyses
 - Phase 4: requirements, tasks, documents, notifications (FCM), invitation emails
 - Hardening: App Check, Crashlytics, Analytics, org logo upload, server-side
   full-text search (current lead search filters the loaded page client-side;
