@@ -30,7 +30,11 @@ class OrganizationSelectScreen extends StatelessWidget {
         title: const Text('Organizations'),
         automaticallyImplyLeading: false,
         leading: canGoBack
-            ? IconButton(icon: const Icon(Icons.close), tooltip: 'Close', onPressed: () => context.go(AppRoutes.home))
+            ? IconButton(
+                icon: const Icon(Icons.close),
+                tooltip: 'Close',
+                onPressed: () => context.go(AppRoutes.home),
+              )
             : null,
         actions: [
           TextButton.icon(
@@ -44,8 +48,8 @@ class OrganizationSelectScreen extends StatelessWidget {
         state: !orgState.membershipsLoaded
             ? const ViewLoading()
             : orgState.error != null && orgState.memberships.isEmpty
-                ? ViewFailure(orgState.error!)
-                : ViewData(orgState.memberships),
+            ? ViewFailure(orgState.error!)
+            : ViewData(orgState.memberships),
         onRetry: () => context.read<OrganizationCubit>().retry(),
         data: (list) {
           final pending = orgState.invitations;
@@ -55,7 +59,8 @@ class OrganizationSelectScreen extends StatelessWidget {
             return EmptyState(
               icon: Icons.apartment_outlined,
               title: 'Welcome to ${AppConfig.appName}',
-              message: 'Create an organization for your company, or ask your admin to invite '
+              message:
+                  'Create an organization for your company, or ask your admin to invite '
                   '${email ?? 'you'}.',
               action: FilledButton.icon(
                 onPressed: () => context.push(AppRoutes.createOrganization),
@@ -69,13 +74,20 @@ class OrganizationSelectScreen extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               children: [
                 if (pending.isNotEmpty) ...[
-                  Text('Invitations', style: Theme.of(context).textTheme.titleMedium),
+                  Text(
+                    'Invitations',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                   const SizedBox(height: 8),
-                  for (final invitation in pending) _InvitationCard(invitation: invitation),
+                  for (final invitation in pending)
+                    _InvitationCard(invitation: invitation),
                   const SizedBox(height: 16),
                 ],
                 if (active.isNotEmpty) ...[
-                  Text('Your organizations', style: Theme.of(context).textTheme.titleMedium),
+                  Text(
+                    'Your organizations',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                   const SizedBox(height: 8),
                   for (final m in active)
                     Padding(
@@ -89,7 +101,9 @@ class OrganizationSelectScreen extends StatelessWidget {
                               ? const StatusChip(label: 'Current')
                               : const Icon(Icons.chevron_right),
                           onTap: () async {
-                            await context.read<OrganizationCubit>().select(m.organizationId);
+                            await context.read<OrganizationCubit>().select(
+                              m.organizationId,
+                            );
                             if (context.mounted) context.go(AppRoutes.home);
                           },
                         ),
@@ -104,7 +118,9 @@ class OrganizationSelectScreen extends StatelessWidget {
                         enabled: false,
                         leading: NameAvatar(name: m.organizationName),
                         title: Text(m.organizationName),
-                        subtitle: const Text('Your access has been deactivated'),
+                        subtitle: const Text(
+                          'Your access has been deactivated',
+                        ),
                       ),
                     ),
                 ],
@@ -138,7 +154,10 @@ class _InvitationCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(invitation.organizationName, style: Theme.of(context).textTheme.titleMedium),
+              Text(
+                invitation.organizationName,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
               const SizedBox(height: 4),
               Text(
                 'Invited as ${invitation.role.label}'
@@ -151,7 +170,10 @@ class _InvitationCard extends StatelessWidget {
                   BusyButton(
                     label: 'Decline',
                     outlined: true,
-                    onPressed: () => runGuarded(context, () => repo.declineInvitation(invitation)),
+                    onPressed: () => runGuarded(
+                      context,
+                      () => repo.declineInvitation(invitation),
+                    ),
                   ),
                   const SizedBox(width: 8),
                   BusyButton(
@@ -166,7 +188,9 @@ class _InvitationCard extends StatelessWidget {
                         if (!context.mounted) return;
                         final organizations = context.read<OrganizationCubit>();
                         await organizations.select(invitation.organizationId);
-                        await organizations.waitUntilActive(invitation.organizationId);
+                        await organizations.waitUntilActive(
+                          invitation.organizationId,
+                        );
                         if (context.mounted) context.go(AppRoutes.home);
                       }
                     },

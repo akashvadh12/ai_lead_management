@@ -20,7 +20,8 @@ class Membership {
 
   bool get isActive => status == 'active';
 
-  factory Membership.fromMap(String id, Map<String, dynamic> data) => Membership(
+  factory Membership.fromMap(String id, Map<String, dynamic> data) =>
+      Membership(
         organizationId: id,
         organizationName: asString(data['organizationName'], 'Organization'),
         role: OrgRole.fromKey(asNullableString(data['role'])),

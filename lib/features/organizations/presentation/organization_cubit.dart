@@ -23,7 +23,10 @@ String? resolveActiveOrganization({
   required String? selected,
   required String? lastUsed,
 }) {
-  final active = memberships.where((m) => m.isActive).map((m) => m.organizationId).toList();
+  final active = memberships
+      .where((m) => m.isActive)
+      .map((m) => m.organizationId)
+      .toList();
   if (selected != null && active.contains(selected)) return selected;
   if (lastUsed != null && active.contains(lastUsed)) return lastUsed;
   if (active.length == 1) return active.single;
@@ -59,14 +62,16 @@ class OrganizationState extends Equatable {
 
   /// True while we cannot yet tell whether/which organisation is active.
   bool get isResolving =>
-      uid != null && (!membershipsLoaded || (activeOrganizationId != null && !memberLoaded));
+      uid != null &&
+      (!membershipsLoaded || (activeOrganizationId != null && !memberLoaded));
 
   /// Effective permissions in the active organisation. UI gating only — the
   /// backend re-validates every operation.
   PermissionSet get permissions => member?.permissionSet ?? PermissionSet.none;
 
   /// Throws if used outside an organisation context.
-  String get orgId => activeOrganizationId ?? (throw StateError('No active organization'));
+  String get orgId =>
+      activeOrganizationId ?? (throw StateError('No active organization'));
 
   OrganizationState copyWith({
     bool? membershipsLoaded,
@@ -78,38 +83,44 @@ class OrganizationState extends Equatable {
     Organization? Function()? organization,
     OrgMember? Function()? member,
     bool? memberLoaded,
-  }) =>
-      OrganizationState(
-        uid: uid,
-        membershipsLoaded: membershipsLoaded ?? this.membershipsLoaded,
-        error: error != null ? error() : this.error,
-        memberships: memberships ?? this.memberships,
-        invitations: invitations ?? this.invitations,
-        selectedId: selectedId != null ? selectedId() : this.selectedId,
-        activeOrganizationId: activeOrganizationId != null ? activeOrganizationId() : this.activeOrganizationId,
-        organization: organization != null ? organization() : this.organization,
-        member: member != null ? member() : this.member,
-        memberLoaded: memberLoaded ?? this.memberLoaded,
-      );
+  }) => OrganizationState(
+    uid: uid,
+    membershipsLoaded: membershipsLoaded ?? this.membershipsLoaded,
+    error: error != null ? error() : this.error,
+    memberships: memberships ?? this.memberships,
+    invitations: invitations ?? this.invitations,
+    selectedId: selectedId != null ? selectedId() : this.selectedId,
+    activeOrganizationId: activeOrganizationId != null
+        ? activeOrganizationId()
+        : this.activeOrganizationId,
+    organization: organization != null ? organization() : this.organization,
+    member: member != null ? member() : this.member,
+    memberLoaded: memberLoaded ?? this.memberLoaded,
+  );
 
   @override
   List<Object?> get props => [
-        uid,
-        membershipsLoaded,
-        error,
-        memberships.map((m) => '${m.organizationId}:${m.organizationName}:${m.role.key}:${m.status}').join('|'),
-        invitations.map((i) => i.id).join('|'),
-        selectedId,
-        activeOrganizationId,
-        organization?.name,
-        organization?.updatedAt,
-        organization?.memberCount,
-        organization?.rolePermissions.toString(),
-        member?.role,
-        member?.status,
-        member?.permissions.join(','),
-        memberLoaded,
-      ];
+    uid,
+    membershipsLoaded,
+    error,
+    memberships
+        .map(
+          (m) =>
+              '${m.organizationId}:${m.organizationName}:${m.role.key}:${m.status}',
+        )
+        .join('|'),
+    invitations.map((i) => i.id).join('|'),
+    selectedId,
+    activeOrganizationId,
+    organization?.name,
+    organization?.updatedAt,
+    organization?.memberCount,
+    organization?.rolePermissions.toString(),
+    member?.role,
+    member?.status,
+    member?.permissions.join(','),
+    memberLoaded,
+  ];
 }
 
 /// Tracks the user's memberships, pending invitations and the active
@@ -120,11 +131,11 @@ class OrganizationCubit extends Cubit<OrganizationState> {
     required AuthRepository authRepository,
     required SessionCubit session,
     required SharedPreferences preferences,
-  })  : _repository = repository, // ignore: prefer_initializing_formals
-        _authRepository = authRepository, // ignore: prefer_initializing_formals
-        _session = session,
-        _prefs = preferences,
-        super(const OrganizationState()) {
+  }) : _repository = repository, // ignore: prefer_initializing_formals
+       _authRepository = authRepository, // ignore: prefer_initializing_formals
+       _session = session,
+       _prefs = preferences,
+       super(const OrganizationState()) {
     _sessionSub = session.stream.listen(_onSession);
     _onSession(session.state);
   }
@@ -148,23 +159,41 @@ class OrganizationCubit extends Cubit<OrganizationState> {
     if (uid != state.uid) {
       _cancelAll();
       _invitationsKey = null;
-      emit(OrganizationState(uid: uid, selectedId: uid == null ? null : _prefs.getString(_prefKey(uid))));
+      emit(
+        OrganizationState(
+          uid: uid,
+          selectedId: uid == null ? null : _prefs.getString(_prefKey(uid)),
+        ),
+      );
       if (uid != null) {
-        _membershipsSub = _repository.watchMemberships(uid).listen(
-              (list) => _resolve(state.copyWith(memberships: list, membershipsLoaded: true, error: () => null)),
-              onError: (Object e) => emit(state.copyWith(membershipsLoaded: true, error: () => e)),
+        _membershipsSub = _repository
+            .watchMemberships(uid)
+            .listen(
+              (list) => _resolve(
+                state.copyWith(
+                  memberships: list,
+                  membershipsLoaded: true,
+                  error: () => null,
+                ),
+              ),
+              onError: (Object e) =>
+                  emit(state.copyWith(membershipsLoaded: true, error: () => e)),
             );
       }
     }
     // Invitations need a verified email (enforced by Security Rules too).
     final email = session.email;
-    final key = uid != null && session.emailVerified && email != null ? '$uid:$email' : null;
+    final key = uid != null && session.emailVerified && email != null
+        ? '$uid:$email'
+        : null;
     if (key != _invitationsKey) {
       _invitationsKey = key;
       _invitationsSub?.cancel();
       _invitationsSub = null;
       if (key != null) {
-        _invitationsSub = _repository.watchMyInvitations(email!).listen(
+        _invitationsSub = _repository
+            .watchMyInvitations(email!)
+            .listen(
               (list) => emit(state.copyWith(invitations: list)),
               onError: (_) => emit(state.copyWith(invitations: const [])),
             );
@@ -191,21 +220,34 @@ class OrganizationCubit extends Cubit<OrganizationState> {
     }
     _orgSub?.cancel();
     _memberSub?.cancel();
-    emit(next.copyWith(
-      activeOrganizationId: () => active,
-      organization: () => null,
-      member: () => null,
-      memberLoaded: false,
-    ));
+    emit(
+      next.copyWith(
+        activeOrganizationId: () => active,
+        organization: () => null,
+        member: () => null,
+        memberLoaded: false,
+      ),
+    );
     final uid = next.uid;
     if (active == null || uid == null) return;
-    _orgSub = _repository.watchOrganization(active).listen(
+    _orgSub = _repository
+        .watchOrganization(active)
+        .listen(
           (org) => emit(state.copyWith(organization: () => org)),
           onError: (Object e) => emit(state.copyWith(error: () => e)),
         );
-    _memberSub = _repository.watchMember(active, uid).listen(
-          (member) => emit(state.copyWith(member: () => member, memberLoaded: true)),
-          onError: (Object e) => emit(state.copyWith(member: () => null, memberLoaded: true, error: () => e)),
+    _memberSub = _repository
+        .watchMember(active, uid)
+        .listen(
+          (member) =>
+              emit(state.copyWith(member: () => member, memberLoaded: true)),
+          onError: (Object e) => emit(
+            state.copyWith(
+              member: () => null,
+              memberLoaded: true,
+              error: () => e,
+            ),
+          ),
         );
   }
 
@@ -229,8 +271,12 @@ class OrganizationCubit extends Cubit<OrganizationState> {
   /// After creating/joining an organisation the membership mirror arrives via a
   /// snapshot shortly after the function returns. Wait for it (and the member
   /// document) before navigating so the router does not bounce back.
-  Future<void> waitUntilActive(String organizationId, {Duration timeout = const Duration(seconds: 8)}) async {
-    bool ready(OrganizationState s) => s.activeOrganizationId == organizationId && s.memberLoaded;
+  Future<void> waitUntilActive(
+    String organizationId, {
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    bool ready(OrganizationState s) =>
+        s.activeOrganizationId == organizationId && s.memberLoaded;
     if (ready(state)) return;
     try {
       await stream.firstWhere(ready).timeout(timeout);

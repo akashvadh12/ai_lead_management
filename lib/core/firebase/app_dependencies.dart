@@ -30,10 +30,12 @@ class AppDependencies {
   factory AppDependencies.firebase() {
     final auth = FirebaseAuth.instance;
     final db = FirebaseFirestore.instance;
-    final callable = FirebaseCallableClient(FirebaseFunctions.instanceFor(region: AppConfig.functionsRegion));
+    final callable = FirebaseCallableClient(
+      FirebaseFunctions.instanceFor(region: AppConfig.functionsRegion),
+    );
     return AppDependencies(
       auth: AuthRepository(auth, db),
-      organizations: OrganizationRepository(db, callable),
+      organizations: OrganizationRepository(db, callable, auth),
       team: TeamRepository(db, callable),
       leads: LeadRepository(db, callable),
       projects: ProjectRepository(db, callable),
@@ -51,15 +53,15 @@ class AppDependencies {
   final DashboardRepository dashboard;
 
   Widget provide({required Widget child}) => MultiRepositoryProvider(
-        providers: [
-          RepositoryProvider.value(value: auth),
-          RepositoryProvider.value(value: organizations),
-          RepositoryProvider.value(value: team),
-          RepositoryProvider.value(value: leads),
-          RepositoryProvider.value(value: projects),
-          RepositoryProvider.value(value: activity),
-          RepositoryProvider.value(value: dashboard),
-        ],
-        child: child,
-      );
+    providers: [
+      RepositoryProvider.value(value: auth),
+      RepositoryProvider.value(value: organizations),
+      RepositoryProvider.value(value: team),
+      RepositoryProvider.value(value: leads),
+      RepositoryProvider.value(value: projects),
+      RepositoryProvider.value(value: activity),
+      RepositoryProvider.value(value: dashboard),
+    ],
+    child: child,
+  );
 }

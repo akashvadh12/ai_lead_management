@@ -25,11 +25,13 @@ class Invitation {
   final DateTime? createdAt;
   final DateTime? expiresAt;
 
-  bool isExpired([DateTime? now]) => expiresAt != null && expiresAt!.isBefore(now ?? DateTime.now());
+  bool isExpired([DateTime? now]) =>
+      expiresAt != null && expiresAt!.isBefore(now ?? DateTime.now());
 
   bool get isPending => status == 'pending' && !isExpired();
 
-  factory Invitation.fromMap(String id, Map<String, dynamic> data) => Invitation(
+  factory Invitation.fromMap(String id, Map<String, dynamic> data) =>
+      Invitation(
         id: id,
         organizationId: asString(data['organizationId']),
         organizationName: asString(data['organizationName'], 'Organization'),

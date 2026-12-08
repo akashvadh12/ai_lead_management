@@ -8,7 +8,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   collection, collectionGroup, deleteDoc, doc, getCountFromServer, getDoc, getDocs, limit, orderBy, query,
-  serverTimestamp, setDoc, updateDoc, where,
+  serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -286,5 +286,93 @@ describe('projects', () => {
   test('project sub-collections are read-only for clients; delete via functions', async () => {
     await assertFails(setDoc(doc(as('owner'), `${projects}/p2/meetings/m2`), { title: 'x' }));
     await assertFails(deleteDoc(doc(as('owner'), `${projects}/p1`)));
+  });
+});
+
+describe('creating an organization from the client', () => {
+  const NEW = 'newOrg1';
+  const founder = (extra = {}) => env.authenticatedContext('founder', { email: 'founder@x.com', email_verified: true, ...extra }).firestore();
+
+  function orgDoc(uid, overrides = {}) {
+    return {
+      name: 'Acme', slug: 'acme-abc123', ownerId: uid, logoUrl: null, plan: 'free', status: 'active', settings: {},
+      usageLimits: { maxMembers: 25, maxLeads: 5000 }, rolePermissions: { viewer: perms('viewer') }, memberCount: 1,
+      industry: '', website: '', phone: '', address: '', description: '',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: uid, ...overrides,
+    };
+  }
+  function memberDoc(uid, overrides = {}) {
+    return {
+      userId: uid, name: 'Founder', email: 'founder@x.com', role: 'owner', permissions: ALL, status: 'active',
+      invitedBy: null, joinedAt: serverTimestamp(), updatedAt: serverTimestamp(), ...overrides,
+    };
+  }
+  function mirrorDoc(overrides = {}) {
+    return { organizationId: NEW, organizationName: 'Acme', role: 'owner', status: 'active', joinedAt: serverTimestamp(), ...overrides };
+  }
+  function creationBatch(db, { uid = 'founder', org = {}, member = {}, mirror = {}, skipMember = false, skipMirror = false, activity = true } = {}) {
+    const batch = writeBatch(db);
+    batch.set(doc(db, `organizations/${NEW}`), orgDoc(uid, org));
+    if (!skipMember) batch.set(doc(db, `organizations/${NEW}/members/${uid}`), memberDoc(uid, member));
+    if (!skipMirror) batch.set(doc(db, `users/${uid}/memberships/${NEW}`), mirrorDoc(mirror));
+    if (activity) {
+      batch.set(doc(db, `organizations/${NEW}/activityLogs/created`), {
+        organizationId: NEW, action: 'organization.created', entityType: 'organization', entityId: NEW,
+        leadId: null, projectId: null, actorId: uid, actorName: 'Founder', summary: 'Founder created the organization',
+        createdAt: serverTimestamp(),
+      });
+    }
+    return batch.commit();
+  }
+
+  test('a verified user creates an organization with only a name and becomes its owner', async () => {
+    await assertSucceeds(creationBatch(founder()));
+    await assertSucceeds(getDoc(doc(founder(), `organizations/${NEW}`)));
+    await assertSucceeds(getDocs(collection(founder(), 'users/founder/memberships')));
+  });
+
+  test('the organization alone, without the owner member and mirror, is rejected', async () => {
+    await assertFails(creationBatch(founder(), { skipMember: true }));
+    await assertFails(creationBatch(founder(), { skipMirror: true }));
+  });
+
+  test('cannot create an organization owned by someone else', async () => {
+    await assertFails(creationBatch(founder(), { org: { ownerId: 'owner' } }));
+  });
+
+  test('cannot make the creator anything but an active owner with all permissions', async () => {
+    await assertFails(creationBatch(founder(), { member: { role: 'admin' } }));
+    await assertFails(creationBatch(founder(), { member: { permissions: perms('viewer') } }));
+    await assertFails(creationBatch(founder(), { mirror: { role: 'admin' } }));
+  });
+
+  test('cannot set a paid plan, custom limits or an empty name at creation', async () => {
+    await assertFails(creationBatch(founder(), { org: { plan: 'enterprise' } }));
+    await assertFails(creationBatch(founder(), { org: { usageLimits: { maxMembers: 9999, maxLeads: 9999 } } }));
+    await assertFails(creationBatch(founder(), { org: { name: '' } }));
+  });
+
+  test('unverified and signed-out users cannot create an organization', async () => {
+    await assertFails(creationBatch(founder({ email_verified: false })));
+    await assertFails(setDoc(doc(anon(), `organizations/${NEW}`), orgDoc('founder')));
+  });
+
+  test('cannot add yourself as owner of an existing organization', async () => {
+    const db = founder();
+    const batch = writeBatch(db);
+    batch.set(doc(db, `organizations/${ORG_A}/members/founder`), memberDoc('founder'));
+    batch.set(doc(db, `users/founder/memberships/${ORG_A}`), mirrorDoc({ organizationId: ORG_A, organizationName: ORG_A }));
+    await assertFails(batch.commit());
+    await assertFails(setDoc(doc(db, `organizations/${ORG_A}/members/founder`), memberDoc('founder')));
+  });
+
+  test('cannot add another member while creating an organization', async () => {
+    const db = founder();
+    const batch = writeBatch(db);
+    batch.set(doc(db, `organizations/${NEW}`), orgDoc('founder'));
+    batch.set(doc(db, `organizations/${NEW}/members/founder`), memberDoc('founder'));
+    batch.set(doc(db, `users/founder/memberships/${NEW}`), mirrorDoc());
+    batch.set(doc(db, `organizations/${NEW}/members/sales`), memberDoc('sales', { role: 'sales' }));
+    await assertFails(batch.commit());
   });
 });

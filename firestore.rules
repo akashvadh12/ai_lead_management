@@ -7,7 +7,10 @@ rules_version = '2';
 //    organizations/{orgId}/members/{uid}: status must be 'active' and the
 //    'permissions' array must contain the required permission.
 //  * Member, invitation, membership-mirror and activity documents are written
-//    ONLY by Cloud Functions (Admin SDK bypasses rules) — never by clients.
+//    ONLY by Cloud Functions (Admin SDK bypasses rules) — never by clients,
+//    with one exception: creating an organisation writes the organisation,
+//    the creator's owner member document and their membership mirror in one
+//    atomic batch, checked below with getAfter()/existsAfter().
 //  * No open rules: anything not matched below is denied.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -42,6 +45,30 @@ service cloud.firestore {
     function stamped() {
       return incoming().updatedAt == request.time && incoming().updatedBy == uid();
     }
+    // ---------- organisation creation (client batch, no Cloud Function) ----------
+    function allPermissions() {
+      return ['organization.manage', 'members.view', 'members.invite', 'members.manage', 'roles.manage',
+        'activity.view', 'leads.view', 'leads.create', 'leads.update', 'leads.assign', 'leads.archive',
+        'leads.delete', 'leads.notes', 'projects.view', 'projects.create', 'projects.update', 'projects.manage',
+        'projects.delete', 'projects.share', 'meetings.record', 'meetings.view', 'recordings.download',
+        'requirements.create', 'requirements.update'];
+    }
+    function orgPath(orgId) { return /databases/$(database)/documents/organizations/$(orgId); }
+    function verifiedUser() { return signedIn() && request.auth.token.email_verified == true; }
+    // The organisation is new in this request and owned by the caller.
+    function createsOwnNewOrg(orgId) {
+      return verifiedUser() && !exists(orgPath(orgId)) && existsAfter(orgPath(orgId))
+        && getAfter(orgPath(orgId)).data.ownerId == uid();
+    }
+    function ownerMemberAfter(orgId) {
+      let m = getAfter(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data;
+      return m.role == 'owner' && m.status == 'active' && m.userId == uid();
+    }
+    function ownerMirrorAfter(orgId) {
+      let m = getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/memberships/$(orgId)).data;
+      return m.role == 'owner' && m.status == 'active' && m.organizationId == orgId;
+    }
+
     function canReadProject(orgId, data) {
       return can(orgId, 'projects.view')
         || (isMember(orgId) && uid() in data.assignedTeam);
@@ -67,18 +94,44 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow delete: if false;
 
-      // Membership mirror — maintained by Cloud Functions only.
+      // Membership mirror — maintained by Cloud Functions, except the owner's
+      // own mirror written while creating a new organisation.
       match /memberships/{orgId} {
         allow read: if signedIn() && uid() == userId;
-        allow write: if false;
+        allow create: if uid() == userId && createsOwnNewOrg(orgId)
+          && incoming().keys().hasOnly(['organizationId', 'organizationName', 'role', 'status', 'joinedAt'])
+          && incoming().organizationId == orgId
+          && incoming().organizationName == getAfter(orgPath(orgId)).data.name
+          && incoming().role == 'owner' && incoming().status == 'active'
+          && incoming().joinedAt == request.time;
+        allow update, delete: if false;
       }
     }
 
     // ---------- organisations ----------
     match /organizations/{orgId} {
       allow read: if isMember(orgId);
-      // Created by the createOrganization function only.
-      allow create, delete: if false;
+      // Created by the client in one batch together with the creator's owner
+      // member document and membership mirror (Cloud Functions need the Blaze plan).
+      allow create: if createsOwnNewOrg(orgId)
+        && incoming().keys().hasOnly(['name', 'slug', 'ownerId', 'logoUrl', 'plan', 'status', 'settings',
+             'usageLimits', 'rolePermissions', 'memberCount', 'industry', 'website', 'phone', 'address',
+             'description', 'createdAt', 'updatedAt', 'updatedBy'])
+        && nonEmpty(incoming().name, 100) && str(incoming().slug, 128)
+        && incoming().ownerId == uid() && incoming().logoUrl == null
+        && incoming().plan == 'free' && incoming().status == 'active'
+        && incoming().settings is map && incoming().rolePermissions is map
+        && incoming().usageLimits == {'maxMembers': 25, 'maxLeads': 5000}
+        && incoming().memberCount == 1
+        && str(incoming().industry, 100) && str(incoming().website, 200) && str(incoming().phone, 30)
+        && str(incoming().address, 300) && str(incoming().description, 1000)
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && incoming().updatedBy == uid()
+        && existsAfter(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid))
+        && ownerMemberAfter(orgId)
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/memberships/$(orgId))
+        && ownerMirrorAfter(orgId);
+      allow delete: if false;
       // Profile fields only; plan, owner, limits, role permissions are server-managed.
       allow update: if can(orgId, 'organization.manage')
         && request.resource.data.diff(resource.data).affectedKeys()
@@ -90,7 +143,17 @@ service cloud.firestore {
       match /members/{memberId} {
         // A user can always read their own member doc (to learn they were deactivated).
         allow read: if signedIn() && (memberId == uid() || isMember(orgId));
-        allow write: if false;
+        // Only the creator's own owner record, as part of creating a new organisation.
+        allow create: if memberId == uid() && createsOwnNewOrg(orgId)
+          && incoming().keys().hasOnly(['userId', 'name', 'email', 'role', 'permissions', 'status',
+               'invitedBy', 'joinedAt', 'updatedAt'])
+          && incoming().userId == uid() && str(incoming().name, 200)
+          && incoming().email == request.auth.token.email.lower()
+          && incoming().role == 'owner' && incoming().status == 'active' && incoming().invitedBy == null
+          && incoming().permissions is list
+          && incoming().permissions.hasAll(allPermissions()) && incoming().permissions.hasOnly(allPermissions())
+          && incoming().joinedAt == request.time && incoming().updatedAt == request.time;
+        allow update, delete: if false;
       }
 
       match /invitations/{invitationId} {
@@ -100,7 +163,14 @@ service cloud.firestore {
 
       match /activityLogs/{logId} {
         allow read: if can(orgId, 'activity.view');
-        allow write: if false;
+        // The "organization created" entry, written in the creation batch.
+        allow create: if createsOwnNewOrg(orgId)
+          && incoming().keys().hasOnly(['organizationId', 'action', 'entityType', 'entityId', 'leadId',
+               'projectId', 'actorId', 'actorName', 'summary', 'createdAt'])
+          && incoming().organizationId == orgId && incoming().action == 'organization.created'
+          && incoming().entityType == 'organization' && incoming().actorId == uid()
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
       }
 
       // ---------- leads ----------

@@ -28,17 +28,20 @@ class OrgMember {
 
   String get displayName => name.isNotEmpty ? name : email;
 
-  PermissionSet get permissionSet =>
-      PermissionSet.fromMember(role: role.key, permissions: permissions, status: status);
+  PermissionSet get permissionSet => PermissionSet.fromMember(
+    role: role.key,
+    permissions: permissions,
+    status: status,
+  );
 
   factory OrgMember.fromMap(String id, Map<String, dynamic> data) => OrgMember(
-        userId: id,
-        name: asString(data['name']),
-        email: asString(data['email']),
-        role: OrgRole.fromKey(asNullableString(data['role'])),
-        permissions: asStringList(data['permissions']),
-        status: asString(data['status'], 'inactive'),
-        invitedBy: asNullableString(data['invitedBy']),
-        joinedAt: asDateTime(data['joinedAt']),
-      );
+    userId: id,
+    name: asString(data['name']),
+    email: asString(data['email']),
+    role: OrgRole.fromKey(asNullableString(data['role'])),
+    permissions: asStringList(data['permissions']),
+    status: asString(data['status'], 'inactive'),
+    invitedBy: asNullableString(data['invitedBy']),
+    joinedAt: asDateTime(data['joinedAt']),
+  );
 }
