@@ -90,6 +90,19 @@ class ProfileScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             SectionCard(
+              title: 'Settings',
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.auto_awesome_outlined),
+                title: const Text('AI management'),
+                subtitle: const Text('AI provider, models and your own API key'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push(AppRoutes.aiSettings),
+              ),
+            ),
+            const SizedBox(height: 16),
+            SectionCard(
               title: 'Appearance',
               child: SegmentedButton<ThemeMode>(
                 segments: const [

@@ -28,6 +28,10 @@ class AppRoutes {
   static String member(String userId) => '/profile/team/$userId';
   static const roles = '/profile/roles';
   static const activity = '/profile/activity';
+  static const aiSettings = '/profile/ai';
+  static String newAiAnalysis(String leadId, String projectId) => '/projects/$leadId/$projectId/ai/new';
+  static String aiAnalysis(String leadId, String projectId, String analysisId) =>
+      '/projects/$leadId/$projectId/ai/$analysisId';
 
   static const authRoutes = {login, register, forgotPassword};
 }

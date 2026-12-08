@@ -6,6 +6,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/activity/presentation/activity_screen.dart';
+import '../features/ai_analysis/presentation/ai_settings_screen.dart';
+import '../features/ai_analysis/presentation/analysis_details_screen.dart';
+import '../features/ai_analysis/presentation/new_analysis_screen.dart';
 import '../features/authentication/presentation/session_cubit.dart';
 import '../features/authentication/presentation/forgot_password_screen.dart';
 import '../features/authentication/presentation/login_screen.dart';
@@ -127,6 +130,21 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
                         projectId: state.pathParameters['projectId'],
                       ),
                     ),
+                    GoRoute(
+                      path: 'ai/new',
+                      builder: (_, state) => NewAnalysisScreen(
+                        leadId: state.pathParameters['leadId']!,
+                        projectId: state.pathParameters['projectId']!,
+                      ),
+                    ),
+                    GoRoute(
+                      path: 'ai/:analysisId',
+                      builder: (_, state) => AnalysisDetailsScreen(
+                        leadId: state.pathParameters['leadId']!,
+                        projectId: state.pathParameters['projectId']!,
+                        analysisId: state.pathParameters['analysisId']!,
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -150,6 +168,7 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
                 ),
                 GoRoute(path: 'roles', builder: (_, _) => const RolePermissionsScreen()),
                 GoRoute(path: 'activity', builder: (_, _) => const ActivityScreen()),
+                GoRoute(path: 'ai', builder: (_, _) => const AiSettingsScreen()),
               ],
             ),
           ]),

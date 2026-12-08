@@ -33,6 +33,11 @@ class AppConfig {
   static const int functionsEmulatorPort = 5095;
   static const int storageEmulatorPort = 9195;
 
+  /// Default Gemini API key, compiled in from the git-ignored `.env` file:
+  /// `flutter run --dart-define-from-file=.env`. Empty when not provided;
+  /// users can then add their own key in Settings → AI management.
+  static const String geminiApiKey = String.fromEnvironment('GEMINI_API_KEY');
+
   /// Page size used for list screens (leads, projects).
   static const int pageSize = 50;
 }

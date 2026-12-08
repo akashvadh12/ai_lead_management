@@ -8,6 +8,9 @@ import '../../../core/state/view_state.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/state_views.dart';
+import '../../ai_analysis/data/ai_analysis_repository.dart';
+import '../../ai_analysis/data/ai_service.dart';
+import '../../ai_analysis/presentation/project_ai_tab.dart';
 import '../../organizations/domain/org_member.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../../team/presentation/team_cubits.dart';
@@ -49,7 +52,7 @@ class ProjectDetailsScreen extends StatelessWidget {
 
 /// Later-phase tabs: (label, icon, empty-state message).
 const _upcomingTabs = <(String, IconData, String)>[
-  ('Meetings', Icons.mic_none, 'Meeting sessions for this project will be listed here once recording is released (Phase 2).'),
+  ('Meetings', Icons.mic_none, 'In-app meeting recording arrives in Phase 2. Until then, upload a recording or paste a transcript in the AI tab.'),
   ('Requirements', Icons.checklist, 'Requirements extracted from meetings by AI appear here (Phase 3–4).'),
   ('Decisions', Icons.gavel_outlined, 'Confirmed decisions from meetings appear here (Phase 3–4).'),
   ('Tasks', Icons.task_alt, 'Team tasks and action items arrive with collaboration (Phase 5).'),
@@ -71,6 +74,7 @@ class _ProjectDetailsView extends StatelessWidget {
     final p = context.watch<OrganizationCubit>().state.permissions;
     final tabs = <(String, IconData)>[
       ('Overview', Icons.dashboard_outlined),
+      ('AI', Icons.auto_awesome_outlined),
       for (final t in _upcomingTabs) (t.$1, t.$2),
       ('Team', Icons.group_outlined),
       for (final t in _upcomingTabsAfterTeam) (t.$1, t.$2),
@@ -109,6 +113,7 @@ class _ProjectDetailsView extends StatelessWidget {
         body: TabBarView(
           children: [
             _OverviewTab(project: project),
+            ProjectAiTab(project: project),
             for (final t in _upcomingTabs) EmptyState(icon: t.$2, title: 'Nothing here yet', message: t.$3),
             _TeamTab(project: project),
             for (final t in _upcomingTabsAfterTeam) EmptyState(icon: t.$2, title: 'Nothing here yet', message: t.$3),
@@ -182,16 +187,67 @@ class _OverviewTab extends StatelessWidget {
           text('Deliverables', project.deliverables),
           SectionCard(
             title: 'Consolidated overview${project.overviewVersion > 0 ? ' · v${project.overviewVersion}' : ''}',
-            child: project.overview.isEmpty
-                ? const EmptyState(
-                    icon: Icons.auto_awesome_outlined,
-                    title: 'No AI overview yet',
-                    message: 'After meetings are recorded and analysed, the consolidated project overview is maintained here (Phase 3–4).',
-                  )
-                : Align(alignment: Alignment.centerLeft, child: Text(project.overview)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (project.overview.isEmpty)
+                const EmptyState(
+                  icon: Icons.auto_awesome_outlined,
+                  title: 'No AI overview yet',
+                  message: 'Run AI analyses on meetings (AI tab), then generate the consolidated project overview here.',
+                )
+              else
+                SelectableText(project.overview),
+              if (context.watch<OrganizationCubit>().state.permissions.can(AppPermission.projectsUpdate)) ...[
+                const SizedBox(height: 12),
+                BusyButton(
+                  outlined: true,
+                  icon: Icons.auto_awesome,
+                  label: project.overview.isEmpty ? 'Generate overview with AI' : 'Refresh overview with AI',
+                  onPressed: () => _generateOverview(context),
+                ),
+              ],
+            ]),
           ),
         ],
       ),
+    );
+  }
+}
+
+extension on _OverviewTab {
+  Future<void> _generateOverview(BuildContext context) async {
+    final orgState = context.read<OrganizationCubit>().state;
+    final analysesRepo = context.read<AiAnalysisRepository>();
+    final ai = context.read<AiService>();
+    await runGuarded(
+      context,
+      () async {
+        final analyses = await analysesRepo.recentAnalyses(orgState.orgId, project.leadId, project.id);
+        final overview = await ai.generateProjectOverview(
+          project: {
+            'name': project.name,
+            'client': project.leadName,
+            'category': project.category.label,
+            'status': project.status.label,
+            'description': project.description,
+            'objectives': project.objectives,
+            'scope': project.scope,
+            'deliverables': project.deliverables,
+            'budget': project.budget == null ? '' : Formatters.money(project.budget, project.currency),
+            'timeline': project.timeline,
+            'technologies': project.technologies,
+          },
+          analyses: analyses,
+        );
+        await analysesRepo.updateProjectOverview(
+          orgId: orgState.orgId,
+          leadId: project.leadId,
+          projectId: project.id,
+          uid: orgState.uid!,
+          overview: overview,
+          currentVersion: project.overviewVersion,
+        );
+      },
+      successMessage: 'Project overview updated',
     );
   }
 }

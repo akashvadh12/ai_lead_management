@@ -3,9 +3,13 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/app_config.dart';
 import '../../features/activity/data/activity_repository.dart';
+import '../../features/ai_analysis/data/ai_analysis_repository.dart';
+import '../../features/ai_analysis/data/ai_service.dart';
+import '../../features/ai_analysis/data/ai_settings_repository.dart';
 import '../../features/authentication/data/auth_repository.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
 import '../../features/leads/data/lead_repository.dart';
@@ -25,14 +29,18 @@ class AppDependencies {
     required this.projects,
     required this.activity,
     required this.dashboard,
+    required this.aiSettings,
+    required this.ai,
+    required this.aiAnalyses,
   });
 
-  factory AppDependencies.firebase() {
+  factory AppDependencies.firebase(SharedPreferences preferences) {
     final auth = FirebaseAuth.instance;
     final db = FirebaseFirestore.instance;
     final callable = FirebaseCallableClient(
       FirebaseFunctions.instanceFor(region: AppConfig.functionsRegion),
     );
+    final aiSettings = AiSettingsRepository(preferences: preferences);
     return AppDependencies(
       auth: AuthRepository(auth, db),
       organizations: OrganizationRepository(db, callable, auth),
@@ -41,6 +49,9 @@ class AppDependencies {
       projects: ProjectRepository(db, callable),
       activity: ActivityRepository(db),
       dashboard: DashboardRepository(db),
+      aiSettings: aiSettings,
+      ai: AiService(settings: aiSettings),
+      aiAnalyses: AiAnalysisRepository(db),
     );
   }
 
@@ -51,6 +62,9 @@ class AppDependencies {
   final ProjectRepository projects;
   final ActivityRepository activity;
   final DashboardRepository dashboard;
+  final AiSettingsRepository aiSettings;
+  final AiService ai;
+  final AiAnalysisRepository aiAnalyses;
 
   Widget provide({required Widget child}) => MultiRepositoryProvider(
     providers: [
@@ -61,6 +75,9 @@ class AppDependencies {
       RepositoryProvider.value(value: projects),
       RepositoryProvider.value(value: activity),
       RepositoryProvider.value(value: dashboard),
+      RepositoryProvider.value(value: aiSettings),
+      RepositoryProvider.value(value: ai),
+      RepositoryProvider.value(value: aiAnalyses),
     ],
     child: child,
   );

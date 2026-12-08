@@ -12,6 +12,6 @@ Future<void> main() async {
   runApp(App(
     status: status,
     preferences: prefs,
-    dependencies: status.isReady ? AppDependencies.firebase() : null,
+    dependencies: status.isReady ? AppDependencies.firebase(prefs) : null,
   ));
 }
