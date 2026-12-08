@@ -1,0 +1,86 @@
+{
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "ai_lead_management",
+        "supportEmail": "dewashishhatekar@gmail.com"
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local"
+      ],
+      "predeploy": [
+        "npm --prefix \"$RESOURCE_DIR\" run build"
+      ]
+    }
+  ],
+  "emulators": {
+    "auth": {
+      "port": 9095
+    },
+    "firestore": {
+      "port": 8095
+    },
+    "functions": {
+      "port": 5095
+    },
+    "storage": {
+      "port": 9195
+    },
+    "ui": {
+      "enabled": true,
+      "port": 4095
+    },
+    "hub": {
+      "port": 4495
+    },
+    "logging": {
+      "port": 4595
+    },
+    "eventarc": {
+      "port": 9395
+    },
+    "tasks": {
+      "port": 9495
+    },
+    "singleProjectMode": true
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "ai-lead-management-14396",
+          "appId": "1:919373959224:android:3072d764c2f16dc87756cd",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "ai-lead-management-14396",
+          "configurations": {
+            "android": "1:919373959224:android:3072d764c2f16dc87756cd",
+            "ios": "1:919373959224:ios:4018322369cb47627756cd",
+            "web": "1:919373959224:web:e7f415d87e83c83a7756cd"
+          }
+        }
+      }
+    }
+  }
+}

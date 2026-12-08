@@ -1,0 +1,65 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../app/app_config.dart';
+import '../../features/activity/data/activity_repository.dart';
+import '../../features/authentication/data/auth_repository.dart';
+import '../../features/dashboard/data/dashboard_repository.dart';
+import '../../features/leads/data/lead_repository.dart';
+import '../../features/organizations/data/organization_repository.dart';
+import '../../features/projects/data/project_repository.dart';
+import '../../features/team/data/team_repository.dart';
+import 'callable_client.dart';
+
+/// Repositories shared by the whole app, created once Firebase is ready and
+/// exposed to widgets / Cubits through [RepositoryProvider]s.
+class AppDependencies {
+  AppDependencies({
+    required this.auth,
+    required this.organizations,
+    required this.team,
+    required this.leads,
+    required this.projects,
+    required this.activity,
+    required this.dashboard,
+  });
+
+  factory AppDependencies.firebase() {
+    final auth = FirebaseAuth.instance;
+    final db = FirebaseFirestore.instance;
+    final callable = FirebaseCallableClient(FirebaseFunctions.instanceFor(region: AppConfig.functionsRegion));
+    return AppDependencies(
+      auth: AuthRepository(auth, db),
+      organizations: OrganizationRepository(db, callable),
+      team: TeamRepository(db, callable),
+      leads: LeadRepository(db, callable),
+      projects: ProjectRepository(db, callable),
+      activity: ActivityRepository(db),
+      dashboard: DashboardRepository(db),
+    );
+  }
+
+  final AuthRepository auth;
+  final OrganizationRepository organizations;
+  final TeamRepository team;
+  final LeadRepository leads;
+  final ProjectRepository projects;
+  final ActivityRepository activity;
+  final DashboardRepository dashboard;
+
+  Widget provide({required Widget child}) => MultiRepositoryProvider(
+        providers: [
+          RepositoryProvider.value(value: auth),
+          RepositoryProvider.value(value: organizations),
+          RepositoryProvider.value(value: team),
+          RepositoryProvider.value(value: leads),
+          RepositoryProvider.value(value: projects),
+          RepositoryProvider.value(value: activity),
+          RepositoryProvider.value(value: dashboard),
+        ],
+        child: child,
+      );
+}

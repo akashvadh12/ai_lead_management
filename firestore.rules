@@ -1,0 +1,231 @@
+rules_version = '2';
+
+// Multi-tenant Security Rules.
+//  * Every organisation-owned document lives under organizations/{orgId} (or
+//    carries organizationId, for collection-group queries).
+//  * Access is decided from the caller's member document
+//    organizations/{orgId}/members/{uid}: status must be 'active' and the
+//    'permissions' array must contain the required permission.
+//  * Member, invitation, membership-mirror and activity documents are written
+//    ONLY by Cloud Functions (Admin SDK bypasses rules) — never by clients.
+//  * No open rules: anything not matched below is denied.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function memberPath(orgId) {
+      return /databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid);
+    }
+    function isMember(orgId) {
+      return signedIn() && exists(memberPath(orgId)) && get(memberPath(orgId)).data.status == 'active';
+    }
+    function can(orgId, permission) {
+      return isMember(orgId) && get(memberPath(orgId)).data.permissions.hasAny([permission]);
+    }
+    function isActiveMemberId(orgId, userId) {
+      let path = /databases/$(database)/documents/organizations/$(orgId)/members/$(userId);
+      return exists(path) && get(path).data.status == 'active';
+    }
+    function incoming() { return request.resource.data; }
+    function unchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+    function changed(field) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny([field]);
+    }
+    function str(v, max) { return v is string && v.size() <= max; }
+    function nonEmpty(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
+    function optStr(v, max) { return v == null || str(v, max); }
+    function strList(v, maxItems) { return v is list && v.size() <= maxItems; }
+    function stamped() {
+      return incoming().updatedAt == request.time && incoming().updatedBy == uid();
+    }
+    function canReadProject(orgId, data) {
+      return can(orgId, 'projects.view')
+        || (isMember(orgId) && uid() in data.assignedTeam);
+    }
+
+    // ---------- users ----------
+    match /users/{userId} {
+      function validProfile(d) {
+        return nonEmpty(d.name, 100) && str(d.phone, 30) && optStr(d.photoUrl, 500)
+          && optStr(d.lastOrganizationId, 128);
+      }
+      allow read: if signedIn() && uid() == userId;
+      allow create: if signedIn() && uid() == userId
+        && incoming().keys().hasOnly(['name', 'email', 'phone', 'photoUrl', 'status', 'lastOrganizationId', 'createdAt', 'updatedAt'])
+        && validProfile(incoming())
+        && incoming().email == request.auth.token.email.lower()
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if signedIn() && uid() == userId
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['name', 'phone', 'photoUrl', 'lastOrganizationId', 'updatedAt'])
+        && validProfile(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      // Membership mirror — maintained by Cloud Functions only.
+      match /memberships/{orgId} {
+        allow read: if signedIn() && uid() == userId;
+        allow write: if false;
+      }
+    }
+
+    // ---------- organisations ----------
+    match /organizations/{orgId} {
+      allow read: if isMember(orgId);
+      // Created by the createOrganization function only.
+      allow create, delete: if false;
+      // Profile fields only; plan, owner, limits, role permissions are server-managed.
+      allow update: if can(orgId, 'organization.manage')
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['name', 'industry', 'website', 'phone', 'address', 'description', 'updatedAt', 'updatedBy'])
+        && nonEmpty(incoming().name, 100) && str(incoming().industry, 100) && str(incoming().website, 200)
+        && str(incoming().phone, 30) && str(incoming().address, 300) && str(incoming().description, 1000)
+        && stamped();
+
+      match /members/{memberId} {
+        // A user can always read their own member doc (to learn they were deactivated).
+        allow read: if signedIn() && (memberId == uid() || isMember(orgId));
+        allow write: if false;
+      }
+
+      match /invitations/{invitationId} {
+        allow read: if can(orgId, 'members.invite');
+        allow write: if false;
+      }
+
+      match /activityLogs/{logId} {
+        allow read: if can(orgId, 'activity.view');
+        allow write: if false;
+      }
+
+      // ---------- leads ----------
+      match /leads/{leadId} {
+        function validLead(d) {
+          return d.keys().hasOnly(['organizationId', 'name', 'companyName', 'contactPerson', 'email', 'phone',
+                   'whatsapp', 'source', 'status', 'priority', 'assignedTo', 'assignedToName', 'description',
+                   'tags', 'archived', 'lastContactedAt', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
+            && d.keys().hasAll(['organizationId', 'name', 'status', 'priority', 'source', 'archived',
+                   'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
+            && d.organizationId == orgId
+            && nonEmpty(d.name, 200)
+            && str(d.get('companyName', ''), 200) && str(d.get('contactPerson', ''), 200)
+            && str(d.get('email', ''), 254) && str(d.get('phone', ''), 30) && str(d.get('whatsapp', ''), 30)
+            && d.source in ['website', 'referral', 'social_media', 'whatsapp', 'phone', 'email', 'event', 'advertisement', 'other']
+            && d.status in ['new', 'contacted', 'discussion', 'proposal', 'negotiation', 'converted', 'lost']
+            && d.priority in ['low', 'medium', 'high', 'urgent']
+            && optStr(d.get('assignedTo', null), 128) && optStr(d.get('assignedToName', null), 200)
+            && str(d.get('description', ''), 5000)
+            && strList(d.get('tags', []), 20)
+            && d.archived is bool
+            && (d.get('lastContactedAt', null) == null || d.lastContactedAt is timestamp);
+        }
+        function validAssignee(d) {
+          return d.get('assignedTo', null) == null || isActiveMemberId(orgId, d.assignedTo);
+        }
+
+        allow read: if can(orgId, 'leads.view');
+        allow create: if can(orgId, 'leads.create')
+          && validLead(incoming())
+          && incoming().createdBy == uid() && incoming().createdAt == request.time
+          && stamped()
+          && incoming().archived == false
+          && (incoming().get('assignedTo', null) == null || incoming().assignedTo == uid() || can(orgId, 'leads.assign'))
+          && validAssignee(incoming());
+        allow update: if (can(orgId, 'leads.update') || can(orgId, 'leads.assign') || can(orgId, 'leads.archive'))
+          && validLead(incoming())
+          && unchanged(['organizationId', 'createdBy', 'createdAt'])
+          && stamped()
+          // Each kind of change needs its own permission.
+          && (!changed('assignedTo') || can(orgId, 'leads.assign'))
+          && (!changed('archived') || can(orgId, 'leads.archive'))
+          && (can(orgId, 'leads.update')
+              || request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['assignedTo', 'assignedToName', 'archived', 'updatedAt', 'updatedBy']))
+          && (!changed('assignedTo') || validAssignee(incoming()));
+        // Permanent deletion cascades through sub-collections: deleteLead function only.
+        allow delete: if false;
+
+        match /notes/{noteId} {
+          allow read: if can(orgId, 'leads.view');
+          allow create: if can(orgId, 'leads.notes')
+            && incoming().keys().hasOnly(['content', 'authorId', 'authorName', 'createdAt'])
+            && nonEmpty(incoming().content, 2000) && str(incoming().authorName, 200)
+            && incoming().authorId == uid() && incoming().createdAt == request.time;
+          allow update: if false;
+          allow delete: if can(orgId, 'leads.view')
+            && (resource.data.authorId == uid() || can(orgId, 'leads.delete'));
+        }
+
+        // ---------- projects ----------
+        match /projects/{projectId} {
+          function validProject(d) {
+            return d.keys().hasOnly(['organizationId', 'leadId', 'leadName', 'name', 'description', 'category',
+                     'status', 'objectives', 'scope', 'deliverables', 'budget', 'currency', 'timeline',
+                     'technologies', 'assignedTeam', 'overview', 'overviewVersion', 'createdBy', 'createdAt',
+                     'updatedBy', 'updatedAt'])
+              && d.keys().hasAll(['organizationId', 'leadId', 'name', 'status', 'category', 'assignedTeam',
+                     'overview', 'overviewVersion', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
+              && d.organizationId == orgId && d.leadId == leadId
+              && nonEmpty(d.name, 200) && str(d.get('leadName', ''), 200)
+              && d.category in ['website', 'mobile_app', 'web_app', 'ecommerce', 'software', 'design', 'marketing', 'other']
+              && d.status in ['discovery', 'planning', 'proposal', 'approved', 'in_development', 'testing', 'completed', 'on_hold', 'cancelled']
+              && str(d.get('description', ''), 5000) && str(d.get('objectives', ''), 5000)
+              && str(d.get('scope', ''), 5000) && str(d.get('deliverables', ''), 5000)
+              && (d.get('budget', null) == null || (d.budget is number && d.budget >= 0))
+              && str(d.get('currency', 'INR'), 3) && str(d.get('timeline', ''), 200)
+              && strList(d.get('technologies', []), 30)
+              && strList(d.assignedTeam, 50);
+          }
+          function leadPath() {
+            return /databases/$(database)/documents/organizations/$(orgId)/leads/$(leadId);
+          }
+
+          allow read: if canReadProject(orgId, resource.data);
+          allow create: if can(orgId, 'projects.create')
+            && validProject(incoming())
+            && exists(leadPath()) && get(leadPath()).data.archived == false
+            && incoming().createdBy == uid() && incoming().createdAt == request.time
+            && stamped()
+            // AI-maintained overview starts empty; team is assigned afterwards.
+            && incoming().overview == '' && incoming().overviewVersion == 0
+            && incoming().assignedTeam.size() == 0;
+          allow update: if (can(orgId, 'projects.update') || can(orgId, 'projects.manage'))
+            && validProject(incoming())
+            && unchanged(['organizationId', 'leadId', 'createdBy', 'createdAt', 'overview', 'overviewVersion'])
+            && stamped()
+            && (!changed('assignedTeam') || can(orgId, 'projects.manage'))
+            && (can(orgId, 'projects.update')
+                || request.resource.data.diff(resource.data).affectedKeys()
+                     .hasOnly(['assignedTeam', 'updatedAt', 'updatedBy']));
+          allow delete: if false;
+
+          // Phase 2+ data (meetings, recordings, transcripts, requirements, …):
+          // readable by members who can read the project, written by functions only.
+          match /{subcollection}/{document=**} {
+            allow read: if canReadProject(orgId,
+              get(/databases/$(database)/documents/organizations/$(orgId)/leads/$(leadId)/projects/$(projectId)).data);
+            allow write: if false;
+          }
+        }
+      }
+    }
+
+    // ---------- collection-group queries ----------
+    // Organisation-wide project list: organizationId on the document identifies the tenant.
+    match /{path=**}/projects/{projectId} {
+      allow read: if signedIn() && resource.data.organizationId is string
+        && canReadProject(resource.data.organizationId, resource.data);
+    }
+
+    // A signed-in user with a verified email can find invitations addressed to them.
+    match /{path=**}/invitations/{invitationId} {
+      allow read: if signedIn() && request.auth.token.email_verified == true
+        && resource.data.email == request.auth.token.email.lower();
+    }
+  }
+}

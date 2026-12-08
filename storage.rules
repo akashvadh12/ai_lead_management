@@ -1,0 +1,12 @@
+rules_version = '2';
+
+// Phase 1 does not upload files yet. Everything is private and denied by
+// default; meeting audio (Phase 2) will be uploaded through server-issued
+// upload sessions and these rules will be extended alongside that feature.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

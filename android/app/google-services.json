@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "919373959224",
+    "project_id": "ai-lead-management-14396",
+    "storage_bucket": "ai-lead-management-14396.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:919373959224:android:3072d764c2f16dc87756cd",
+        "android_client_info": {
+          "package_name": "com.example.lead_intel"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCaxJ3R1oil4Pw1WYRfZUiyf9BkCIOlz3g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
