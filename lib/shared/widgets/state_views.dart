@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/errors/app_exception.dart';
 import '../../core/state/view_state.dart';
+import 'common.dart';
 
 class LoadingView extends StatelessWidget {
   const LoadingView({super.key, this.message});
@@ -13,7 +14,7 @@ class LoadingView extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const CircularProgressIndicator(),
+          const SizedBox(width: 30, height: 30, child: CircularProgressIndicator(strokeWidth: 3)),
           if (message != null) ...[
             const SizedBox(height: 16),
             Text(message!, style: Theme.of(context).textTheme.bodyMedium),
@@ -31,39 +32,56 @@ class EmptyState extends StatelessWidget {
     required this.title,
     this.message,
     this.action,
+    this.color,
+    this.compact = false,
   });
 
   final IconData icon;
   final String title;
   final String? message;
   final Widget? action;
+  final Color? color;
+
+  /// Smaller paddings and icon, for use inside cards.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tint = color ?? scheme.primary;
+    final isDark = theme.brightness == Brightness.dark;
+    final box = compact ? 52.0 : 72.0;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircleAvatar(
-              radius: 32,
-              backgroundColor: theme.colorScheme.primaryContainer,
-              child: Icon(icon, size: 30, color: theme.colorScheme.onPrimaryContainer),
-            ),
-            const SizedBox(height: 16),
-            Text(title, style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
-            if (message != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                message!,
-                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                textAlign: TextAlign.center,
+        padding: EdgeInsets.all(compact ? 16 : 32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: box,
+                height: box,
+                decoration: BoxDecoration(
+                  color: tint.withValues(alpha: isDark ? 0.18 : 0.09),
+                  borderRadius: BorderRadius.circular(box * 0.32),
+                ),
+                child: Icon(icon, size: box * 0.46, color: readableOn(tint, isDark)),
               ),
+              SizedBox(height: compact ? 12 : 18),
+              Text(title, style: compact ? theme.textTheme.titleSmall : theme.textTheme.titleMedium, textAlign: TextAlign.center),
+              if (message != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  message!,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+              if (action != null) ...[SizedBox(height: compact ? 14 : 22), action!],
             ],
-            if (action != null) ...[const SizedBox(height: 20), action!],
-          ],
+          ),
         ),
       ),
     );
@@ -78,12 +96,13 @@ class ErrorView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return EmptyState(
-      icon: Icons.error_outline,
-      title: 'Something went wrong',
+      icon: Icons.cloud_off_rounded,
+      color: Theme.of(context).colorScheme.error,
+      title: "Couldn't load this",
       message: describeError(error),
       action: onRetry == null
           ? null
-          : OutlinedButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh), label: const Text('Retry')),
+          : FilledButton.tonalIcon(onPressed: onRetry, icon: const Icon(Icons.refresh), label: const Text('Try again')),
     );
   }
 }

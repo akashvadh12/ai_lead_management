@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/app_config.dart';
 import '../../../app/app_stage.dart';
+import '../../../app/theme/app_palette.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../core/utils/formatters.dart';
@@ -133,7 +134,7 @@ class _LeadDetailsView extends StatelessWidget {
                       Wrap(spacing: 6, runSpacing: 4, children: [
                         StatusChip(label: lead.status.label, color: leadStatusColor(lead.status)),
                         StatusChip(label: '${lead.priority.label} priority', color: leadPriorityColor(lead.priority)),
-                        if (lead.archived) const StatusChip(label: 'Archived', color: Colors.grey),
+                        if (lead.archived) const StatusChip(label: 'Archived', color: AppPalette.slate),
                       ]),
                     ],
                   ),

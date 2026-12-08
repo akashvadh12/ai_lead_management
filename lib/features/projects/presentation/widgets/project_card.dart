@@ -2,20 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/app_stage.dart';
+import '../../../../app/theme/app_palette.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../shared/widgets/common.dart';
 import '../../domain/project.dart';
 
 Color projectStatusColor(ProjectStatus s) => switch (s) {
-      ProjectStatus.discovery => Colors.blue,
-      ProjectStatus.planning => Colors.indigo,
-      ProjectStatus.proposal => Colors.purple,
-      ProjectStatus.approved => Colors.teal,
-      ProjectStatus.inDevelopment => Colors.orange,
-      ProjectStatus.testing => Colors.amber.shade800,
-      ProjectStatus.completed => Colors.green,
-      ProjectStatus.onHold => Colors.blueGrey,
-      ProjectStatus.cancelled => Colors.grey,
+      ProjectStatus.discovery => AppPalette.blue,
+      ProjectStatus.planning => AppPalette.indigo,
+      ProjectStatus.proposal => AppPalette.violet,
+      ProjectStatus.approved => AppPalette.teal,
+      ProjectStatus.inDevelopment => AppPalette.orange,
+      ProjectStatus.testing => AppPalette.amber,
+      ProjectStatus.completed => AppPalette.green,
+      ProjectStatus.onHold => AppPalette.slate,
+      ProjectStatus.cancelled => AppPalette.slate,
     };
 
 class ProjectCard extends StatelessWidget {
@@ -31,13 +32,10 @@ class ProjectCard extends StatelessWidget {
       child: InkWell(
         onTap: () => context.push(AppRoutes.project(project.leadId, project.id)),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
           child: Row(
             children: [
-              CircleAvatar(
-                backgroundColor: theme.colorScheme.tertiaryContainer,
-                child: Icon(Icons.folder_outlined, color: theme.colorScheme.onTertiaryContainer),
-              ),
+              IconBadge(icon: Icons.folder_rounded, color: projectStatusColor(project.status), size: 44),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

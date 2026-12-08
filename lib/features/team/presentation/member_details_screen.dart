@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/app_config.dart';
+import '../../../app/theme/app_palette.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../core/utils/formatters.dart';
@@ -70,7 +71,7 @@ class _MemberDetails extends StatelessWidget {
                       StatusChip(label: member.role.label),
                       StatusChip(
                         label: member.isActive ? 'Active' : 'Inactive',
-                        color: member.isActive ? Colors.green : theme.colorScheme.error,
+                        color: member.isActive ? AppPalette.green : theme.colorScheme.error,
                       ),
                     ]),
                   ],

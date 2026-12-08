@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/app_config.dart';
+import '../../../shared/widgets/common.dart';
 
 /// Shared scaffold for the authentication screens.
 class AuthLayout extends StatelessWidget {
@@ -27,11 +28,7 @@ class AuthLayout extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      CircleAvatar(
-                        radius: 22,
-                        backgroundColor: theme.colorScheme.primary,
-                        child: Icon(Icons.insights, color: theme.colorScheme.onPrimary),
-                      ),
+                      const AppLogo(size: 44),
                       const SizedBox(width: 12),
                       Flexible(
                         child: Text(
@@ -42,8 +39,8 @@ class AuthLayout extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 32),
-                  Text(title, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 36),
+                  Text(title, style: theme.textTheme.headlineMedium),
                   if (subtitle != null) ...[
                     const SizedBox(height: 8),
                     Text(subtitle!, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),

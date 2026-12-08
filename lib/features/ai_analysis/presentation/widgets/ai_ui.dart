@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../../../app/theme/app_palette.dart';
+
 Color sentimentColor(String sentiment) => switch (sentiment) {
-      'positive' => Colors.green,
-      'negative' => Colors.red,
-      'mixed' => Colors.orange,
-      _ => Colors.blueGrey,
+      'positive' => AppPalette.green,
+      'negative' => AppPalette.red,
+      'mixed' => AppPalette.amber,
+      _ => AppPalette.slate,
     };
 
 String sentimentLabel(String sentiment) =>
@@ -24,7 +26,10 @@ class BulletList extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Padding(padding: EdgeInsets.only(top: 7, right: 8), child: Icon(Icons.circle, size: 6)),
+              Padding(
+                padding: const EdgeInsets.only(top: 8, right: 10),
+                child: Icon(Icons.circle, size: 6, color: Theme.of(context).colorScheme.primary),
+              ),
               Expanded(child: SelectableText(item)),
             ]),
           ),

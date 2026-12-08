@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/app_stage.dart';
+import '../../../../app/theme/app_palette.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../shared/widgets/common.dart';
 import '../../domain/lead.dart';
@@ -42,7 +43,7 @@ class LeadCard extends StatelessWidget {
                       children: [
                         StatusChip(label: lead.status.label, color: leadStatusColor(lead.status)),
                         StatusChip(label: lead.priority.label, color: leadPriorityColor(lead.priority)),
-                        if (lead.archived) const StatusChip(label: 'Archived', color: Colors.grey),
+                        if (lead.archived) const StatusChip(label: 'Archived', color: AppPalette.slate),
                       ],
                     ),
                   ],

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/theme/app_palette.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../core/utils/formatters.dart';
@@ -277,7 +278,7 @@ class _RequirementTile extends StatelessWidget {
         if (r.description.isNotEmpty) Text(r.description),
         const SizedBox(height: 4),
         Wrap(spacing: 6, runSpacing: 4, children: [
-          StatusChip(label: r.confirmed ? 'Confirmed' : 'Suggested', color: r.confirmed ? Colors.green : Colors.orange),
+          StatusChip(label: r.confirmed ? 'Confirmed' : 'Suggested', color: r.confirmed ? AppPalette.green : AppPalette.amber),
           StatusChip(label: r.category.label),
           StatusChip(label: '${r.priority[0].toUpperCase()}${r.priority.substring(1)} priority'),
         ]),
@@ -302,7 +303,7 @@ class _TranscriptTab extends StatelessWidget {
       );
     }
     final speakers = transcript.speakers;
-    final palette = [Colors.indigo, Colors.teal, Colors.deepOrange, Colors.purple, Colors.brown, Colors.pink];
+    const palette = [AppPalette.indigo, AppPalette.teal, AppPalette.orange, AppPalette.violet, AppPalette.sky, AppPalette.amber];
     Color colorFor(String speaker) {
       final i = speakers.indexOf(speaker);
       return palette[(i < 0 ? speaker.hashCode : i) % palette.length];

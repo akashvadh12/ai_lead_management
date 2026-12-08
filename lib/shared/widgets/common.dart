@@ -1,7 +1,16 @@
 import 'package:flutter/material.dart';
 
+import '../../app/theme/app_palette.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/utils/formatters.dart';
+
+/// Foreground for an accent [base] on the current surface: lifted towards
+/// white on dark surfaces, darkened when a light accent (gold, grey) sits on
+/// a light surface, so labels stay readable.
+Color readableOn(Color base, bool isDark) {
+  if (isDark) return Color.lerp(base, Colors.white, 0.38)!;
+  return base.computeLuminance() > 0.25 ? Color.lerp(base, Colors.black, 0.35)! : base;
+}
 
 void showSnack(BuildContext context, String message, {bool isError = false}) {
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -59,15 +68,24 @@ Future<bool> confirmDialog(
 }
 
 class SectionCard extends StatelessWidget {
-  const SectionCard({super.key, this.title, this.trailing, required this.child, this.padding = const EdgeInsets.all(16)});
+  const SectionCard({
+    super.key,
+    this.title,
+    this.trailing,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.icon,
+  });
 
   final String? title;
   final Widget? trailing;
   final Widget child;
   final EdgeInsets padding;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
       child: Padding(
         padding: padding,
@@ -79,7 +97,11 @@ class SectionCard extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Row(
                   children: [
-                    if (title != null) Expanded(child: Text(title!, style: Theme.of(context).textTheme.titleMedium)),
+                    if (icon != null) ...[
+                      Icon(icon, size: 18, color: theme.colorScheme.primary),
+                      const SizedBox(width: 8),
+                    ],
+                    if (title != null) Expanded(child: Text(title!, style: theme.textTheme.titleMedium)),
                     ?trailing,
                   ],
                 ),
@@ -102,17 +124,25 @@ class InfoRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: theme.colorScheme.onSurfaceVariant),
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainer,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                Text(label, style: theme.textTheme.labelSmall),
                 const SizedBox(height: 2),
                 Text(value.isEmpty ? '—' : value, style: theme.textTheme.bodyMedium),
               ],
@@ -124,40 +154,135 @@ class InfoRow extends StatelessWidget {
   }
 }
 
+/// Small rounded status pill. [color] is a mid-tone accent; it is lightened
+/// automatically on dark surfaces so the label keeps enough contrast.
 class StatusChip extends StatelessWidget {
-  const StatusChip({super.key, required this.label, this.color});
+  const StatusChip({super.key, required this.label, this.color, this.icon});
   final String label;
   final Color? color;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final base = color ?? scheme.primary;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final base = color ?? theme.colorScheme.primary;
+    final fg = readableOn(base, isDark);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: base.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: base, fontWeight: FontWeight.w600),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: base.withValues(alpha: isDark ? 0.2 : 0.1),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[Icon(icon, size: 13, color: fg), const SizedBox(width: 4)],
+          Text(label, style: theme.textTheme.labelSmall?.copyWith(color: fg, fontWeight: FontWeight.w700)),
+        ],
       ),
     );
   }
 }
 
+/// Initials avatar with a stable, softly tinted colour per name.
 class NameAvatar extends StatelessWidget {
   const NameAvatar({super.key, required this.name, this.radius = 20});
   final String name;
   final double radius;
 
+  static const _tints = [
+    AppPalette.brand,
+    AppPalette.accent,
+    AppPalette.gold,
+    AppPalette.blue,
+    AppPalette.teal,
+    Color(0xFF8E6CC4), // lavender, deepened
+  ];
+
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final key = name.trim().toLowerCase();
+    final tint = _tints[key.codeUnits.fold<int>(0, (a, b) => a + b) % _tints.length];
+    final fg = readableOn(tint, isDark);
     return CircleAvatar(
       radius: radius,
-      backgroundColor: scheme.secondaryContainer,
+      backgroundColor: tint.withValues(alpha: isDark ? 0.24 : 0.12),
       child: Text(
         Formatters.initials(name),
-        style: TextStyle(color: scheme.onSecondaryContainer, fontWeight: FontWeight.w600, fontSize: radius * 0.7),
+        style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: radius * 0.72),
+      ),
+    );
+  }
+}
+
+/// Rounded square icon badge used in list rows and headers.
+class IconBadge extends StatelessWidget {
+  const IconBadge({super.key, required this.icon, this.color, this.size = 40});
+  final IconData icon;
+  final Color? color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final base = color ?? theme.colorScheme.primary;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: base.withValues(alpha: isDark ? 0.22 : 0.1),
+        borderRadius: BorderRadius.circular(size * 0.3),
+      ),
+      child: Icon(icon, size: size * 0.5, color: readableOn(base, isDark)),
+    );
+  }
+}
+
+/// App mark: gradient rounded square with a sound-wave glyph.
+class AppLogo extends StatelessWidget {
+  const AppLogo({super.key, this.size = 44});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(size * 0.3),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppPalette.brand, AppPalette.accent],
+        ),
+        boxShadow: [
+          BoxShadow(color: AppPalette.brand.withValues(alpha: 0.28), blurRadius: size * 0.4, offset: Offset(0, size * 0.12)),
+        ],
+      ),
+      child: Icon(Icons.graphic_eq_rounded, color: Colors.white, size: size * 0.56),
+    );
+  }
+}
+
+/// Small uppercase section label used above groups of cards.
+class SectionLabel extends StatelessWidget {
+  const SectionLabel(this.text, {super.key, this.trailing});
+  final String text;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 0, 8),
+      child: Row(
+        children: [
+          Expanded(child: Text(text, style: theme.textTheme.titleMedium)),
+          ?trailing,
+        ],
       ),
     );
   }

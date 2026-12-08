@@ -1,20 +1,21 @@
 import 'package:flutter/material.dart';
 
+import '../../../../app/theme/app_palette.dart';
 import '../../domain/lead.dart';
 
 Color leadStatusColor(LeadStatus status) => switch (status) {
-      LeadStatus.newLead => Colors.blue,
-      LeadStatus.contacted => Colors.indigo,
-      LeadStatus.discussion => Colors.purple,
-      LeadStatus.proposal => Colors.teal,
-      LeadStatus.negotiation => Colors.orange,
-      LeadStatus.converted => Colors.green,
-      LeadStatus.lost => Colors.grey,
+      LeadStatus.newLead => AppPalette.blue,
+      LeadStatus.contacted => AppPalette.indigo,
+      LeadStatus.discussion => AppPalette.violet,
+      LeadStatus.proposal => AppPalette.teal,
+      LeadStatus.negotiation => AppPalette.amber,
+      LeadStatus.converted => AppPalette.green,
+      LeadStatus.lost => AppPalette.slate,
     };
 
 Color leadPriorityColor(LeadPriority priority) => switch (priority) {
-      LeadPriority.low => Colors.blueGrey,
-      LeadPriority.medium => Colors.blue,
-      LeadPriority.high => Colors.orange,
-      LeadPriority.urgent => Colors.red,
+      LeadPriority.low => AppPalette.slate,
+      LeadPriority.medium => AppPalette.sky,
+      LeadPriority.high => AppPalette.orange,
+      LeadPriority.urgent => AppPalette.red,
     };
