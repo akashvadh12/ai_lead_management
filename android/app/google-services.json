@@ -9,10 +9,15 @@
       "client_info": {
         "mobilesdk_app_id": "1:919373959224:android:3072d764c2f16dc87756cd",
         "android_client_info": {
-          "package_name": "com.resiliencesoft.leads_AI"
+          "package_name": "com.example.lead_intel"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "919373959224-2v2eed876f2fg1jk93bmr98g2lhifkt5.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCaxJ3R1oil4Pw1WYRfZUiyf9BkCIOlz3g"
@@ -20,7 +25,63 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "919373959224-2v2eed876f2fg1jk93bmr98g2lhifkt5.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "919373959224-sq1r7v40o7e6fqu1toq0kbh18k8t1s0r.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.leadIntel"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:919373959224:android:c612090bea629d987756cd",
+        "android_client_info": {
+          "package_name": "com.resiliencesoft.leads_AI"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "919373959224-ldah27ot3pku6basuduok7d1gokr5j1d.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.resiliencesoft.leads_AI",
+            "certificate_hash": "50a441e4551eaa3756458d6395fe3a85d7edddb1"
+          }
+        },
+        {
+          "client_id": "919373959224-2v2eed876f2fg1jk93bmr98g2lhifkt5.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCaxJ3R1oil4Pw1WYRfZUiyf9BkCIOlz3g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "919373959224-2v2eed876f2fg1jk93bmr98g2lhifkt5.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "919373959224-sq1r7v40o7e6fqu1toq0kbh18k8t1s0r.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.leadIntel"
+              }
+            }
+          ]
         }
       }
     }

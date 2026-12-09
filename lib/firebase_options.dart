@@ -58,7 +58,7 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyCaxJ3R1oil4Pw1WYRfZUiyf9BkCIOlz3g',
-    appId: '1:919373959224:android:3072d764c2f16dc87756cd',
+    appId: '1:919373959224:android:c612090bea629d987756cd',
     messagingSenderId: '919373959224',
     projectId: 'ai-lead-management-14396',
     storageBucket: 'ai-lead-management-14396.firebasestorage.app',
