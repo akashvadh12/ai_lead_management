@@ -315,10 +315,10 @@ class TranscriptView extends StatelessWidget {
     }
     final speakers = transcript.speakers;
     const palette = [AppPalette.indigo, AppPalette.teal, AppPalette.orange, AppPalette.violet, AppPalette.sky, AppPalette.amber];
-    Color colorFor(String speaker) {
-      final i = speakers.indexOf(speaker);
-      return palette[(i < 0 ? speaker.hashCode : i) % palette.length];
-    }
+    final speakerColors = <String, Color>{
+      for (final (idx, sp) in speakers.indexed) sp: palette[idx % palette.length],
+    };
+    Color colorFor(String speaker) => speakerColors[speaker] ?? palette[speaker.hashCode % palette.length];
 
     return ContentWidth(
       child: ListView.builder(

@@ -177,41 +177,104 @@ class _AiSettingsView extends StatelessWidget {
                   const SizedBox(height: 16),
                   SectionCard(
                     title: 'Models',
-                    trailing: state.loadingModels
+                    trailing: state.loadingModels || state.testingModels
                         ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : IconButton(
-                            tooltip: 'Reload models',
-                            icon: const Icon(Icons.refresh),
-                            onPressed: key.isConfigured ? cubit.refreshModels : null,
-                          ),
+                        : Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (key.isConfigured && (state.models.isNotEmpty || state.speechModels.isNotEmpty))
+                              IconButton(
+                                key: const Key('recheck-models'),
+                                tooltip: 'Re-check best models in background',
+                                icon: const Icon(Icons.auto_awesome_outlined),
+                                onPressed: cubit.startBackgroundModelCheck,
+                              ),
+                            IconButton(
+                              tooltip: 'Reload models',
+                              icon: const Icon(Icons.refresh),
+                              onPressed: key.isConfigured ? cubit.refreshModels : null,
+                            ),
+                          ]),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       if (!key.isConfigured)
                         Text(
                           'Add an API key first. Models are loaded from the provider for that key — nothing is pre-selected.',
                           style: theme.textTheme.bodySmall,
                         )
-                      else if (state.models.isEmpty && !state.loadingModels)
+                      else if (state.models.isEmpty && state.speechModels.isEmpty && !state.loadingModels)
                         Text(
                           state.modelsError ?? 'No models loaded yet. Tap refresh or re-save your API key.',
                           style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
                         )
                       else ...[
+                        if (state.testingModels) ...[
+                          const LinearProgressIndicator(minHeight: 2),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Finding best working models in background… Showing available models in the meantime.',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 12),
+                        ] else if (state.autoSelectedAnalysis || state.autoSelectedSpeech) ...[
+                          Row(children: [
+                            Icon(Icons.auto_awesome, size: 16, color: theme.colorScheme.primary),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Best working models auto-selected. You can change them below.',
+                                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary),
+                              ),
+                            ),
+                          ]),
+                          const SizedBox(height: 12),
+                        ],
                         if (provider.supportsAudioTranscription)
                           _ModelPicker(
                             label: 'Transcription model (audio → transcript, voice analysis)',
                             value: state.settings.transcriptionModel,
-                            models: state.models,
+                            models: state.availableSpeechModels,
                             recommended: provider.defaultModel,
+                            helperText:
+                                '${state.availableSpeechModels.length} available for transcription${state.autoSelectedSpeech ? ' • Best auto-selected' : ''}',
                             onChanged: cubit.setTranscriptionModel,
                           )
                         else ...[
                           Text(
                             provider.speechToTextModel == null
                                 ? 'Audio transcription uses your Gemini key (see above).'
-                                : 'Audio is transcribed with ${provider.speechToTextModel}; the analysis model below rewrites it into English, Hindi or Hinglish.',
+                                : 'Audio is transcribed with ${state.settings.effectiveSpeechModel}; the analysis model below rewrites it into English, Hindi or Hinglish.',
                             style: theme.textTheme.bodySmall,
                           ),
-                          if (state.settings.transcriptionModel.isNotEmpty) ...[
+                          if (provider.speechToTextModel != null) ...[
+                            const SizedBox(height: 12),
+                            if (state.availableSpeechModels.isNotEmpty)
+                              _ModelPicker(
+                                label: 'Transcription model (speech-to-text)',
+                                value: state.settings.effectiveSpeechModel,
+                                models: state.availableSpeechModels,
+                                recommended: provider.speechToTextModel,
+                                helperText:
+                                    '${state.availableSpeechModels.length} available for transcription${state.autoSelectedSpeech ? ' • Best auto-selected' : ''}',
+                                onChanged: cubit.setSpeechModel,
+                              )
+                            else
+                              _SpeechModelField(
+                                key: ValueKey('${provider.key}-${state.settings.speechModel}'),
+                                initial: state.settings.speechModel,
+                                hint: provider.speechToTextModel!,
+                                onSave: cubit.setSpeechModel,
+                              ),
+                          ],
+                          if (!provider.canTranscribeAudio && state.geminiKeySet && state.availableSpeechModels.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            _ModelPicker(
+                              label: 'Transcription model (Gemini audio)',
+                              value: state.settings.transcriptionModel,
+                              models: state.availableSpeechModels,
+                              recommended: AiProvider.gemini.defaultModel,
+                              helperText:
+                                  '${state.availableSpeechModels.length} available for transcription${state.autoSelectedSpeech ? ' • Best auto-selected' : ''}',
+                              onChanged: cubit.setTranscriptionModel,
+                            ),
+                          ] else if (state.settings.transcriptionModel.isNotEmpty && provider.speechToTextModel == null) ...[
                             const SizedBox(height: 8),
                             Text('Current transcription model: ${state.settings.transcriptionModel}', style: theme.textTheme.bodySmall),
                           ],
@@ -220,14 +283,18 @@ class _AiSettingsView extends StatelessWidget {
                         _ModelPicker(
                           label: 'Analysis model (meeting intelligence, overviews)',
                           value: state.settings.analysisModel,
-                          models: state.models,
+                          models: state.availableAnalysisModels,
                           recommended: provider.defaultModel,
+                          helperText:
+                              '${state.availableAnalysisModels.length} available for analysis${state.autoSelectedAnalysis ? ' • Best auto-selected' : ''}',
                           onChanged: cubit.setAnalysisModel,
                         ),
                         const SizedBox(height: 8),
                         Text(
                           state.modelsFromProvider
-                              ? '${state.models.length} models available to your key.'
+                              ? (provider.canTranscribeAudio || (state.geminiKeySet && state.availableSpeechModels.isNotEmpty)
+                                  ? '${state.availableSpeechModels.length} for transcription • ${state.availableAnalysisModels.length} for analysis'
+                                  : '${state.availableAnalysisModels.length} models available for analysis')
                               : (state.modelsError ?? ''),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: state.modelsError == null ? null : theme.colorScheme.error,
@@ -248,7 +315,7 @@ class _AiSettingsView extends StatelessWidget {
       context: context,
       builder: (dialogContext) => _ApiKeyDialog(providerLabel: AiProvider.gemini.label, onSave: cubit.saveGeminiKey),
     );
-    if (message != null && context.mounted) showSnack(context, 'Key saved. $message');
+    if (message != null && context.mounted) showSnack(context, message);
   }
 
   Future<void> _editKey(BuildContext context) async {
@@ -260,7 +327,7 @@ class _AiSettingsView extends StatelessWidget {
         onSave: cubit.saveUserKey,
       ),
     );
-    if (message != null && context.mounted) showSnack(context, 'Key saved. $message');
+    if (message != null && context.mounted) showSnack(context, message);
   }
 }
 
@@ -313,7 +380,7 @@ class _ApiKeyDialogState extends State<_ApiKeyDialog> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Models are fetched for this key first, then the key is verified. Nothing is tested against a pre-selected model.',
+                'Models are fetched for this key first. After saving, best working models for transcription and analysis are selected automatically in the background.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
@@ -334,6 +401,42 @@ class _ApiKeyDialogState extends State<_ApiKeyDialog> {
           },
         ),
       ],
+    );
+  }
+}
+
+class _SpeechModelField extends StatefulWidget {
+  const _SpeechModelField({super.key, required this.initial, required this.hint, required this.onSave});
+
+  final String initial;
+  final String hint;
+  final ValueChanged<String> onSave;
+
+  @override
+  State<_SpeechModelField> createState() => _SpeechModelFieldState();
+}
+
+class _SpeechModelFieldState extends State<_SpeechModelField> {
+  late final TextEditingController _controller = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: _controller,
+      decoration: InputDecoration(
+        labelText: 'Speech-to-text model',
+        hintText: widget.hint,
+        helperText: 'Leave empty to use ${widget.hint}. Set the exact model your endpoint serves.',
+      ),
+      autocorrect: false,
+      onEditingComplete: () => widget.onSave(_controller.text),
+      onSubmitted: widget.onSave,
     );
   }
 }
@@ -381,6 +484,7 @@ class _ModelPicker extends StatelessWidget {
     required this.models,
     required this.onChanged,
     this.recommended,
+    this.helperText,
   });
 
   final String label;
@@ -388,12 +492,16 @@ class _ModelPicker extends StatelessWidget {
   final List<AiModelInfo> models;
   final ValueChanged<String> onChanged;
   final String? recommended;
+  final String? helperText;
 
   static const _custom = '__custom__';
 
   @override
   Widget build(BuildContext context) {
-    final ids = [for (final m in models) m.id];
+    final ids = [
+      for (final m in models) m.id,
+      if (value.isNotEmpty && !models.any((m) => m.id == value)) value,
+    ];
     final selected = value.isNotEmpty && ids.contains(value)
         ? value
         : (ids.contains(recommended) ? recommended : (ids.isNotEmpty ? ids.first : null));
@@ -401,7 +509,7 @@ class _ModelPicker extends StatelessWidget {
       key: ValueKey('$label|$selected|${ids.length}'),
       initialValue: selected,
       isExpanded: true,
-      decoration: InputDecoration(labelText: label),
+      decoration: InputDecoration(labelText: label, helperText: helperText),
       items: [
         for (final id in ids)
           DropdownMenuItem(

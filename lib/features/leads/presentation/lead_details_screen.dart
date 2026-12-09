@@ -170,24 +170,30 @@ class _LeadDetailsView extends StatelessWidget {
           context: context,
           showDragHandle: true,
           builder: (_) => SafeArea(
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.person_off_outlined),
-                  title: const Text('Unassigned'),
-                  selected: lead.assignedTo == null,
-                  onTap: () => Navigator.of(context).pop((null, null)),
-                ),
-                for (final m in members)
-                  ListTile(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 420),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: members.length + 1,
+                itemBuilder: (_, i) {
+                  if (i == 0) {
+                    return ListTile(
+                      leading: const Icon(Icons.person_off_outlined),
+                      title: const Text('Unassigned'),
+                      selected: lead.assignedTo == null,
+                      onTap: () => Navigator.of(context).pop((null, null)),
+                    );
+                  }
+                  final m = members[i - 1];
+                  return ListTile(
                     leading: NameAvatar(name: m.displayName),
                     title: Text(m.displayName),
                     subtitle: Text(m.role.label),
                     selected: lead.assignedTo == m.userId,
                     onTap: () => Navigator.of(context).pop((m.userId, m.displayName)),
-                  ),
-              ],
+                  );
+                },
+              ),
             ),
           ),
         );

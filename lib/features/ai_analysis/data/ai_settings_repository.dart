@@ -59,6 +59,7 @@ class AiSettingsRepository {
   final Map<AiProvider, String> _envKeys;
 
   static String _modelKey(AiProvider p, String use) => 'ai.${p.key}.model.$use';
+  static String _speechModelKey(AiProvider p) => 'ai.${p.key}.model.speech';
   static String _keyName(AiProvider p) => 'ai.${p.key}.apiKey';
 
   static Future<Box> openBox() => Hive.openBox(boxName);
@@ -88,14 +89,18 @@ class AiSettingsRepository {
       transcriptionModel: transcriptionRaw,
       analysisModel: analysisRaw,
       customBaseUrl: (_box.get(_customBaseUrlKey) as String?)?.trim() ?? '',
+      speechModel: (_box.get(_speechModelKey(provider)) as String?)?.trim() ?? '',
     );
   }
+
+  Future<void> setProvider(AiProvider provider) => _box.put(_providerKey, provider.key);
 
   Future<void> saveSettings(AiSettings settings) async {
     await _box.put(_providerKey, settings.provider.key);
     await _box.put(_modelKey(AiProvider.gemini, 'transcription'), settings.transcriptionModel.trim());
     await _box.put(_modelKey(settings.provider, 'analysis'), settings.analysisModel.trim());
     await _box.put(_customBaseUrlKey, settings.customBaseUrl.trim());
+    await _box.put(_speechModelKey(settings.provider), settings.speechModel.trim());
   }
 
   String environmentKey(AiProvider provider) => (_envKeys[provider] ?? '').trim();

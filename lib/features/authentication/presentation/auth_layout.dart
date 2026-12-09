@@ -196,7 +196,13 @@ class AuthLogo extends StatelessWidget {
             ),
           ],
         ),
-        child: Image.asset('assets/logo.png', fit: BoxFit.contain),
+        child: Image.asset(
+          'assets/logo.png',
+          cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 512),
+          cacheHeight: (size * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 512),
+          filterQuality: FilterQuality.medium,
+          fit: BoxFit.contain,
+        ),
       ),
     );
   }

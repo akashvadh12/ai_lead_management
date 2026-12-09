@@ -1,6 +1,7 @@
 import 'dart:convert';
 import '../../../shared/widgets/scroll_padding.dart';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
@@ -21,6 +22,9 @@ class MeetingExportScreen extends StatefulWidget {
   @override
   State<MeetingExportScreen> createState() => _MeetingExportScreenState();
 }
+
+String? _cachedLogoBase64;
+String _encodeLogoBase64(Uint8List bytes) => base64Encode(bytes);
 
 class _MeetingExportScreenState extends State<MeetingExportScreen> {
   late final List<MeetingLanguage> _languages = exportLanguages(widget.meeting);
@@ -77,10 +81,13 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
     }
     setState(() => _exporting = true);
     try {
-      String? logo;
-      try {
-        logo = base64Encode((await rootBundle.load('assets/logo.png')).buffer.asUint8List());
-      } catch (_) {}
+      String? logo = _cachedLogoBase64;
+      if (logo == null) {
+        try {
+          final raw = (await rootBundle.load('assets/logo.png')).buffer.asUint8List();
+          logo = _cachedLogoBase64 = await compute(_encodeLogoBase64, raw);
+        } catch (_) {}
+      }
       final html = buildExportHtml(
         meeting: widget.meeting,
         version: _version,

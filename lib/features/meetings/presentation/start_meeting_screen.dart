@@ -342,7 +342,6 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.go,
             onSubmitted: (_) => _record(),
-            onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
               hintText: 'e.g. Kickoff with ABC Hospital',
               prefixIcon: Icon(Icons.edit_note_rounded),
@@ -357,15 +356,23 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
             onClear: () => setState(() => _project = null),
           ),
           const SizedBox(height: 28),
-          Center(
-            child: _RecordButton(enabled: _name.isNotEmpty, onPressed: _record),
-          ),
-          const SizedBox(height: 12),
-          Center(
-            child: Text(
-              _name.isEmpty ? 'Type a name to start' : 'Tap to start recording',
-              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-            ),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _title,
+            builder: (context, value, _) {
+              final hasName = value.text.trim().isNotEmpty;
+              return Column(
+                children: [
+                  Center(child: _RecordButton(enabled: hasName, onPressed: _record)),
+                  const SizedBox(height: 12),
+                  Center(
+                    child: Text(
+                      hasName ? 'Tap to start recording' : 'Type a name to start',
+                      style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 28),
           Row(children: [
@@ -671,13 +678,16 @@ class _ScrollingWaveState extends State<_ScrollingWave> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return CustomPaint(
-      size: Size.infinite,
-      painter: _WavePainter(
-        samples: List.of(_samples),
-        past: scheme.onSurface,
-        future: scheme.onSurface.withValues(alpha: 0.18),
-        playhead: scheme.primary,
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: Size.infinite,
+        willChange: widget.active,
+        painter: _WavePainter(
+          samples: List.of(_samples),
+          past: scheme.onSurface,
+          future: scheme.onSurface.withValues(alpha: 0.18),
+          playhead: scheme.primary,
+        ),
       ),
     );
   }

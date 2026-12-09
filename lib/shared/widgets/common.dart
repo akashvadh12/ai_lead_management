@@ -247,10 +247,14 @@ class AppLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final px = (size * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 512);
     return Image.asset(
       'assets/logo.png',
       width: size,
       height: size,
+      cacheWidth: px,
+      cacheHeight: px,
+      filterQuality: FilterQuality.medium,
       fit: BoxFit.contain,
       semanticLabel: 'Resiliencesoft Leads AI logo',
     );

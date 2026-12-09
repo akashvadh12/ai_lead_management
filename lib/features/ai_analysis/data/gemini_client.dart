@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../domain/ai_exception.dart';
@@ -68,7 +68,7 @@ class GeminiClient {
       });
       final res = await _send(() => _http.get(uri, headers: _headers(apiKey, json: false)), apiKey,
           timeout: const Duration(seconds: 30));
-      final body = _decodeObject(res.body);
+      final body = await decodeObjectAsync(res.body);
       for (final m in (body['models'] as List? ?? const [])) {
         if (m is! Map) continue;
         final methods = (m['supportedGenerationMethods'] as List?)?.map((e) => e.toString()).toList() ?? const [];
@@ -102,6 +102,7 @@ class GeminiClient {
     double? temperature,
     int? maxOutputTokens,
     Duration timeout = const Duration(minutes: 5),
+    int? retries,
   }) async {
     final modelId = model.startsWith('models/') ? model.substring(7) : model;
     final uri = Uri.parse('$baseUrl/v1beta/models/${Uri.encodeComponent(modelId)}:generateContent');
@@ -123,8 +124,13 @@ class GeminiClient {
       ],
       if (generationConfig.isNotEmpty) 'generationConfig': generationConfig,
     });
-    final res = await _send(() => _http.post(uri, headers: _headers(apiKey), body: payload), apiKey, timeout: timeout);
-    return parseGenerateContentResponse(res.body);
+    final res = await _send(
+      () => _http.post(uri, headers: _headers(apiKey), body: payload),
+      apiKey,
+      timeout: timeout,
+      retries: retries,
+    );
+    return parseGenerateContentResponseAsync(res.body);
   }
 
   /// Uploads [bytes] with the resumable Files API protocol (for audio larger
@@ -275,25 +281,52 @@ GeminiResponse parseGenerateContentResponse(String body) {
   return GeminiResponse(text: text, finishReason: finishReason, modelVersion: json['modelVersion']?.toString());
 }
 
+/// Extracts a decoded JSON value (object or array) from model output,
+/// tolerating ```json fences, surrounding prose, and trailing commas.
+Object decodeModelJsonValue(String text) {
+  var t = text.trim();
+  final fenced = RegExp(r'```(?:[a-zA-Z0-9_-]+)?\s*([\s\S]*?)```').firstMatch(t);
+  if (fenced != null) {
+    t = fenced.group(1)!.trim();
+  }
+
+  Object? tryParse(String candidate) {
+    try {
+      return jsonDecode(candidate);
+    } catch (_) {
+      final noTrailingCommas = candidate.replaceAllMapped(RegExp(r',\s*([}\]])'), (m) => m.group(1)!);
+      if (noTrailingCommas != candidate) {
+        try {
+          return jsonDecode(noTrailingCommas);
+        } catch (_) {}
+      }
+      return null;
+    }
+  }
+
+  var decoded = tryParse(t);
+  if (decoded == null) {
+    final objStart = t.indexOf('{');
+    final objEnd = t.lastIndexOf('}');
+    if (objStart >= 0 && objEnd > objStart) {
+      decoded = tryParse(t.substring(objStart, objEnd + 1));
+    }
+  }
+  if (decoded == null) {
+    final arrStart = t.indexOf('[');
+    final arrEnd = t.lastIndexOf(']');
+    if (arrStart >= 0 && arrEnd > arrStart) {
+      decoded = tryParse(t.substring(arrStart, arrEnd + 1));
+    }
+  }
+  if (decoded is Map || decoded is List) return decoded!;
+  throw const AiException(AiErrorKind.invalidResponse, 'The AI response could not be read. Try again or choose another model.');
+}
+
 /// Decodes a JSON object from model output, tolerating ```json fences or
 /// stray text around the object.
 Map<String, dynamic> decodeModelJson(String text) {
-  var t = text.trim();
-  if (t.startsWith('```')) {
-    t = t.replaceFirst(RegExp(r'^```[a-zA-Z]*\s*'), '').replaceFirst(RegExp(r'```\s*$'), '').trim();
-  }
-  Object? decoded;
-  try {
-    decoded = jsonDecode(t);
-  } catch (_) {
-    final start = t.indexOf('{');
-    final end = t.lastIndexOf('}');
-    if (start >= 0 && end > start) {
-      try {
-        decoded = jsonDecode(t.substring(start, end + 1));
-      } catch (_) {}
-    }
-  }
+  final decoded = decodeModelJsonValue(text);
   if (decoded is Map) return Map<String, dynamic>.from(decoded);
   throw const AiException(AiErrorKind.invalidResponse, 'The AI response could not be read. Try again or choose another model.');
 }
@@ -363,6 +396,28 @@ AiException mapGeminiError(int statusCode, String body, {String apiKey = ''}) {
   return AiException(AiErrorKind.unknown, 'AI request failed ($statusCode)${details.isEmpty ? '' : ': $details'}',
       statusCode: statusCode, details: details);
 }
+
+const int _isolateJsonThreshold = 16 * 1024;
+
+/// Decodes a JSON object on a background isolate when [body] is large.
+Future<Map<String, dynamic>> decodeObjectAsync(String body) =>
+    body.length > _isolateJsonThreshold ? compute(_decodeObject, body) : Future.value(_decodeObject(body));
+
+/// Parses `generateContent` responses on a background isolate when large.
+Future<GeminiResponse> parseGenerateContentResponseAsync(String body) =>
+    body.length > _isolateJsonThreshold
+        ? compute(parseGenerateContentResponse, body)
+        : Future.value(parseGenerateContentResponse(body));
+
+/// Extracts a decoded JSON value (object or array) on a background isolate when large.
+Future<Object> decodeModelJsonValueAsync(String text) =>
+    text.length > _isolateJsonThreshold
+        ? compute(decodeModelJsonValue, text)
+        : Future.value(decodeModelJsonValue(text));
+
+/// Decodes a JSON object from model output on a background isolate when large.
+Future<Map<String, dynamic>> decodeModelJsonAsync(String text) =>
+    text.length > _isolateJsonThreshold ? compute(decodeModelJson, text) : Future.value(decodeModelJson(text));
 
 Map<String, dynamic> _decodeObject(String body) {
   try {

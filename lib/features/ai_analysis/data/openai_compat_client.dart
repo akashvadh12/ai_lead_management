@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../domain/ai_exception.dart';
 import '../domain/ai_settings.dart';
+import 'gemini_client.dart';
 
 /// Text returned by an OpenAI-compatible chat/completions call.
 class CompatTextResponse {
@@ -43,7 +44,7 @@ class OpenAiCompatClient {
       apiKey,
       timeout: const Duration(seconds: 30),
     );
-    final body = _decodeObject(res.body);
+    final body = await decodeObjectAsync(res.body);
     final data = body['data'] as List? ?? const [];
     final models = <AiModelInfo>[];
     for (final m in data) {
@@ -66,24 +67,62 @@ class OpenAiCompatClient {
     double? temperature,
     int? maxTokens,
     Duration timeout = const Duration(minutes: 5),
+    int? retries,
   }) async {
     final messages = <Map<String, String>>[
       if (system != null && system.isNotEmpty) {'role': 'system', 'content': system},
       {'role': 'user', 'content': user},
     ];
-    final payload = <String, dynamic>{
-      'model': model,
-      'messages': messages,
-      if (temperature != null) 'temperature': temperature,
-      if (maxTokens != null) 'max_tokens': maxTokens,
-      if (jsonObject) 'response_format': {'type': 'json_object'},
-    };
-    final res = await _send(
-      () => _http.post(_uri(baseUrl, '/chat/completions'), headers: _headers(apiKey), body: jsonEncode(payload)),
-      apiKey,
-      timeout: timeout,
-    );
-    return _parseChat(res.body, apiKey);
+    var effectiveMaxTokens = maxTokens;
+    var effectiveJsonObject = jsonObject;
+    for (var fallback = 0;; fallback++) {
+      final payload = <String, dynamic>{
+        'model': model,
+        'messages': messages,
+        'temperature': ?temperature,
+        'max_tokens': ?effectiveMaxTokens,
+        if (effectiveJsonObject) 'response_format': {'type': 'json_object'},
+      };
+      try {
+        final res = await _send(
+          () => _http.post(_uri(baseUrl, '/chat/completions'), headers: _headers(apiKey), body: jsonEncode(payload)),
+          apiKey,
+          timeout: timeout,
+          retries: retries,
+        );
+        return await _parseChatAsync(res.body);
+      } on AiException catch (e) {
+        if (e.kind != AiErrorKind.badRequest || fallback >= 2) rethrow;
+        final lower = '${e.details} ${e.message}'.toLowerCase();
+        var adjusted = false;
+        if (effectiveMaxTokens != null &&
+            (lower.contains('max_tokens') ||
+                lower.contains('max_completion_tokens') ||
+                lower.contains('output tokens') ||
+                lower.contains('max tokens'))) {
+          final cap = _parseMaxTokenLimit(lower);
+          effectiveMaxTokens = (cap != null && cap > 0 && cap < effectiveMaxTokens) ? cap : null;
+          adjusted = true;
+        }
+        if (effectiveJsonObject &&
+            (lower.contains('response_format') ||
+                lower.contains('json_object') ||
+                lower.contains('json mode') ||
+                lower.contains('failed to generate json') ||
+                lower.contains('failed_generation') ||
+                lower.contains('json_validate_failed'))) {
+          effectiveJsonObject = false;
+          adjusted = true;
+        }
+        if (!adjusted) rethrow;
+      }
+    }
+  }
+
+  static int? _parseMaxTokenLimit(String lower) {
+    final m = RegExp(r'(?:<=|less than or equal to|max(?:imum)?(?: of)?|up to|at most)\s*(\d{3,5})').firstMatch(lower);
+    if (m != null) return int.tryParse(m.group(1)!);
+    return null;
   }
 
   /// Speech-to-text via `/audio/transcriptions` (Whisper). Returns timed
@@ -95,21 +134,24 @@ class OpenAiCompatClient {
     required List<int> bytes,
     required String fileName,
     Duration timeout = const Duration(minutes: 10),
+    int? retries,
   }) async {
     final res = await _send(
       () async {
         final req = http.MultipartRequest('POST', _uri(baseUrl, '/audio/transcriptions'))
           ..headers['Authorization'] = 'Bearer $apiKey'
           ..fields['model'] = model
-          ..fields['response_format'] = 'verbose_json'
+          // Only Whisper models return timed segments; newer ones accept just json.
+          ..fields['response_format'] = model.toLowerCase().contains('whisper') ? 'verbose_json' : 'json'
           ..fields['temperature'] = '0'
           ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: fileName));
         return http.Response.fromStream(await _http.send(req));
       },
       apiKey,
       timeout: timeout,
+      retries: retries,
     );
-    final json = _decodeObject(res.body);
+    final json = await decodeObjectAsync(res.body);
     final segments = <({double start, double end, String text})>[];
     for (final s in json['segments'] as List? ?? const []) {
       if (s is! Map) continue;
@@ -124,8 +166,8 @@ class OpenAiCompatClient {
     return (language: json['language']?.toString() ?? '', text: json['text']?.toString().trim() ?? '', segments: segments);
   }
 
-  CompatTextResponse _parseChat(String body, String apiKey) {
-    final json = _decodeObject(body);
+  Future<CompatTextResponse> _parseChatAsync(String body) async {
+    final json = await decodeObjectAsync(body);
     final choices = json['choices'] as List? ?? const [];
     if (choices.isEmpty) {
       throw const AiException(AiErrorKind.invalidResponse, 'The AI provider returned no result.');
@@ -244,14 +286,6 @@ AiException mapOpenAiCompatError(int statusCode, String body, {String apiKey = '
     statusCode: statusCode,
     details: details,
   );
-}
-
-Map<String, dynamic> _decodeObject(String body) {
-  try {
-    final decoded = jsonDecode(body);
-    if (decoded is Map) return Map<String, dynamic>.from(decoded);
-  } catch (_) {}
-  throw const AiException(AiErrorKind.invalidResponse, 'Unexpected response from the AI service.');
 }
 
 String _redact(String text, String apiKey) => apiKey.isEmpty ? text : text.replaceAll(apiKey, maskApiKey(apiKey));

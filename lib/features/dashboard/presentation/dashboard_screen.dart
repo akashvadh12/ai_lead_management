@@ -58,9 +58,11 @@ class _DashboardView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final org = context.watch<OrganizationCubit>().state;
+    final orgName = context.select<OrganizationCubit, String>((c) => c.state.organization?.name ?? '');
+    final roleLabel = context.select<OrganizationCubit, String>((c) => c.state.permissions.role.label);
+    final membershipCount = context.select<OrganizationCubit, int>((c) => c.state.memberships.length);
+    final canRecord = context.select<OrganizationCubit, bool>((c) => c.state.permissions.can(AppPermission.meetingsRecord));
     final name = context.select<SessionCubit, String>((c) => c.state.displayName);
-    final canRecord = org.permissions.can(AppPermission.meetingsRecord);
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
@@ -72,15 +74,15 @@ class _DashboardView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(org.organization?.name ?? '', style: theme.textTheme.titleMedium, overflow: TextOverflow.ellipsis),
-                  Text(org.permissions.role.label, style: theme.textTheme.labelSmall),
+                  Text(orgName, style: theme.textTheme.titleMedium, overflow: TextOverflow.ellipsis),
+                  Text(roleLabel, style: theme.textTheme.labelSmall),
                 ],
               ),
             ),
           ],
         ),
         actions: [
-          if (org.memberships.length > 1)
+          if (membershipCount > 1)
             IconButton(
               tooltip: 'Switch organization',
               icon: const Icon(Icons.swap_horiz),
@@ -97,7 +99,7 @@ class _DashboardView extends StatelessWidget {
             padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 8, 16, 24)),
             children: [
               if (canRecord)
-                _StartMeetingCard(greeting: 'Hello, ${name.split(' ').first}')
+                RepaintBoundary(child: _StartMeetingCard(greeting: 'Hello, ${name.split(' ').first}'))
               else
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
@@ -132,7 +134,10 @@ class _DashboardView extends StatelessWidget {
                       : Column(
                           children: [
                             for (final m in meetings)
-                              Padding(padding: const EdgeInsets.only(bottom: 8), child: MeetingTile(meeting: m)),
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: RepaintBoundary(child: MeetingTile(meeting: m)),
+                              ),
                           ],
                         ),
                 ),

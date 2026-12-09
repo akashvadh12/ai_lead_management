@@ -154,6 +154,7 @@ class AiSettings extends Equatable {
     this.transcriptionModel = '',
     this.analysisModel = '',
     this.customBaseUrl = '',
+    this.speechModel = '',
   });
 
   /// Stable Gemini multimodal default (STT always Gemini).
@@ -169,21 +170,63 @@ class AiSettings extends Equatable {
   /// Required when [provider] is [AiProvider.custom] (OpenAI-compatible base).
   final String customBaseUrl;
 
+  /// Speech-to-text model for Whisper-style providers; empty uses the provider default.
+  final String speechModel;
+
+  /// The speech-to-text model that will actually be sent.
+  String get effectiveSpeechModel =>
+      speechModel.trim().isNotEmpty ? speechModel.trim() : (provider.speechToTextModel ?? '');
+
   AiSettings copyWith({
     AiProvider? provider,
     String? transcriptionModel,
     String? analysisModel,
     String? customBaseUrl,
+    String? speechModel,
   }) =>
       AiSettings(
         provider: provider ?? this.provider,
         transcriptionModel: transcriptionModel ?? this.transcriptionModel,
         analysisModel: analysisModel ?? this.analysisModel,
         customBaseUrl: customBaseUrl ?? this.customBaseUrl,
+        speechModel: speechModel ?? this.speechModel,
       );
 
   @override
-  List<Object?> get props => [provider, transcriptionModel, analysisModel, customBaseUrl];
+  List<Object?> get props => [provider, transcriptionModel, analysisModel, customBaseUrl, speechModel];
+}
+
+/// Outcome of the quick check of one model (tiny analysis + silent-audio call).
+class ModelTestResult extends Equatable {
+  const ModelTestResult({
+    required this.model,
+    this.analysisTried = true,
+    this.analysisMs,
+    this.analysisError,
+    this.speechTried = false,
+    this.speechMs,
+    this.speechError,
+  });
+
+  final String model;
+
+  /// False when this model is speech-only (shown as "–" in the analysis column).
+  final bool analysisTried;
+
+  /// Milliseconds for a tiny analysis call; null when it failed.
+  final int? analysisMs;
+  final String? analysisError;
+
+  /// False when this model is not a speech model (shown as "–").
+  final bool speechTried;
+  final int? speechMs;
+  final String? speechError;
+
+  bool get analysisOk => analysisMs != null;
+  bool get speechOk => speechMs != null;
+
+  @override
+  List<Object?> get props => [model, analysisTried, analysisMs, analysisError, speechTried, speechMs, speechError];
 }
 
 /// A model offered by the provider's list-models endpoint.

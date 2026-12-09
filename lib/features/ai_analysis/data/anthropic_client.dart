@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../domain/ai_exception.dart';
 import '../domain/ai_settings.dart';
+import 'gemini_client.dart';
 import 'openai_compat_client.dart';
 
 /// Thin REST client for Anthropic Messages API.
@@ -37,6 +38,7 @@ class AnthropicClient {
     double? temperature,
     int maxTokens = 8192,
     Duration timeout = const Duration(minutes: 5),
+    int? retries,
   }) async {
     final payload = <String, dynamic>{
       'model': model,
@@ -45,7 +47,7 @@ class AnthropicClient {
       'messages': [
         {'role': 'user', 'content': user},
       ],
-      if (temperature != null) 'temperature': temperature,
+      'temperature': ?temperature,
     };
     final res = await _send(
       () => _http.post(
@@ -55,8 +57,9 @@ class AnthropicClient {
       ),
       apiKey,
       timeout: timeout,
+      retries: retries,
     );
-    return _parse(res.body, apiKey);
+    return _parseAsync(res.body);
   }
 
   /// Curated list — Anthropic has no list-models used here. Auth checked via [createMessage].
@@ -64,8 +67,8 @@ class AnthropicClient {
         for (final id in AiProvider.anthropic.fallbackModels) AiModelInfo(id: id, displayName: id),
       ];
 
-  CompatTextResponse _parse(String body, String apiKey) {
-    final json = _decodeObject(body);
+  Future<CompatTextResponse> _parseAsync(String body) async {
+    final json = await decodeObjectAsync(body);
     final content = json['content'] as List? ?? const [];
     final text = [
       for (final p in content)
@@ -109,12 +112,4 @@ class AnthropicClient {
       await Future<void>.delayed(retryDelay * (1 << (attempt - 1)));
     }
   }
-}
-
-Map<String, dynamic> _decodeObject(String body) {
-  try {
-    final decoded = jsonDecode(body);
-    if (decoded is Map) return Map<String, dynamic>.from(decoded);
-  } catch (_) {}
-  throw const AiException(AiErrorKind.invalidResponse, 'Unexpected response from the AI service.');
 }

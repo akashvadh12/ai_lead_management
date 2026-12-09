@@ -57,6 +57,7 @@ class _LeadsViewState extends State<_LeadsView> {
   @override
   Widget build(BuildContext context) {
     final canCreate = context.select<OrganizationCubit, bool>((c) => c.state.permissions.can(AppPermission.leadsCreate));
+    final canDelete = context.select<OrganizationCubit, bool>((c) => c.state.permissions.can(AppPermission.leadsDelete));
     return Scaffold(
       appBar: AppBar(
         title: const Text('Leads'),
@@ -88,22 +89,21 @@ class _LeadsViewState extends State<_LeadsView> {
                 decoration: InputDecoration(
                   hintText: 'Search name, company, contact, phone, tag…',
                   prefixIcon: const Icon(Icons.search),
-                  suffixIcon: _search.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Clear search',
-                          icon: const Icon(Icons.clear),
-                          onPressed: () {
-                            _search.clear();
-                            context.read<LeadListCubit>().setQuery('');
-                            setState(() {});
-                          },
-                        ),
+                  suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _search,
+                    builder: (context, value, _) => value.text.isEmpty
+                        ? const SizedBox.shrink()
+                        : IconButton(
+                            tooltip: 'Clear search',
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              _search.clear();
+                              context.read<LeadListCubit>().setQuery('');
+                            },
+                          ),
+                  ),
                 ),
-                onChanged: (v) {
-                  context.read<LeadListCubit>().setQuery(v);
-                  setState(() {});
-                },
+                onChanged: (v) => context.read<LeadListCubit>().setQuery(v),
               ),
             ),
           ),
@@ -131,7 +131,6 @@ class _LeadsViewState extends State<_LeadsView> {
                                 context.read<LeadListCubit>()
                                   ..setQuery('')
                                   ..clearFilters();
-                                setState(() {});
                               },
                               child: const Text('Clear filters'),
                             )
@@ -153,8 +152,6 @@ class _LeadsViewState extends State<_LeadsView> {
                           );
                         }
                         final lead = leads[i];
-                        final canDelete =
-                            context.read<OrganizationCubit>().state.permissions.can(AppPermission.leadsDelete);
                         final card = LeadCard(lead: lead);
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 8),

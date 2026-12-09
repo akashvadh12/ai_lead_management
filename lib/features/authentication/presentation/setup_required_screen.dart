@@ -25,10 +25,12 @@ class SetupRequiredScreen extends StatelessWidget {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: ListView(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
-              shrinkWrap: true,
-              children: [
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                 Icon(Icons.cloud_off_outlined, size: 56, color: theme.colorScheme.primary),
                 const SizedBox(height: 16),
                 Text('Firebase setup required', style: theme.textTheme.headlineSmall, textAlign: TextAlign.center),
@@ -70,7 +72,8 @@ class SetupRequiredScreen extends StatelessWidget {
                     children: [Padding(padding: const EdgeInsets.all(12), child: SelectableText(error!))],
                   ),
                 ],
-              ],
+                ],
+              ),
             ),
           ),
         ),

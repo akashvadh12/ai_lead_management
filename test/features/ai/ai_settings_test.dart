@@ -7,12 +7,14 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:lead_intel/features/ai_analysis/data/ai_service.dart';
 import 'package:lead_intel/features/ai_analysis/data/ai_settings_repository.dart';
+import 'package:lead_intel/features/ai_analysis/data/anthropic_client.dart';
 import 'package:lead_intel/features/ai_analysis/data/gemini_client.dart';
 import 'package:lead_intel/features/ai_analysis/data/openai_compat_client.dart';
 import 'package:lead_intel/features/ai_analysis/domain/ai_analysis_record.dart';
 import 'package:lead_intel/features/ai_analysis/domain/ai_exception.dart';
 import 'package:lead_intel/features/ai_analysis/domain/ai_settings.dart';
 import 'package:lead_intel/features/ai_analysis/domain/transcript.dart';
+import 'package:lead_intel/features/ai_analysis/presentation/ai_settings_cubit.dart';
 
 Directory? _hiveDir;
 int _boxSeq = 0;
@@ -300,6 +302,112 @@ void main() {
       expect(result.values.single.segments.single.speaker, 'Speaker 1');
     });
 
+    test('testModels reports which models error and picks the fastest working one', () async {
+      final repo = await _repo();
+      await repo.saveSettings(const AiSettings());
+      final client = MockClient((req) async {
+        final model = RegExp(r'models/([^:/]+):generateContent').firstMatch(req.url.path)!.group(1)!;
+        final audio = req.body.contains('inlineData');
+        if (model == 'broken') return _json({'error': {'message': 'model not found', 'status': 'NOT_FOUND'}}, 404);
+        if (model == 'text-only' && audio) {
+          return _json({'error': {'message': 'audio unsupported', 'status': 'INVALID_ARGUMENT'}}, 400);
+        }
+        final delayMs = switch (model) {
+          'slow' => 70,
+          'text-only' => 30,
+          _ => 2,
+        };
+        await Future<void>.delayed(Duration(milliseconds: delayMs));
+        return _json(_textResponse(audio ? 'none' : '{"ok":true}'));
+      });
+      final service = AiService(settings: repo, gemini: GeminiClient(httpClient: client, retryDelay: Duration.zero));
+      final results = await service.testModels(
+        provider: AiProvider.gemini,
+        apiKey: 'GEMINI-KEY-000000000',
+        models: const [
+          AiModelInfo(id: 'slow', displayName: 'slow'),
+          AiModelInfo(id: 'broken', displayName: 'broken'),
+          AiModelInfo(id: 'text-only', displayName: 'text-only'),
+          AiModelInfo(id: 'fast', displayName: 'fast'),
+        ],
+      );
+
+      ModelTestResult r(String id) => results.firstWhere((e) => e.model == id);
+      expect(r('broken').analysisOk, isFalse);
+      expect(r('broken').analysisError, isNotNull);
+      expect(r('text-only').analysisOk, isTrue);
+      expect(r('text-only').speechOk, isFalse, reason: 'audio call rejected');
+      expect(r('fast').speechOk, isTrue);
+      expect(AiService.bestAnalysis(results), 'fast');
+      expect(AiService.bestSpeech(results), 'fast');
+    });
+
+    test('testModels tests OpenAI-compatible chat and speech models separately', () async {
+      final repo = await _repo();
+      await repo.saveSettings(const AiSettings(provider: AiProvider.groq));
+      final client = MockClient((req) async {
+        if (req.url.path.endsWith('/audio/transcriptions')) {
+          final rawBody = utf8.decode(req.bodyBytes, allowMalformed: true);
+          final isSlow = !rawBody.contains('turbo');
+          if (rawBody.contains('broken-stt')) {
+            return _json({'error': {'message': 'stt unavailable'}}, 404);
+          }
+          await Future<void>.delayed(Duration(milliseconds: isSlow ? 40 : 2));
+          return _json({'text': ''});
+        }
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        final model = body['model'] as String;
+        if (model == 'broken-chat') {
+          return _json({'error': {'message': 'model deprecated'}}, 404);
+        }
+        if (model == 'no-json-chat') {
+          return _json({
+            'choices': [
+              {'finish_reason': 'stop', 'message': {'content': 'Sure, I cannot do JSON'}},
+            ],
+          });
+        }
+        await Future<void>.delayed(Duration(milliseconds: model == 'slow-chat' ? 40 : 2));
+        return _json({
+          'choices': [
+            {'finish_reason': 'stop', 'message': {'content': '{"ok":true}'}},
+          ],
+        });
+      });
+      final service = AiService(
+        settings: repo,
+        openAiCompat: OpenAiCompatClient(httpClient: client, retryDelay: Duration.zero),
+      );
+      final raw = const [
+        AiModelInfo(id: 'broken-chat', displayName: 'broken-chat'),
+        AiModelInfo(id: 'no-json-chat', displayName: 'no-json-chat'),
+        AiModelInfo(id: 'slow-chat', displayName: 'slow-chat'),
+        AiModelInfo(id: 'fast-chat', displayName: 'fast-chat'),
+        AiModelInfo(id: 'whisper-large-v3', displayName: 'whisper-large-v3'),
+        AiModelInfo(id: 'whisper-large-v3-turbo', displayName: 'whisper-large-v3-turbo'),
+        AiModelInfo(id: 'broken-stt-whisper', displayName: 'broken-stt-whisper'),
+      ];
+      final results = await service.testModels(
+        provider: AiProvider.groq,
+        apiKey: 'GROQ-KEY-0000000000',
+        models: AiService.usableModels(raw, provider: AiProvider.groq),
+        speechModels: AiService.speechModels(raw, provider: AiProvider.groq),
+      );
+
+      ModelTestResult r(String id) => results.firstWhere((e) => e.model == id);
+      expect(r('broken-chat').analysisOk, isFalse);
+      expect(r('no-json-chat').analysisOk, isFalse);
+      expect(r('broken-chat').speechTried, isFalse);
+      expect(r('fast-chat').analysisOk, isTrue);
+      expect(r('fast-chat').speechTried, isFalse);
+      expect(r('whisper-large-v3-turbo').analysisTried, isFalse);
+      expect(r('whisper-large-v3-turbo').speechOk, isTrue);
+      expect(r('broken-stt-whisper').analysisTried, isFalse);
+      expect(r('broken-stt-whisper').speechOk, isFalse);
+      expect(AiService.bestAnalysis(results), 'fast-chat');
+      expect(AiService.bestSpeech(results), 'whisper-large-v3-turbo');
+    });
+
     test('missing key, unsupported file, retries and invalid key errors', () async {
       final noKey = AiService(settings: await _repo(), gemini: GeminiClient(httpClient: MockClient((_) async => _json({}))));
       await expectLater(
@@ -369,6 +477,320 @@ void main() {
       expect(a.summary, 'ok');
       expect(paths.where((p) => p.contains('gemini-busy')), hasLength(2), reason: 'retried once first');
       expect(service.lastAnalysisModel, AiService.overloadFallbackModels.first);
+    });
+
+    test('custom OpenAI-compat clamps max_tokens to 4096, includes schema hint, and retries 400 max_tokens/response_format',
+        () async {
+      final repo = await _repo();
+      await repo.saveSettings(const AiSettings(
+        provider: AiProvider.custom,
+        customBaseUrl: 'https://omniroute.example/v1',
+        analysisModel: 'groq/allam-2-7b',
+      ));
+      await repo.saveUserKey(AiProvider.custom, 'OMNI-KEY-0000000000');
+
+      final sentBodies = <Map<String, dynamic>>[];
+      final client = MockClient((req) async {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        sentBodies.add(body);
+        if (body['max_tokens'] != null && (body['max_tokens'] as int) > 2048) {
+          return _json({'error': {'message': 'max_tokens must be less than or equal to 2048'}}, 400);
+        }
+        if (body.containsKey('response_format')) {
+          return _json({
+            'error': {'message': "Failed to generate JSON. Please adjust your prompt. See 'failed_generation' for more details."},
+          }, 400);
+        }
+        return _json({
+          'choices': [
+            {
+              'finish_reason': 'stop',
+              'message': {'content': jsonEncode({'summary': 'ok', 'keyPoints': ['p1']})},
+            },
+          ],
+        });
+      });
+
+      final service = AiService(
+        settings: repo,
+        openAiCompat: OpenAiCompatClient(httpClient: client, retryDelay: Duration.zero),
+      );
+      final analysis = await service.analyzeTranscript(Transcript.fromText('Client: build CRM'));
+      expect(analysis.summary, 'ok');
+      expect(sentBodies.first['max_tokens'], 4096);
+      expect((sentBodies.first['messages'] as List).first['content'], contains('schema'));
+      expect(sentBodies[1]['max_tokens'], 2048);
+      expect(sentBodies.last.containsKey('response_format'), isFalse);
+    });
+
+    test('usableModels excludes non-chat router models like rerank, asr, tts, diffusion and video', () {
+      const raw = [
+        AiModelInfo(id: 'groq/allam-2-7b', displayName: 'allam'),
+        AiModelInfo(id: 'nvidia/nv-rerankqa-mistral-4b-v3', displayName: 'rerank'),
+        AiModelInfo(id: 'nvidia/parakeet-ctc-1.1b-asr', displayName: 'asr'),
+        AiModelInfo(id: 'nvidia/tacotron2', displayName: 'tacotron2'),
+        AiModelInfo(id: 'nvidia/google/diffusiongemma-26b-a4b-it', displayName: 'diffusion'),
+        AiModelInfo(id: 'veoaifree-web/veo', displayName: 'veo'),
+        AiModelInfo(id: 'veoaifree-web/seedance', displayName: 'seedance'),
+      ];
+      final usable = AiService.usableModels(raw, provider: AiProvider.custom);
+      expect(usable.map((m) => m.id), ['groq/allam-2-7b']);
+    });
+
+    test('Whisper rewrite retries non-JSON output and accepts fenced/array JSON replies', () async {
+      final repo = await _repo();
+      await repo.saveSettings(const AiSettings(
+        provider: AiProvider.custom,
+        customBaseUrl: 'https://omniroute.example/v1',
+        analysisModel: 'groq/allam-2-7b',
+      ));
+      await repo.saveUserKey(AiProvider.custom, 'OMNI-KEY-0000000000');
+
+      var chatCalls = 0;
+      final client = MockClient((req) async {
+        if (req.url.path.endsWith('/audio/transcriptions')) {
+          return _json({
+            'language': 'hindi',
+            'text': 'namaste',
+            'segments': [
+              {'start': 0.0, 'end': 2.0, 'text': 'namaste'},
+            ],
+          });
+        }
+        chatCalls++;
+        if (chatCalls == 1) {
+          return _json({
+            'choices': [
+              {'finish_reason': 'stop', 'message': {'content': 'Sorry, here is the translation: Hello'}},
+            ],
+          });
+        }
+        return _json({
+          'choices': [
+            {
+              'finish_reason': 'stop',
+              'message': {
+                'content': 'Here you go:\n```json\n[{"i": 0, "text": "नमस्ते",},]\n```',
+              },
+            },
+          ],
+        });
+      });
+
+      final service = AiService(
+        settings: repo,
+        openAiCompat: OpenAiCompatClient(httpClient: client, retryDelay: Duration.zero),
+      );
+      final audio = AiService.audioInput(bytes: utf8.encode('fake-audio'), fileName: 'call.m4a');
+      final result = await service.transcribeAudioLanguages(audio, [MeetingLanguage.hindi]);
+      expect(chatCalls, 2);
+      expect(result[MeetingLanguage.hindi]!.segments.single.text, 'नमस्ते');
+    });
+  });
+
+  group('AiSettingsCubit auto-test and manual selection', () {
+    test('saveUserKey on Gemini tests all models, auto-selects best analysis & transcription, and allows manual change',
+        () async {
+      final repo = await _repo();
+      final client = MockClient((req) async {
+        if (req.method == 'GET' && req.url.path.endsWith('/models')) {
+          return _json({
+            'models': [
+              {
+                'name': 'models/gemini-broken',
+                'displayName': 'Broken',
+                'supportedGenerationMethods': ['generateContent'],
+              },
+              {
+                'name': 'models/gemini-text-only',
+                'displayName': 'Text Only',
+                'supportedGenerationMethods': ['generateContent'],
+              },
+              {
+                'name': 'models/gemini-best-speech',
+                'displayName': 'Best Speech',
+                'supportedGenerationMethods': ['generateContent'],
+              },
+              {
+                'name': 'models/gemini-best-analysis',
+                'displayName': 'Best Analysis',
+                'supportedGenerationMethods': ['generateContent'],
+              },
+            ],
+          });
+        }
+        final model = RegExp(r'models/([^:/]+):generateContent').firstMatch(req.url.path)!.group(1)!;
+        final isAudio = req.body.contains('inlineData');
+        if (model == 'gemini-broken') {
+          return _json({'error': {'code': 404, 'message': 'not found', 'status': 'NOT_FOUND'}}, 404);
+        }
+        if (model == 'gemini-text-only' && isAudio) {
+          return _json({'error': {'code': 400, 'message': 'audio not supported', 'status': 'INVALID_ARGUMENT'}}, 400);
+        }
+        if (model == 'gemini-best-analysis' && isAudio) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        } else if (model == 'gemini-best-speech' && !isAudio) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        } else if (model == 'gemini-text-only') {
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+        } else {
+          await Future<void>.delayed(const Duration(milliseconds: 2));
+        }
+        return _json(_textResponse(isAudio ? 'none' : '{"ok":true}'));
+      });
+
+      final service = AiService(settings: repo, gemini: GeminiClient(httpClient: client, retryDelay: Duration.zero));
+      final cubit = AiSettingsCubit(repo, service);
+      addTearDown(cubit.close);
+      await Future<void>.delayed(Duration.zero);
+
+      final summary = await cubit.saveUserKey('GEMINI-KEY-1234567890');
+      expect(summary, contains('background'));
+      expect(cubit.state.testingModels, isTrue);
+      // For the time being while checking, all loaded models are visible.
+      expect(cubit.state.availableAnalysisModels, hasLength(4));
+      expect(cubit.state.availableSpeechModels, hasLength(4));
+
+      await cubit.pendingModelCheck;
+      expect(cubit.state.testingModels, isFalse);
+      expect(cubit.state.autoSelectedAnalysis, isTrue);
+      expect(cubit.state.autoSelectedSpeech, isTrue);
+      expect(cubit.state.settings.analysisModel, 'gemini-best-analysis');
+      expect(cubit.state.settings.transcriptionModel, 'gemini-best-speech');
+      expect(cubit.state.availableAnalysisModels.map((m) => m.id), isNot(contains('gemini-broken')));
+      expect(
+        cubit.state.availableSpeechModels.map((m) => m.id),
+        unorderedEquals(['gemini-best-speech', 'gemini-best-analysis']),
+      );
+
+      // User can manually change both models afterwards.
+      await cubit.setAnalysisModel('gemini-text-only');
+      await cubit.setTranscriptionModel('gemini-best-analysis');
+      expect(cubit.state.autoSelectedAnalysis, isFalse);
+      expect(cubit.state.autoSelectedSpeech, isFalse);
+      expect(cubit.state.settings.analysisModel, 'gemini-text-only');
+      expect(cubit.state.settings.transcriptionModel, 'gemini-best-analysis');
+    });
+
+    test('saveUserKey on OpenAI-compat provider tests chat & speech models in background and respects manual override',
+        () async {
+      final repo = await _repo();
+      final client = MockClient((req) async {
+        if (req.method == 'GET' && req.url.path.endsWith('/models')) {
+          return _json({
+            'data': [
+              {'id': 'chat-broken'},
+              {'id': 'chat-slow'},
+              {'id': 'chat-fast'},
+              {'id': 'whisper-1'},
+              {'id': 'gpt-4o-mini-transcribe'},
+            ],
+          });
+        }
+        if (req.url.path.endsWith('/audio/transcriptions')) {
+          final rawBody = utf8.decode(req.bodyBytes, allowMalformed: true);
+          if (rawBody.contains('whisper-1')) {
+            await Future<void>.delayed(const Duration(milliseconds: 45));
+          } else {
+            await Future<void>.delayed(const Duration(milliseconds: 2));
+          }
+          return _json({'text': ''});
+        }
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        final model = body['model'] as String;
+        if (model == 'chat-broken') return _json({'error': {'message': 'not found'}}, 404);
+        await Future<void>.delayed(Duration(milliseconds: model == 'chat-slow' ? 45 : 2));
+        return _json({
+          'choices': [
+            {'finish_reason': 'stop', 'message': {'content': '{"ok":true}'}},
+          ],
+        });
+      });
+
+      final service = AiService(
+        settings: repo,
+        openAiCompat: OpenAiCompatClient(httpClient: client, retryDelay: Duration.zero),
+      );
+      final cubit = AiSettingsCubit(repo, service);
+      addTearDown(cubit.close);
+      await cubit.setProvider(AiProvider.openai);
+
+      await cubit.saveUserKey('OPENAI-KEY-1234567890');
+      await cubit.pendingModelCheck;
+      expect(cubit.state.autoSelectedAnalysis, isTrue);
+      expect(cubit.state.autoSelectedSpeech, isTrue);
+      expect(cubit.state.settings.analysisModel, 'chat-fast');
+      expect(cubit.state.settings.speechModel, 'gpt-4o-mini-transcribe');
+      expect(cubit.state.availableAnalysisModels.map((m) => m.id), unorderedEquals(['chat-slow', 'chat-fast']));
+      expect(cubit.state.availableSpeechModels.map((m) => m.id), containsAll(['whisper-1', 'gpt-4o-mini-transcribe']));
+
+      // Manual override still works after auto-selection.
+      await cubit.setAnalysisModel('chat-slow');
+      await cubit.setSpeechModel('whisper-1');
+      expect(cubit.state.settings.analysisModel, 'chat-slow');
+      expect(cubit.state.settings.speechModel, 'whisper-1');
+
+      // Manual pick while a background check is running is not overwritten.
+      cubit.startBackgroundModelCheck();
+      await cubit.setAnalysisModel('chat-slow');
+      await cubit.pendingModelCheck;
+      expect(cubit.state.settings.analysisModel, 'chat-slow');
+      expect(cubit.state.autoSelectedAnalysis, isFalse);
+    });
+
+    test('Anthropic rejects invalid key before saving and saveGeminiKey auto-selects transcription model', () async {
+      final repo = await _repo();
+      final anthropicBad = MockClient((req) async => _json({'error': {'message': 'invalid api key'}}, 401));
+      final badService = AiService(
+        settings: repo,
+        anthropic: AnthropicClient(httpClient: anthropicBad, retryDelay: Duration.zero),
+      );
+      final cubitBad = AiSettingsCubit(repo, badService);
+      addTearDown(cubitBad.close);
+      await cubitBad.setProvider(AiProvider.anthropic);
+      await expectLater(
+        cubitBad.saveUserKey('BAD-ANTHROPIC-KEY'),
+        throwsA(isA<AiException>().having((e) => e.kind, 'kind', AiErrorKind.invalidKey)),
+      );
+      expect(await repo.readUserKey(AiProvider.anthropic), isNull);
+
+      final goodClient = MockClient((req) async {
+        if (req.url.path.endsWith('/v1/messages')) {
+          return _json({
+            'content': [
+              {'type': 'text', 'text': '{"ok":true}'},
+            ],
+          });
+        }
+        if (req.method == 'GET' && req.url.path.endsWith('/models')) {
+          return _json({
+            'models': [
+              {'name': 'models/gemini-slow', 'supportedGenerationMethods': ['generateContent']},
+              {'name': 'models/gemini-fast', 'supportedGenerationMethods': ['generateContent']},
+            ],
+          });
+        }
+        final model = RegExp(r'models/([^:/]+):generateContent').firstMatch(req.url.path)!.group(1)!;
+        await Future<void>.delayed(Duration(milliseconds: model == 'gemini-slow' ? 40 : 2));
+        return _json(_textResponse('{"ok":true}'));
+      });
+      final goodService = AiService(
+        settings: repo,
+        anthropic: AnthropicClient(httpClient: goodClient, retryDelay: Duration.zero),
+        gemini: GeminiClient(httpClient: goodClient, retryDelay: Duration.zero),
+      );
+      final cubit = AiSettingsCubit(repo, goodService);
+      addTearDown(cubit.close);
+      await cubit.setProvider(AiProvider.anthropic);
+      await cubit.saveUserKey('GOOD-ANTHROPIC-KEY-1234');
+      await cubit.pendingModelCheck;
+      expect(cubit.state.settings.analysisModel, isNotEmpty);
+
+      await cubit.saveGeminiKey('GOOD-GEMINI-KEY-1234');
+      await cubit.pendingModelCheck;
+      expect(cubit.state.geminiKeySet, isTrue);
+      expect(cubit.state.autoSelectedSpeech, isTrue);
+      expect(cubit.state.settings.transcriptionModel, 'gemini-fast');
     });
   });
 }

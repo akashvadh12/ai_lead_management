@@ -339,17 +339,21 @@ class _TeamTab extends StatelessWidget {
           title: const Text('Project team'),
           content: SizedBox(
             width: 400,
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final m in members)
-                  CheckboxListTile(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 420),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: members.length,
+                itemBuilder: (context, i) {
+                  final m = members[i];
+                  return CheckboxListTile(
                     value: selected.contains(m.userId),
                     title: Text(m.displayName),
                     subtitle: Text(m.role.label),
                     onChanged: (v) => setState(() => v == true ? selected.add(m.userId) : selected.remove(m.userId)),
-                  ),
-              ],
+                  );
+                },
+              ),
             ),
           ),
           actions: [

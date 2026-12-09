@@ -22,11 +22,11 @@ class MeetingAudioPlayer extends StatefulWidget {
 
 class _MeetingAudioPlayerState extends State<MeetingAudioPlayer> {
   final _player = PlayerController();
+  final _elapsed = ValueNotifier<Duration>(Duration.zero);
   SavedAudio? _info;
   var _loading = true;
   var _failed = false;
   var _playing = false;
-  var _elapsed = Duration.zero;
   final _subs = <StreamSubscription<dynamic>>[];
 
   @override
@@ -53,10 +53,10 @@ class _MeetingAudioPlayerState extends State<MeetingAudioPlayer> {
           if (mounted) setState(() => _playing = s == PlayerState.playing);
         }))
         ..add(_player.onCurrentDurationChanged.listen((ms) {
-          if (mounted) setState(() => _elapsed = Duration(milliseconds: ms));
+          if (mounted) _elapsed.value = Duration(milliseconds: ms);
         }))
         ..add(_player.onCompletion.listen((_) {
-          if (mounted) setState(() => _elapsed = Duration.zero);
+          if (mounted) _elapsed.value = Duration.zero;
         }));
     } catch (_) {
       _failed = true;
@@ -74,6 +74,7 @@ class _MeetingAudioPlayerState extends State<MeetingAudioPlayer> {
     for (final s in _subs) {
       s.cancel();
     }
+    _elapsed.dispose();
     _player.dispose();
     super.dispose();
   }
@@ -164,19 +165,21 @@ class _MeetingAudioPlayerState extends State<MeetingAudioPlayer> {
               Expanded(
                 child: _failed
                     ? Text('This audio could not be loaded.', style: theme.textTheme.bodySmall)
-                    : LayoutBuilder(
-                        builder: (context, box) => AudioFileWaveforms(
-                          size: Size(box.maxWidth, 56),
-                          playerController: _player,
-                          waveformType: WaveformType.fitWidth,
-                          playerWaveStyle: PlayerWaveStyle(
-                            fixedWaveColor: AppPalette.lavender,
-                            liveWaveColor: AppPalette.brand,
-                            seekLineColor: AppPalette.accent,
-                            backgroundColor: Colors.transparent,
-                            waveThickness: 3,
-                            spacing: 5,
-                            scaleFactor: 90,
+                    : RepaintBoundary(
+                        child: LayoutBuilder(
+                          builder: (context, box) => AudioFileWaveforms(
+                            size: Size(box.maxWidth, 56),
+                            playerController: _player,
+                            waveformType: WaveformType.fitWidth,
+                            playerWaveStyle: const PlayerWaveStyle(
+                              fixedWaveColor: AppPalette.lavender,
+                              liveWaveColor: AppPalette.brand,
+                              seekLineColor: AppPalette.accent,
+                              backgroundColor: Colors.transparent,
+                              waveThickness: 3,
+                              spacing: 5,
+                              scaleFactor: 90,
+                            ),
                           ),
                         ),
                       ),
@@ -186,9 +189,12 @@ class _MeetingAudioPlayerState extends State<MeetingAudioPlayer> {
           Padding(
             padding: const EdgeInsets.only(left: 56, right: 8),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Text(
-                '${formatDuration(_elapsed)} / ${formatDuration(total)}',
-                style: theme.textTheme.bodySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+              ValueListenableBuilder<Duration>(
+                valueListenable: _elapsed,
+                builder: (context, elapsed, _) => Text(
+                  '${formatDuration(elapsed)} / ${formatDuration(total)}',
+                  style: theme.textTheme.bodySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                ),
               ),
               Text('${(info.bytes / (1024 * 1024)).toStringAsFixed(1)} MB', style: theme.textTheme.bodySmall),
             ]),
