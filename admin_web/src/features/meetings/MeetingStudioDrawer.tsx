@@ -1,18 +1,16 @@
-import { deleteObject, getDownloadURL, ref } from 'firebase/storage';
+'use client';
+
 import { Copy, Download, FileDown, Printer, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { dataConnect, storage } from '@/app/firebase';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/input';
 import { Drawer } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
-import { createAiAnalysis, deleteMeeting, updateMeeting } from '@/dataconnect-generated';
 import { useAuth } from '@/features/auth/useAuth';
 import { useOrg } from '@/features/organizations/useOrg';
-import { analyzeTranscriptWithAi, transcribeAudioWithAi } from '@/lib/ai/client';
-import { loadAiSettings } from '@/lib/ai/settings';
+import { analyzeTranscriptWithAi, convertTranscriptLanguageWithAi } from '@/lib/ai/client';
 import {
   MEETING_LANGUAGES,
   TRANSCRIPT_LANGUAGES,
@@ -20,6 +18,7 @@ import {
   type MeetingLanguage,
   type TranscriptData,
 } from '@/lib/ai/types';
+import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { formatDate, formatDuration } from '@/lib/formatters';
 import { notifySql } from '@/lib/sqlSync';
 
@@ -64,7 +63,7 @@ export function MeetingStudioDrawer({
   onChanged?: () => void;
 }) {
   const { user, isSuperadmin } = useAuth();
-  const { member, can } = useOrg();
+  const { can } = useOrg();
   const { toast } = useToast();
 
   const [tab, setTab] = useState<'insights' | 'transcript' | 'voice'>('insights');
@@ -77,15 +76,17 @@ export function MeetingStudioDrawer({
     let cancelled = false;
     setAudioUrl(null);
     if (!meeting?.audioStoragePath) return;
-    getDownloadURL(ref(storage, meeting.audioStoragePath))
-      .then((url) => {
-        if (!cancelled) setAudioUrl(url);
+    apiGet<{ url: string }>(
+      `/organizations/${meeting.organizationId}/meetings/${meeting.id}/recording/download-url`,
+    )
+      .then((res) => {
+        if (!cancelled) setAudioUrl(res.url);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [meeting?.id, meeting?.audioStoragePath]);
+  }, [meeting?.id, meeting?.organizationId, meeting?.audioStoragePath]);
 
   if (!meeting) return null;
 
@@ -98,97 +99,74 @@ export function MeetingStudioDrawer({
 
   async function handleTranscribeWithAi(langs: MeetingLanguage[]) {
     if (!meeting || !user) return;
-    const settings = loadAiSettings();
-    const userName = member?.name || user.displayName || user.email || 'Member';
     try {
-      setBusyMsg('Downloading recording from Storage…');
-      if (!audioUrl && !meeting.transcript) {
+      if (meeting.audioStoragePath) {
+        setBusyMsg('Queuing background transcription & analysis job…');
+        const enq = await apiPost<{ job: { id: string; status: string } }>(
+          `/organizations/${meeting.organizationId}/meetings/${meeting.id}/process`,
+          {},
+        );
+        const jobId = enq.job.id;
+        for (let attempt = 0; attempt < 40; attempt++) {
+          await new Promise((r) => setTimeout(r, 2500));
+          const job = await apiGet<{ status: string; errorMessage?: string }>(
+            `/organizations/${meeting.organizationId}/meetings/${meeting.id}/jobs/${jobId}`,
+          );
+          if (job.status === 'completed') {
+            notifySql('meetings', 'analyses');
+            toast('Background transcription & analysis completed!', 'success');
+            onChanged?.();
+            return;
+          }
+          if (job.status === 'failed') {
+            throw new Error(job.errorMessage || 'Worker failed during audio processing.');
+          }
+          setBusyMsg(`Processing on server worker (${job.status})…`);
+        }
+        toast('Processing continues in the background.', 'info');
+        notifySql('meetings');
+        onChanged?.();
+        return;
+      }
+
+      if (!meeting.transcript) {
         throw new Error('No audio recording or transcript is stored for this meeting.');
       }
 
-      let primaryTranscript = meeting.transcript ?? null;
-      const mergedTranscripts: Partial<Record<MeetingLanguage, TranscriptData>> = {
-        ...(meeting.transcripts ?? {}),
-      };
-
-      if (audioUrl) {
-        const res = await fetch(audioUrl);
-        if (!res.ok) throw new Error('Could not download audio from Firebase Storage.');
-        const blob = await res.blob();
-        for (const l of langs) {
-          setBusyMsg(`Transcribing (${l}) with ${settings.provider}…`);
-          const t = await transcribeAudioWithAi({
-            settings,
-            audioBlob: blob,
-            fileName: meeting.audioFileName || 'audio.webm',
-            mimeType: meeting.audioMimeType || blob.type || 'audio/webm',
-            language: l,
-            onProgress: (m) => setBusyMsg(m),
-          });
-          if (l === 'auto') {
-            primaryTranscript = t;
-          } else {
-            mergedTranscripts[l] = t;
-          }
-        }
-        if (!primaryTranscript) {
-          primaryTranscript = mergedTranscripts.en ?? Object.values(mergedTranscripts)[0] ?? null;
-        }
-      }
-
-      if (!primaryTranscript) throw new Error('No transcript produced.');
-
-      let nextAnalysis = meeting.analysis ?? null;
-      let analysisId = meeting.analysisId ?? null;
-      if (!nextAnalysis) {
-        setBusyMsg('Extracting meeting intelligence…');
-        nextAnalysis = await analyzeTranscriptWithAi({
-          settings,
-          transcript: primaryTranscript,
-          language: langs[0] ?? meeting.language,
-          context: meeting.projectName
-            ? { projectName: meeting.projectName, leadName: meeting.leadName }
-            : undefined,
+      const target = langs[0] ?? 'en';
+      let primaryTranscript = meeting.transcript;
+      if (target !== 'auto' && meeting.transcript.segments?.length) {
+        setBusyMsg(`Converting transcript to ${target} on server…`);
+        const convertedSegments = await convertTranscriptLanguageWithAi({
+          segments: meeting.transcript.segments,
+          targetLanguage: target,
         });
-        if (meeting.leadId && meeting.projectId && !analysisId) {
-          const aRes = await createAiAnalysis(dataConnect, {
-            organizationId: meeting.organizationId,
-            leadId: meeting.leadId,
-            projectId: meeting.projectId,
-            title: meeting.title,
-            sourceType: meeting.source === 'text' ? 'text' : 'audio',
-            sourceFileName: meeting.audioFileName ?? '',
-            language: langs[0] ?? meeting.language,
-            provider: settings.provider,
-            transcriptionModel: settings.transcriptionModel,
-            analysisModel: settings.analysisModel,
-            transcriptJson: JSON.stringify(primaryTranscript),
-            analysisJson: JSON.stringify(nextAnalysis),
-            createdByName: userName,
-          });
-          analysisId = aRes.data.aiAnalysis_insert.id;
-        }
+        primaryTranscript = {
+          ...meeting.transcript,
+          language: target,
+          segments: convertedSegments,
+          fullText: convertedSegments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join('\n'),
+        };
       }
 
-      const transcriptsToSave: Partial<Record<'en' | 'hi' | 'hinglish', TranscriptData>> = {};
-      for (const k of TRANSCRIPT_LANGUAGES) {
-        if (mergedTranscripts[k]) transcriptsToSave[k] = mergedTranscripts[k];
-      }
+      setBusyMsg('Extracting meeting intelligence on server…');
+      const nextAnalysis = await analyzeTranscriptWithAi({
+        transcript: primaryTranscript,
+        language: target,
+        context: meeting.projectName
+          ? { projectName: meeting.projectName, leadName: meeting.leadName }
+          : undefined,
+      });
 
-      await updateMeeting(dataConnect, {
-        id: meeting.id,
+      await apiPatch(`/organizations/${meeting.organizationId}/meetings/${meeting.id}`, {
         status: 'completed',
-        transcriptJson: JSON.stringify(primaryTranscript),
-        ...(Object.keys(transcriptsToSave).length > 0
-          ? { transcriptsJson: JSON.stringify(transcriptsToSave) }
+        transcript: primaryTranscript,
+        ...(target !== 'auto'
+          ? { transcripts: { ...(meeting.transcripts ?? {}), [target]: primaryTranscript } }
           : {}),
-        analysisJson: JSON.stringify(nextAnalysis),
-        summary: (nextAnalysis?.summary ?? '').slice(0, 4000),
+        analysis: nextAnalysis,
+        summary: (nextAnalysis.summary ?? '').slice(0, 4000),
         errorMessage: '',
-        analysisId,
-        provider: settings.provider,
-        transcriptionModel: settings.transcriptionModel,
-        analysisModel: settings.analysisModel,
       });
       notifySql('meetings', 'analyses');
       toast('Transcription & analysis saved!', 'success');
@@ -204,10 +182,7 @@ export function MeetingStudioDrawer({
     if (!meeting) return;
     if (!window.confirm(`Delete meeting "${meeting.title}" permanently?`)) return;
     try {
-      await deleteMeeting(dataConnect, { id: meeting.id });
-      if (meeting.audioStoragePath) {
-        await deleteObject(ref(storage, meeting.audioStoragePath)).catch(() => {});
-      }
+      await apiDelete(`/organizations/${meeting.organizationId}/meetings/${meeting.id}`);
       notifySql('meetings');
       toast('Meeting deleted', 'success');
       onChanged?.();

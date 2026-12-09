@@ -1,28 +1,20 @@
-import { httpsCallable } from 'firebase/functions';
-import { Archive, ArchiveRestore, MessageSquarePlus, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+'use client';
 
-import { dataConnect, functions } from '@/app/firebase';
+import { Archive, ArchiveRestore, MessageSquarePlus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Drawer, Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
-import {
-  addLeadNote,
-  createLead,
-  deleteLeadNote,
-  listLeadNotes,
-  listLeads,
-  listOrgMembers,
-  updateLead,
-} from '@/dataconnect-generated';
 import { useAuth } from '@/features/auth/useAuth';
 import type { OrgMemberDoc } from '@/features/organizations/types';
 import { useOrg } from '@/features/organizations/useOrg';
 import { useDebounce } from '@/hooks/useDebounce';
+import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { formatDate } from '@/lib/formatters';
 import { notifySql, subscribeSql } from '@/lib/sqlSync';
 
@@ -74,9 +66,11 @@ const EMPTY_FORM = {
 
 export function LeadsPage() {
   const { user } = useAuth();
-  const { activeOrgId, member, can } = useOrg();
+  const { activeOrgId, can } = useOrg();
   const { toast } = useToast();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname() || '/leads';
 
   const [rows, setRows] = useState<LeadRow[]>([]);
   const [members, setMembers] = useState<OrgMemberDoc[]>([]);
@@ -85,7 +79,7 @@ export function LeadsPage() {
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [showArchived, setShowArchived] = useState(false);
 
-  const [modalOpen, setModalOpen] = useState(() => searchParams.get('new') === '1');
+  const [modalOpen, setModalOpen] = useState(() => searchParams?.get('new') === '1');
   const [editingLead, setEditingLead] = useState<LeadRow | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -100,32 +94,44 @@ export function LeadsPage() {
   const loadLeads = useCallback(async () => {
     if (!activeOrgId) return;
     try {
-      const res = await listLeads(dataConnect, { organizationId: activeOrgId, archived: showArchived });
-      const next: LeadRow[] = res.data.leads.map((l) => {
-        let tags: string[] = [];
-        try {
-          const parsed = JSON.parse(l.tagsJson);
-          if (Array.isArray(parsed)) tags = parsed.map(String);
-        } catch {}
-        return {
-          id: l.id,
-          name: l.name,
-          companyName: l.companyName,
-          contactPerson: l.contactPerson,
-          email: l.email,
-          phone: l.phone,
-          whatsapp: l.whatsapp,
-          source: l.source,
-          status: l.status,
-          priority: l.priority,
-          assignedTo: l.assignedToUid ?? null,
-          assignedToName: l.assignedToName ?? null,
-          description: l.description,
-          tags,
-          archived: l.archived,
-          updatedAt: l.updatedAt,
-        };
-      });
+      const res = await apiGet<{
+        items: Array<{
+          id: string;
+          name: string;
+          companyName: string;
+          contactPerson: string;
+          email: string;
+          phone: string;
+          whatsapp: string;
+          source: string;
+          status: string;
+          priority: string;
+          assignedToUid: string | null;
+          assignedToName: string | null;
+          description: string;
+          tags: string[];
+          archived: boolean;
+          updatedAt?: string | null;
+        }>;
+      }>(`/organizations/${activeOrgId}/leads?archived=${String(showArchived)}&limit=200`);
+      const next: LeadRow[] = (res.items ?? []).map((l) => ({
+        id: l.id,
+        name: l.name,
+        companyName: l.companyName,
+        contactPerson: l.contactPerson,
+        email: l.email,
+        phone: l.phone,
+        whatsapp: l.whatsapp,
+        source: l.source,
+        status: l.status,
+        priority: l.priority,
+        assignedTo: l.assignedToUid ?? null,
+        assignedToName: l.assignedToName ?? null,
+        description: l.description,
+        tags: l.tags ?? [],
+        archived: l.archived,
+        updatedAt: l.updatedAt,
+      }));
       setRows(next);
       setSelectedLead((prev) => (prev ? (next.find((n) => n.id === prev.id) ?? null) : null));
     } catch {}
@@ -138,18 +144,26 @@ export function LeadsPage() {
 
   useEffect(() => {
     if (!activeOrgId || !can('members.view')) return;
-    listOrgMembers(dataConnect, { organizationId: activeOrgId })
+    apiGet<{
+      members: Array<{
+        userId: string;
+        name: string;
+        email: string;
+        role: OrgMemberDoc['role'];
+        status: OrgMemberDoc['status'];
+      }>;
+    }>(`/organizations/${activeOrgId}/members`)
       .then((res) =>
         setMembers(
-          res.data.organizationMembers
+          (res.members ?? [])
             .filter((m) => m.status === 'active')
             .map((m) => ({
-              id: m.userUid,
-              userId: m.userUid,
+              id: m.userId,
+              userId: m.userId,
               name: m.name,
               email: m.email,
-              role: m.role as OrgMemberDoc['role'],
-              status: m.status as OrgMemberDoc['status'],
+              role: m.role,
+              status: m.status,
             })),
         ),
       )
@@ -157,23 +171,17 @@ export function LeadsPage() {
   }, [activeOrgId, can]);
 
   const loadNotes = useCallback(async () => {
-    if (!selectedLead) {
+    if (!activeOrgId || !selectedLead) {
       setNotes([]);
       return;
     }
     try {
-      const res = await listLeadNotes(dataConnect, { leadId: selectedLead.id });
-      setNotes(
-        res.data.leadNotes.map((n) => ({
-          id: n.id,
-          content: n.content,
-          authorId: n.authorId,
-          authorName: n.authorName,
-          createdAt: n.createdAt,
-        })),
+      const detail = await apiGet<{ notes?: LeadNote[] }>(
+        `/organizations/${activeOrgId}/leads/${selectedLead.id}`,
       );
+      setNotes(detail.notes ?? []);
     } catch {}
-  }, [selectedLead]);
+  }, [activeOrgId, selectedLead]);
 
   useEffect(() => {
     void loadNotes();
@@ -233,48 +241,33 @@ export function LeadsPage() {
       const assignedToUid = form.assignedTo ? form.assignedTo : null;
       const assignedToName = form.assignedTo ? (assignedMember?.name || assignedMember?.email || null) : null;
 
+      const payload = {
+        name: form.name.trim(),
+        companyName: form.companyName.trim(),
+        contactPerson: form.contactPerson.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        whatsapp: form.whatsapp.trim(),
+        source: form.source,
+        status: form.status,
+        priority: form.priority,
+        assignedToUid,
+        assignedToName,
+        description: form.description.trim(),
+        tags,
+      };
+
       if (editingLead) {
-        await updateLead(dataConnect, {
-          id: editingLead.id,
-          name: form.name.trim(),
-          companyName: form.companyName.trim(),
-          contactPerson: form.contactPerson.trim(),
-          email: form.email.trim(),
-          phone: form.phone.trim(),
-          whatsapp: form.whatsapp.trim(),
-          source: form.source,
-          status: form.status,
-          priority: form.priority,
-          assignedToUid,
-          assignedToName,
-          description: form.description.trim(),
-          tagsJson: JSON.stringify(tags),
-        });
+        await apiPatch(`/organizations/${activeOrgId}/leads/${editingLead.id}`, payload);
         toast('Lead updated', 'success');
       } else {
-        await createLead(dataConnect, {
-          organizationId: activeOrgId,
-          name: form.name.trim(),
-          companyName: form.companyName.trim(),
-          contactPerson: form.contactPerson.trim(),
-          email: form.email.trim(),
-          phone: form.phone.trim(),
-          whatsapp: form.whatsapp.trim(),
-          source: form.source,
-          status: form.status,
-          priority: form.priority,
-          assignedToUid,
-          assignedToName,
-          description: form.description.trim(),
-          tagsJson: JSON.stringify(tags),
-        });
+        await apiPost(`/organizations/${activeOrgId}/leads`, payload);
         toast('Lead created', 'success');
       }
       notifySql('leads');
       setModalOpen(false);
-      if (searchParams.has('new')) {
-        searchParams.delete('new');
-        setSearchParams(searchParams, { replace: true });
+      if (searchParams?.get('new')) {
+        router.replace(pathname);
       }
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to save lead', 'error');
@@ -284,8 +277,9 @@ export function LeadsPage() {
   }
 
   async function toggleArchive(lead: LeadRow) {
+    if (!activeOrgId) return;
     try {
-      await updateLead(dataConnect, { id: lead.id, archived: !lead.archived });
+      await apiPatch(`/organizations/${activeOrgId}/leads/${lead.id}`, { archived: !lead.archived });
       notifySql('leads');
       toast(lead.archived ? 'Lead restored' : 'Lead archived', 'success');
     } catch (err) {
@@ -297,7 +291,7 @@ export function LeadsPage() {
     if (!activeOrgId) return;
     if (!window.confirm(`Permanently delete lead "${lead.name}" and all its notes and projects?`)) return;
     try {
-      await httpsCallable(functions, 'deleteLead')({ organizationId: activeOrgId, leadId: lead.id });
+      await apiDelete(`/organizations/${activeOrgId}/leads/${lead.id}`);
       notifySql('leads', 'projects', 'activity');
       toast('Lead permanently deleted', 'success');
       setSelectedLead(null);
@@ -311,11 +305,8 @@ export function LeadsPage() {
     if (!activeOrgId || !user || !selectedLead || !noteText.trim()) return;
     setAddingNote(true);
     try {
-      await addLeadNote(dataConnect, {
-        organizationId: activeOrgId,
-        leadId: selectedLead.id,
+      await apiPost(`/organizations/${activeOrgId}/leads/${selectedLead.id}/notes`, {
         content: noteText.trim(),
-        authorName: member?.name || user.displayName || user.email || 'Member',
       });
       setNoteText('');
       notifySql('lead_notes');
@@ -327,8 +318,9 @@ export function LeadsPage() {
   }
 
   async function handleDeleteNote(noteId: string) {
+    if (!activeOrgId || !selectedLead) return;
     try {
-      await deleteLeadNote(dataConnect, { id: noteId });
+      await apiDelete(`/organizations/${activeOrgId}/leads/${selectedLead.id}/notes/${noteId}`);
       notifySql('lead_notes');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not delete note', 'error');

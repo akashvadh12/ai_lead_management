@@ -1,4 +1,5 @@
-import { httpsCallable } from 'firebase/functions';
+'use client';
+
 import {
   ArrowRight,
   Building2,
@@ -10,15 +11,16 @@ import {
   Users,
   UserSquare2,
 } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
 
-import { functions } from '@/app/firebase';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/components/ui/toast';
 import { useOrg } from '@/features/organizations/useOrg';
+import { apiGet } from '@/lib/api/client';
 
 interface OverviewPayload {
   counts: {
@@ -56,7 +58,7 @@ interface OverviewPayload {
 export function SuperadminDashboardPage() {
   const { inspectOrg } = useOrg();
   const { toast } = useToast();
-  const navigate = useNavigate();
+  const router = useRouter();
 
   const [data, setData] = useState<OverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -64,9 +66,8 @@ export function SuperadminDashboardPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const fn = httpsCallable<Record<string, never>, OverviewPayload>(functions, 'superadminOverview');
-      const res = await fn({});
-      setData(res.data);
+      const res = await apiGet<OverviewPayload>('/superadmin/overview');
+      setData(res);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to load platform overview', 'error');
     } finally {
@@ -146,7 +147,7 @@ export function SuperadminDashboardPage() {
         {kpis.map((k) => {
           const Icon = k.icon;
           return (
-            <Link key={k.label} to={k.to} className="group block">
+            <Link key={k.label} href={k.to} className="group block">
               <Card className="transition-all group-hover:border-[var(--border-strong)]">
                 <CardContent className="flex items-center justify-between p-5">
                   <div>
@@ -193,7 +194,7 @@ export function SuperadminDashboardPage() {
               <CardDescription>Enter any workspace to manage its data directly</CardDescription>
             </div>
             <Link
-              to="/superadmin/organizations"
+              href="/superadmin/organizations"
               className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
             >
               All orgs <ArrowRight className="h-3 w-3" />
@@ -217,7 +218,7 @@ export function SuperadminDashboardPage() {
                   variant="outline"
                   onClick={() => {
                     inspectOrg(org.id);
-                    navigate('/');
+                    router.push('/');
                   }}
                 >
                   Manage Org
@@ -237,7 +238,7 @@ export function SuperadminDashboardPage() {
               <CardDescription>Latest meetings across all organizations</CardDescription>
             </div>
             <Link
-              to="/superadmin/recordings"
+              href="/superadmin/recordings"
               className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
             >
               Open hub <ArrowRight className="h-3 w-3" />

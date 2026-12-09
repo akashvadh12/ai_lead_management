@@ -1,7 +1,9 @@
+'use client';
+
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { auth, dataConnect } from '@/app/firebase';
-import { getMyProfile, updateMyPreferences } from '@/dataconnect-generated';
+import { auth } from '@/app/firebase';
+import { apiGet, apiPatch } from '@/lib/api/client';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
@@ -14,17 +16,14 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-function resolveSystem(): 'light' | 'dark' {
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [preference, setPreferenceState] = useState<ThemePreference>('system');
-  const [systemTheme, setSystemTheme] = useState<'light' | 'dark'>(resolveSystem);
+  const [systemTheme, setSystemTheme] = useState<'light' | 'dark'>('light');
 
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
     if (!mq) return;
+    setSystemTheme(mq.matches ? 'dark' : 'light');
     const onChange = () => setSystemTheme(mq.matches ? 'dark' : 'light');
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
@@ -42,18 +41,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       return;
     }
     try {
-      const res = await getMyProfile(dataConnect);
-      const mode = res.data.userProfile?.themeMode;
+      const me = await apiGet<{ profile?: { themeMode?: string } | null }>('/me');
+      const mode = me.profile?.themeMode;
       if (mode === 'light' || mode === 'dark' || mode === 'system') {
         setPreferenceState(mode);
       }
-    } catch {}
+    } catch {
+      // ignore offline or unauthenticated sync attempt
+    }
   }, []);
 
   const setPreference = useCallback((pref: ThemePreference) => {
     setPreferenceState(pref);
     if (auth.currentUser) {
-      void updateMyPreferences(dataConnect, { themeMode: pref }).catch(() => {});
+      void apiPatch('/me/preferences', { themeMode: pref }).catch(() => {});
     }
   }, []);
 

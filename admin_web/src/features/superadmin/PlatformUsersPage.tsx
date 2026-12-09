@@ -1,8 +1,8 @@
-import { httpsCallable } from 'firebase/functions';
+'use client';
+
 import { Crown, Plus, RefreshCw, Shield, Trash2, UserCheck, UserMinus, Users } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
-import { functions } from '@/app/firebase';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,6 +10,7 @@ import { Input, Select } from '@/components/ui/input';
 import { Drawer, Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { ROLE_LABELS, type OrgRoleKey } from '@/lib/permissions';
 
 interface PlatformUser {
@@ -62,20 +63,17 @@ export function PlatformUsersPage() {
     setLoading(true);
     try {
       const [usersRes, orgsRes] = await Promise.all([
-        httpsCallable<Record<string, never>, { users: PlatformUser[] }>(functions, 'superadminListUsers')({}),
-        httpsCallable<Record<string, never>, { organizations: OrgChoice[] }>(
-          functions,
-          'superadminListOrganizations',
-        )({}),
+        apiGet<{ items: PlatformUser[] }>('/superadmin/users?limit=200'),
+        apiGet<{ items: OrgChoice[] }>('/superadmin/organizations?limit=200'),
       ]);
-      setUsers(usersRes.data.users);
-      setOrgs(orgsRes.data.organizations);
-      if (orgsRes.data.organizations[0]) {
-        setAssignOrgId((prev) => prev || orgsRes.data.organizations[0].id);
+      const items = usersRes.items ?? [];
+      const orgItems = orgsRes.items ?? [];
+      setUsers(items);
+      setOrgs(orgItems);
+      if (orgItems[0]) {
+        setAssignOrgId((prev) => prev || orgItems[0].id);
       }
-      setSelected((prev) =>
-        prev ? (usersRes.data.users.find((u) => u.uid === prev.uid) ?? null) : null,
-      );
+      setSelected((prev) => (prev ? (items.find((u) => u.uid === prev.uid) ?? null) : null));
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to load platform users', 'error');
     } finally {
@@ -98,10 +96,10 @@ export function PlatformUsersPage() {
     );
   }, [users, search]);
 
-  async function invokeManage(payload: Record<string, unknown>, successMsg: string) {
+  async function invokeManage(uid: string, payload: Record<string, unknown>, successMsg: string) {
     setBusy(true);
     try {
-      await httpsCallable(functions, 'superadminManageUser')(payload);
+      await apiPatch(`/superadmin/users/${uid}`, payload);
       toast(successMsg, 'success');
       await load();
     } catch (err) {
@@ -115,8 +113,7 @@ export function PlatformUsersPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      await httpsCallable(functions, 'superadminManageUser')({
-        action: 'createUser',
+      await apiPost('/superadmin/users', {
         name: newName.trim(),
         email: newEmail.trim(),
         password: newPassword,
@@ -254,7 +251,8 @@ export function PlatformUsersPage() {
                 disabled={busy || selected.uid === currentUser?.uid}
                 onClick={() =>
                   void invokeManage(
-                    { action: 'setSuperadmin', uid: selected.uid, enabled: !selected.isSuperadmin },
+                    selected.uid,
+                    { action: selected.isSuperadmin ? 'revoke_superadmin' : 'grant_superadmin' },
                     selected.isSuperadmin ? 'Superadmin revoked' : 'Promoted to Superadmin',
                   )
                 }
@@ -268,7 +266,8 @@ export function PlatformUsersPage() {
                 disabled={busy || selected.uid === currentUser?.uid}
                 onClick={() =>
                   void invokeManage(
-                    { action: 'setDisabled', uid: selected.uid, disabled: !selected.disabled },
+                    selected.uid,
+                    { action: selected.disabled ? 'enable' : 'disable' },
                     selected.disabled ? 'Account enabled' : 'Account disabled',
                   )
                 }
@@ -308,9 +307,9 @@ export function PlatformUsersPage() {
                   disabled={busy || !assignOrgId}
                   onClick={() =>
                     void invokeManage(
+                      selected.uid,
                       {
-                        action: 'assignToOrg',
-                        uid: selected.uid,
+                        action: 'assign_to_org',
                         organizationId: assignOrgId,
                         role: assignRole,
                       },
@@ -347,9 +346,9 @@ export function PlatformUsersPage() {
                           value={m.role}
                           onChange={(e) =>
                             void invokeManage(
+                              selected.uid,
                               {
-                                action: 'updateOrgRole',
-                                uid: selected.uid,
+                                action: 'update_org_role',
                                 organizationId: m.orgId,
                                 role: e.target.value,
                               },
@@ -369,9 +368,9 @@ export function PlatformUsersPage() {
                           disabled={busy}
                           onClick={() =>
                             void invokeManage(
+                              selected.uid,
                               {
-                                action: 'setOrgMemberStatus',
-                                uid: selected.uid,
+                                action: 'set_org_status',
                                 organizationId: m.orgId,
                                 status: m.status === 'active' ? 'inactive' : 'active',
                               },
@@ -387,7 +386,8 @@ export function PlatformUsersPage() {
                           disabled={busy}
                           onClick={() =>
                             void invokeManage(
-                              { action: 'removeFromOrg', uid: selected.uid, organizationId: m.orgId },
+                              selected.uid,
+                              { action: 'remove_from_org', organizationId: m.orgId },
                               'Removed from organization',
                             )
                           }

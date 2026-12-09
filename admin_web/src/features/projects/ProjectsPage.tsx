@@ -1,27 +1,19 @@
-import { httpsCallable } from 'firebase/functions';
+'use client';
+
 import { Pencil, Plus, Sparkles, Trash2, Users } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
-import { dataConnect, functions } from '@/app/firebase';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Drawer, Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
-import {
-  createProject,
-  listLeads,
-  listOrgMembers,
-  listOrgProjects,
-  listProjectAnalyses,
-  updateProject,
-} from '@/dataconnect-generated';
 import { useAuth } from '@/features/auth/useAuth';
 import type { OrgMemberDoc } from '@/features/organizations/types';
 import { useOrg } from '@/features/organizations/useOrg';
 import { generateProjectOverviewWithAi } from '@/lib/ai/client';
-import { loadAiSettings } from '@/lib/ai/settings';
+import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { formatDate, formatMoney } from '@/lib/formatters';
 import { notifySql, subscribeSql } from '@/lib/sqlSync';
 
@@ -118,38 +110,17 @@ export function ProjectsPage() {
   const [analyses, setAnalyses] = useState<AnalysisItem[]>([]);
   const [generatingOverview, setGeneratingOverview] = useState(false);
 
-  const canViewAll = can('projects.view');
-
   const loadProjects = useCallback(async () => {
     if (!activeOrgId || !user) return;
     try {
-      const res = await listOrgProjects(dataConnect, { organizationId: activeOrgId });
-      const next: ProjectRow[] = res.data.projects
-        .map((p) => ({
-          id: p.id,
-          leadId: p.leadId,
-          leadName: p.leadName,
-          name: p.name,
-          description: p.description,
-          category: p.category,
-          status: p.status,
-          objectives: p.objectives,
-          scope: p.scope,
-          deliverables: p.deliverables,
-          budget: p.budget ?? null,
-          currency: p.currency,
-          timeline: p.timeline,
-          technologies: parseArr(p.technologiesJson),
-          assignedTeam: parseArr(p.assignedTeamJson),
-          overview: p.overview,
-          overviewVersion: p.overviewVersion,
-          updatedAt: p.updatedAt,
-        }))
-        .filter((p) => canViewAll || p.assignedTeam.includes(user.uid));
+      const res = await apiGet<{ items: ProjectRow[] }>(
+        `/organizations/${activeOrgId}/projects?limit=200`,
+      );
+      const next = res.items ?? [];
       setProjects(next);
       setSelected((prev) => (prev ? (next.find((p) => p.id === prev.id) ?? null) : null));
     } catch {}
-  }, [activeOrgId, user, canViewAll]);
+  }, [activeOrgId, user]);
 
   useEffect(() => {
     void loadProjects();
@@ -159,23 +130,31 @@ export function ProjectsPage() {
   useEffect(() => {
     if (!activeOrgId) return;
     if (can('leads.view')) {
-      listLeads(dataConnect, { organizationId: activeOrgId, archived: false })
-        .then((res) => setLeads(res.data.leads.map((l) => ({ id: l.id, name: l.name }))))
+      apiGet<{ items: LeadOption[] }>(`/organizations/${activeOrgId}/leads?archived=false&limit=200`)
+        .then((res) => setLeads(res.items.map((l) => ({ id: l.id, name: l.name }))))
         .catch(() => {});
     }
     if (can('members.view')) {
-      listOrgMembers(dataConnect, { organizationId: activeOrgId })
+      apiGet<{
+        members: Array<{
+          userId: string;
+          name: string;
+          email: string;
+          role: OrgMemberDoc['role'];
+          status: OrgMemberDoc['status'];
+        }>;
+      }>(`/organizations/${activeOrgId}/members`)
         .then((res) =>
           setMembers(
-            res.data.organizationMembers
+            (res.members ?? [])
               .filter((m) => m.status === 'active')
               .map((m) => ({
-                id: m.userUid,
-                userId: m.userUid,
+                id: m.userId,
+                userId: m.userId,
                 name: m.name,
                 email: m.email,
-                role: m.role as OrgMemberDoc['role'],
-                status: m.status as OrgMemberDoc['status'],
+                role: m.role,
+                status: m.status,
               })),
           ),
         )
@@ -184,14 +163,22 @@ export function ProjectsPage() {
   }, [activeOrgId, can]);
 
   const loadAnalyses = useCallback(async () => {
-    if (!selected) {
+    if (!activeOrgId || !selected) {
       setAnalyses([]);
       return;
     }
     try {
-      const res = await listProjectAnalyses(dataConnect, { projectId: selected.id });
+      const res = await apiGet<{
+        analyses?: Array<{
+          id: string;
+          title: string;
+          analysisJson: string;
+          createdByName: string;
+          createdAt?: string | null;
+        }>;
+      }>(`/organizations/${activeOrgId}/projects/${selected.id}`);
       setAnalyses(
-        res.data.aiAnalyses.map((a) => {
+        (res.analyses ?? []).map((a) => {
           let analysis: Record<string, unknown> = {};
           try {
             analysis = JSON.parse(a.analysisJson) as Record<string, unknown>;
@@ -207,7 +194,7 @@ export function ProjectsPage() {
         }),
       );
     } catch {}
-  }, [selected]);
+  }, [activeOrgId, selected]);
 
   useEffect(() => {
     void loadAnalyses();
@@ -253,47 +240,34 @@ export function ProjectsPage() {
     if (!activeOrgId || !form.name.trim()) return;
     setSaving(true);
     try {
-      const lead = leads.find((l) => l.id === form.leadId);
       const technologies = form.technologies
         .split(',')
         .map((t) => t.trim())
         .filter(Boolean)
         .slice(0, 30);
       const parsedBudget = form.budget.trim() === '' ? null : Number(form.budget);
+      const basePayload = {
+        name: form.name.trim(),
+        category: form.category,
+        status: form.status,
+        description: form.description.trim(),
+        objectives: form.objectives.trim(),
+        scope: form.scope.trim(),
+        deliverables: form.deliverables.trim(),
+        budget: parsedBudget,
+        currency: (form.currency || 'INR').slice(0, 3).toUpperCase(),
+        timeline: form.timeline.trim(),
+        technologies,
+      };
 
       if (editing) {
-        await updateProject(dataConnect, {
-          id: editing.id,
-          name: form.name.trim(),
-          category: form.category,
-          status: form.status,
-          description: form.description.trim(),
-          objectives: form.objectives.trim(),
-          scope: form.scope.trim(),
-          deliverables: form.deliverables.trim(),
-          budget: parsedBudget,
-          currency: (form.currency || 'INR').slice(0, 3).toUpperCase(),
-          timeline: form.timeline.trim(),
-          technologiesJson: JSON.stringify(technologies),
-        });
+        await apiPatch(`/organizations/${activeOrgId}/projects/${editing.id}`, basePayload);
         toast('Project updated', 'success');
       } else {
         if (!form.leadId) throw new Error('Select an active lead first.');
-        await createProject(dataConnect, {
-          organizationId: activeOrgId,
+        await apiPost(`/organizations/${activeOrgId}/projects`, {
           leadId: form.leadId,
-          leadName: lead?.name ?? '',
-          name: form.name.trim(),
-          description: form.description.trim(),
-          category: form.category,
-          status: form.status,
-          objectives: form.objectives.trim(),
-          scope: form.scope.trim(),
-          deliverables: form.deliverables.trim(),
-          budget: parsedBudget,
-          currency: (form.currency || 'INR').slice(0, 3).toUpperCase(),
-          timeline: form.timeline.trim(),
-          technologiesJson: JSON.stringify(technologies),
+          ...basePayload,
         });
         toast('Project created', 'success');
       }
@@ -307,15 +281,14 @@ export function ProjectsPage() {
   }
 
   async function handleToggleTeamMember(memberUid: string) {
-    if (!selected) return;
+    if (!activeOrgId || !selected) return;
     const exists = selected.assignedTeam.includes(memberUid);
     const nextTeam = exists
       ? selected.assignedTeam.filter((id) => id !== memberUid)
       : [...selected.assignedTeam, memberUid];
     try {
-      await updateProject(dataConnect, {
-        id: selected.id,
-        assignedTeamJson: JSON.stringify(nextTeam),
+      await apiPatch(`/organizations/${activeOrgId}/projects/${selected.id}`, {
+        assignedTeam: nextTeam,
       });
       notifySql('projects');
       toast('Project team updated', 'success');
@@ -325,12 +298,10 @@ export function ProjectsPage() {
   }
 
   async function handleGenerateOverview() {
-    if (!selected) return;
+    if (!activeOrgId || !selected) return;
     setGeneratingOverview(true);
     try {
-      const settings = loadAiSettings();
       const overview = await generateProjectOverviewWithAi({
-        settings,
         project: {
           name: selected.name,
           leadName: selected.leadName,
@@ -347,8 +318,7 @@ export function ProjectsPage() {
         },
         analyses: [...analyses].reverse().map((a) => ({ title: a.title, ...(a.analysis ?? {}) })),
       });
-      await updateProject(dataConnect, {
-        id: selected.id,
+      await apiPatch(`/organizations/${activeOrgId}/projects/${selected.id}`, {
         overview: overview.slice(0, 20000),
         overviewVersion: selected.overviewVersion + 1,
       });
@@ -365,11 +335,7 @@ export function ProjectsPage() {
     if (!activeOrgId) return;
     if (!window.confirm(`Permanently delete project "${project.name}" and its AI analyses?`)) return;
     try {
-      await httpsCallable(functions, 'deleteProject')({
-        organizationId: activeOrgId,
-        leadId: project.leadId,
-        projectId: project.id,
-      });
+      await apiDelete(`/organizations/${activeOrgId}/projects/${project.id}`);
       notifySql('projects', 'analyses', 'activity');
       toast('Project deleted', 'success');
       setSelected(null);

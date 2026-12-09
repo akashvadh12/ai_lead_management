@@ -1,13 +1,15 @@
-import { httpsCallable } from 'firebase/functions';
+'use client';
+
 import { RotateCcw, Save, ShieldCheck } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
-import { functions } from '@/app/firebase';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/components/ui/toast';
 import { useOrg } from '@/features/organizations/useOrg';
+import { apiPatch } from '@/lib/api/client';
+import { notifySql } from '@/lib/sqlSync';
 import {
   ALL_PERMISSIONS,
   DEFAULT_ROLE_PERMISSIONS,
@@ -71,18 +73,11 @@ export function RolePermissionsPage() {
     setSaving(true);
     try {
       const ordered = ALL_PERMISSIONS.filter((p) => draftPerms.has(p));
-      const res = await httpsCallable<{ organizationId: string; role: string; permissions: string[] }, { updatedMembers: number }>(
-        functions,
-        'updateRolePermissions',
-      )({
-        organizationId: activeOrgId,
-        role: selectedRole,
+      await apiPatch(`/organizations/${activeOrgId}/roles/${selectedRole}`, {
         permissions: ordered,
       });
-      toast(
-        `Saved ${ROLE_LABELS[selectedRole]} permissions (${res.data.updatedMembers} member(s) synced)`,
-        'success',
-      );
+      notifySql('organizations', 'team');
+      toast(`Saved ${ROLE_LABELS[selectedRole]} permissions`, 'success');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not update role permissions', 'error');
     } finally {

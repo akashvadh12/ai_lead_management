@@ -15,11 +15,11 @@ export function isProjectVisibleToMember(input: {
   canViewAllProjects: boolean;
   uid: string;
   createdBy: string;
-  assignedTeam: readonly { userId: string }[];
+  assignedTeam: readonly string[];
 }): boolean {
   if (input.canViewAllProjects) return true;
   if (input.createdBy === input.uid) return true;
-  return input.assignedTeam.some((m) => m.userId === input.uid);
+  return input.assignedTeam.includes(input.uid);
 }
 
 export function deterministicInvitationId(orgId: string, email: string): string {

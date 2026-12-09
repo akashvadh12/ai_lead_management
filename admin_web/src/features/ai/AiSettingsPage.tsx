@@ -1,4 +1,6 @@
-import { Bot, CheckCircle2, Eye, EyeOff, KeyRound, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+'use client';
+
+import { Bot, CheckCircle2, Eye, EyeOff, KeyRound, RefreshCw, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -9,18 +11,20 @@ import { useToast } from '@/components/ui/toast';
 import { fetchProviderModels, testAiConnection } from '@/lib/ai/client';
 import {
   deleteAiApiKey,
-  getActiveApiKey,
+  hasConfiguredApiKey,
   loadAiSettings,
   saveAiSettings,
   syncAiSettingsFromSql,
+  type MaskedAiSettings,
 } from '@/lib/ai/settings';
-import { AI_PROVIDERS, type AiProviderKey, type AiSettingsState } from '@/lib/ai/types';
+import { AI_PROVIDERS, type AiProviderKey } from '@/lib/ai/types';
 
 const PROVIDER_KEYS = Object.keys(AI_PROVIDERS) as AiProviderKey[];
 
 export function AiSettingsPage() {
   const { toast } = useToast();
-  const [settings, setSettings] = useState<AiSettingsState>(() => loadAiSettings());
+  const [settings, setSettings] = useState<MaskedAiSettings>(() => loadAiSettings());
+  const [keyDraft, setKeyDraft] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [models, setModels] = useState<string[]>(() => [
     ...AI_PROVIDERS[loadAiSettings().provider].fallbackModels,
@@ -38,11 +42,12 @@ export function AiSettingsPage() {
   }, []);
 
   const activeMeta = AI_PROVIDERS[settings.provider];
-  const activeKey = getActiveApiKey(settings);
+  const keyMeta = settings.maskedKeys[settings.provider];
+  const isConfigured = hasConfiguredApiKey(settings);
 
   function selectProvider(provider: AiProviderKey) {
     const meta = AI_PROVIDERS[provider];
-    const next: AiSettingsState = {
+    const next: MaskedAiSettings = {
       ...settings,
       provider,
       baseUrl: meta.defaultBaseUrl,
@@ -50,16 +55,21 @@ export function AiSettingsPage() {
       analysisModel: meta.defaultModel,
     };
     setSettings(next);
+    setKeyDraft('');
     setModels([...meta.fallbackModels]);
     setTestResult(null);
-    void saveAiSettings(next).catch(() => {});
+    void saveAiSettings(next)
+      .then((synced) => setSettings(synced))
+      .catch(() => {});
   }
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
     try {
-      await saveAiSettings(settings);
+      const synced = await saveAiSettings(settings, keyDraft);
+      setSettings(synced);
+      setKeyDraft('');
       toast('Encrypted BYOK settings synced to Firebase SQL Connect', 'success');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to save AI settings', 'error');
@@ -71,8 +81,14 @@ export function AiSettingsPage() {
   async function handleFetchModels() {
     setLoadingModels(true);
     try {
-      await saveAiSettings(settings);
-      const list = await fetchProviderModels(settings);
+      const synced = await saveAiSettings(settings, keyDraft);
+      setSettings(synced);
+      setKeyDraft('');
+      const list = await fetchProviderModels({
+        provider: synced.provider,
+        baseUrl: synced.baseUrl,
+        candidateApiKey: keyDraft.trim() || undefined,
+      });
       setModels(list);
       toast(`Loaded ${list.length} model(s) for ${activeMeta.label}`, 'success');
     } catch (err) {
@@ -86,10 +102,15 @@ export function AiSettingsPage() {
     setTesting(true);
     setTestResult(null);
     try {
-      await saveAiSettings(settings);
-      const reply = await testAiConnection(settings);
-      setTestResult(`Connected (${activeMeta.label} · ${settings.analysisModel}): "${reply}"`);
-      toast('AI connection verified', 'success');
+      const synced = await saveAiSettings(settings, keyDraft);
+      setSettings(synced);
+      setKeyDraft('');
+      const reply = await testAiConnection({
+        settings: synced,
+        candidateApiKey: keyDraft.trim() || undefined,
+      });
+      setTestResult(`Connected (${activeMeta.label} · ${synced.analysisModel}): "${reply}"`);
+      toast('AI connection verified on server', 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Connection failed';
       setTestResult(`Error: ${msg}`);
@@ -101,11 +122,9 @@ export function AiSettingsPage() {
 
   async function handleClearKey() {
     try {
-      await deleteAiApiKey(settings.provider);
-      setSettings({
-        ...settings,
-        apiKeys: { ...settings.apiKeys, [settings.provider]: '' },
-      });
+      const synced = await deleteAiApiKey(settings.provider);
+      setSettings(synced);
+      setKeyDraft('');
       setTestResult(null);
       toast(`Removed ${activeMeta.label} API key`, 'info');
     } catch (err) {
@@ -118,8 +137,8 @@ export function AiSettingsPage() {
       <div>
         <h1 className="text-2xl font-bold text-[var(--text-primary)]">AI Providers (BYOK)</h1>
         <p className="text-sm text-[var(--text-muted)]">
-          Keys are encrypted with AES-256-GCM (random salt + your User ID + server master secret) in Firebase SQL
-          Connect and synced automatically with your mobile app.
+          API keys are encrypted with AES-256-GCM (random salt + User ID binding + Secret Manager master key) in
+          SQL Connect and decrypted strictly on the server—never exposed to browser JavaScript.
         </p>
       </div>
 
@@ -127,7 +146,7 @@ export function AiSettingsPage() {
         {PROVIDER_KEYS.map((key) => {
           const meta = AI_PROVIDERS[key];
           const active = settings.provider === key;
-          const hasKey = Boolean(settings.apiKeys[key]?.trim());
+          const info = settings.maskedKeys[key];
           return (
             <button
               key={key}
@@ -139,7 +158,11 @@ export function AiSettingsPage() {
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-[var(--text-primary)]">{meta.label}</span>
-                {hasKey ? <Badge tone="success">Encrypted &amp; Synced</Badge> : <Badge tone="neutral">No key</Badge>}
+                {info?.configured ? (
+                  <Badge tone="success">{info.masked}</Badge>
+                ) : (
+                  <Badge tone="neutral">No key</Badge>
+                )}
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 <Badge tone="brand">Analysis</Badge>
@@ -163,16 +186,20 @@ export function AiSettingsPage() {
             Configure {activeMeta.label}
           </CardTitle>
           <CardDescription>
-            Stored encrypted in PostgreSQL (SQL Connect). Non-Gemini endpoints route through the stateless Firebase
-            proxy for browser CORS compatibility.
+            Server-side execution protects BYOK keys and enforces SSRF + rate validation on custom base URLs.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSave} className="space-y-4">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-[var(--text-muted)]">
-                  {activeMeta.label} API Key
+                <label className="text-xs font-medium text-[var(--text-muted)] flex items-center gap-2">
+                  <span>{activeMeta.label} API Key</span>
+                  {isConfigured && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+                      <ShieldCheck className="h-3 w-3" /> Stored ({keyMeta?.masked})
+                    </span>
+                  )}
                 </label>
                 {activeMeta.keyHelpUrl && (
                   <a
@@ -189,20 +216,19 @@ export function AiSettingsPage() {
                 <div className="relative flex-1">
                   <Input
                     type={showKey ? 'text' : 'password'}
-                    placeholder={`Paste your ${activeMeta.label} API key…`}
-                    value={settings.apiKeys[settings.provider] ?? ''}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        apiKeys: { ...settings.apiKeys, [settings.provider]: e.target.value },
-                      })
+                    placeholder={
+                      isConfigured
+                        ? `Stored (${keyMeta?.masked}) — paste new key only to replace…`
+                        : `Paste your ${activeMeta.label} API key…`
                     }
+                    value={keyDraft}
+                    onChange={(e) => setKeyDraft(e.target.value)}
                   />
                 </div>
                 <Button type="button" variant="outline" size="icon" onClick={() => setShowKey((s) => !s)}>
                   {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </Button>
-                {activeKey && (
+                {isConfigured && (
                   <Button
                     type="button"
                     variant="outline"
@@ -297,7 +323,7 @@ export function AiSettingsPage() {
             <div className="flex flex-wrap items-center gap-2 pt-2">
               <Button type="submit" disabled={saving}>
                 <KeyRound className="h-3.5 w-3.5" />
-                {saving ? 'Encrypting & Syncing…' : 'Save & Encrypt Key'}
+                {saving ? 'Encrypting & Syncing…' : keyDraft.trim() ? 'Save & Encrypt Key' : 'Save Model Settings'}
               </Button>
               <Button type="button" variant="outline" onClick={() => void handleFetchModels()} disabled={loadingModels}>
                 <RefreshCw className={`h-3.5 w-3.5 ${loadingModels ? 'animate-spin' : ''}`} />

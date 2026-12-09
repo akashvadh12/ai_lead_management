@@ -1,23 +1,31 @@
-import { httpsCallable } from 'firebase/functions';
-
-import { auth, dataConnect, functions } from '@/app/firebase';
-import { getMyProfile, updateMyPreferences } from '@/dataconnect-generated';
+import { apiDelete, apiGet, apiPatch, apiPut } from '@/lib/api/client';
 import { AI_PROVIDERS, type AiProviderKey, type AiSettingsState } from './types';
 
-export function defaultAiSettings(): AiSettingsState {
-  const envGeminiKey = (import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim() ?? '';
+export interface MaskedKeyMeta {
+  configured: boolean;
+  masked: string;
+  keyVersion: number;
+  updatedAt?: string;
+}
+
+export interface MaskedAiSettings extends AiSettingsState {
+  maskedKeys: Partial<Record<AiProviderKey, MaskedKeyMeta>>;
+}
+
+export function defaultAiSettings(): MaskedAiSettings {
   return {
     provider: 'gemini',
-    apiKeys: envGeminiKey ? { gemini: envGeminiKey } : {},
+    apiKeys: {},
+    maskedKeys: {},
     baseUrl: '',
     transcriptionModel: AI_PROVIDERS.gemini.defaultModel,
     analysisModel: AI_PROVIDERS.gemini.defaultModel,
   };
 }
 
-let cachedSettings: AiSettingsState = defaultAiSettings();
+let cachedSettings: MaskedAiSettings = defaultAiSettings();
 
-export function loadAiSettings(): AiSettingsState {
+export function loadAiSettings(): MaskedAiSettings {
   return cachedSettings;
 }
 
@@ -25,59 +33,54 @@ export function clearAiSettingsCache(): void {
   cachedSettings = defaultAiSettings();
 }
 
-export async function syncAiSettingsFromSql(): Promise<AiSettingsState> {
-  if (!auth.currentUser) return cachedSettings;
+export async function syncAiSettingsFromSql(): Promise<MaskedAiSettings> {
   try {
-    const [profRes, keysRes] = await Promise.all([
-      getMyProfile(dataConnect),
-      httpsCallable<Record<string, never>, { keys: Record<string, string> }>(
-        functions,
-        'getDecryptedApiKeys',
-      )({}),
-    ]);
-    const p = profRes.data.userProfile;
-    const provider =
-      p?.aiProvider && p.aiProvider in AI_PROVIDERS ? (p.aiProvider as AiProviderKey) : 'gemini';
+    const res = await apiGet<{
+      provider: AiProviderKey;
+      baseUrl: string;
+      transcriptionModel: string;
+      analysisModel: string;
+      keys: Record<AiProviderKey, MaskedKeyMeta>;
+    }>('/ai/settings');
+    const provider = res.provider in AI_PROVIDERS ? res.provider : 'gemini';
     const meta = AI_PROVIDERS[provider];
-    const defaults = defaultAiSettings();
     cachedSettings = {
       provider,
-      apiKeys: { ...defaults.apiKeys, ...(keysRes.data.keys ?? {}) },
-      baseUrl: p?.aiBaseUrl ?? meta.defaultBaseUrl,
-      transcriptionModel: p?.aiTranscriptionModel || meta.defaultModel,
-      analysisModel: p?.aiAnalysisModel || meta.defaultModel,
+      apiKeys: {},
+      maskedKeys: res.keys ?? {},
+      baseUrl: res.baseUrl || meta.defaultBaseUrl,
+      transcriptionModel: res.transcriptionModel || meta.defaultModel,
+      analysisModel: res.analysisModel || meta.defaultModel,
     };
-  } catch {}
+  } catch {
+    // ignore unauthenticated load before session cookie settles
+  }
   return cachedSettings;
 }
 
-export async function saveAiSettings(next: AiSettingsState): Promise<void> {
-  cachedSettings = next;
-  if (!auth.currentUser) return;
-  await updateMyPreferences(dataConnect, {
-    aiProvider: next.provider,
-    aiBaseUrl: next.baseUrl,
-    aiTranscriptionModel: next.transcriptionModel,
-    aiAnalysisModel: next.analysisModel,
+export async function saveAiSettings(
+  next: AiSettingsState,
+  candidateKey?: string,
+): Promise<MaskedAiSettings> {
+  await apiPatch('/ai/settings', {
+    provider: next.provider,
+    baseUrl: next.baseUrl,
+    transcriptionModel: next.transcriptionModel,
+    analysisModel: next.analysisModel,
   });
 
-  for (const [prov, key] of Object.entries(next.apiKeys)) {
-    const clean = (key ?? '').trim();
-    if (clean) {
-      await httpsCallable(functions, 'saveUserApiKey')({ provider: prov, apiKey: clean });
-    }
+  const clean = candidateKey?.trim() || '';
+  if (clean) {
+    await apiPut(`/ai/keys/${next.provider}`, { apiKey: clean });
   }
+  return syncAiSettingsFromSql();
 }
 
-export async function deleteAiApiKey(provider: AiProviderKey): Promise<void> {
-  cachedSettings = {
-    ...cachedSettings,
-    apiKeys: { ...cachedSettings.apiKeys, [provider]: '' },
-  };
-  if (!auth.currentUser) return;
-  await httpsCallable(functions, 'deleteUserApiKey')({ provider });
+export async function deleteAiApiKey(provider: AiProviderKey): Promise<MaskedAiSettings> {
+  await apiDelete(`/ai/keys/${provider}`);
+  return syncAiSettingsFromSql();
 }
 
-export function getActiveApiKey(settings: AiSettingsState): string {
-  return (settings.apiKeys[settings.provider] ?? '').trim();
+export function hasConfiguredApiKey(settings: MaskedAiSettings, provider = settings.provider): boolean {
+  return Boolean(settings.maskedKeys[provider]?.configured);
 }

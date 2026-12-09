@@ -50,9 +50,13 @@ flutter_app/android/app/release
 # Widget Preview related
 .widget_preview/
 
-# Web Admin (React + Vite)
+# Web Admin (Next.js App Router)
 admin_web/node_modules/
+admin_web/.next/
+admin_web/out/
 admin_web/dist/
+admin_web/next-env.d.ts
+admin_web/*.tsbuildinfo
 admin_web/.env.local
 
 # Firebase / Node

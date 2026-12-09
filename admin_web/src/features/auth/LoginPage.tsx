@@ -1,7 +1,8 @@
+'use client';
+
 import { useState, type FormEvent } from 'react';
 import { Moon, Sun } from 'lucide-react';
 
-import logoImg from '@/assets/logo.png';
 import { AppConfig } from '@/app/config';
 import { useTheme } from '@/app/theme';
 import { Button } from '@/components/ui/button';
@@ -64,7 +65,7 @@ export function LoginPage() {
       <Card className="relative z-10 w-full max-w-md shadow-xl">
         <CardHeader className="space-y-3 text-center">
           <div className="mx-auto flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[#0e0a18] p-1.5 shadow-md">
-            <img src={logoImg} alt={AppConfig.appName} className="h-full w-full object-contain" />
+            <img src="/logo.png" alt={AppConfig.appName} className="h-full w-full object-contain" />
           </div>
           <div>
             <CardTitle className="text-xl">{AppConfig.appName}</CardTitle>

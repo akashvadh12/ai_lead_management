@@ -1,20 +1,15 @@
-import { ArrowRight, FolderKanban, Mic, Plus, Sparkles, Users, UserSquare2 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+'use client';
 
-import { dataConnect } from '@/app/firebase';
+import { ArrowRight, FolderKanban, Mic, Plus, Sparkles, Users, UserSquare2 } from 'lucide-react';
+import Link from 'next/link';
+import { useCallback, useEffect, useState } from 'react';
+
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  listActivityLogs,
-  listLeads,
-  listOrgMeetings,
-  listOrgMembers,
-  listOrgProjects,
-} from '@/dataconnect-generated';
 import { useAuth } from '@/features/auth/useAuth';
 import { useOrg } from '@/features/organizations/useOrg';
+import { apiGet } from '@/lib/api/client';
 import { formatDate, formatDuration } from '@/lib/formatters';
 import { subscribeSql } from '@/lib/sqlSync';
 
@@ -54,7 +49,6 @@ export function DashboardPage() {
   const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
 
   const canViewLeads = can('leads.view');
-  const canViewProjects = can('projects.view');
   const canViewMeetings = can('meetings.view');
   const canViewMembers = can('members.view');
   const canViewActivity = can('activity.view');
@@ -62,54 +56,40 @@ export function DashboardPage() {
   const load = useCallback(async () => {
     if (!activeOrgId || !user) return;
     const [leadsRes, projRes, meetRes, memRes, actRes] = await Promise.all([
-      canViewLeads ? listLeads(dataConnect, { organizationId: activeOrgId, archived: false }).catch(() => null) : null,
-      listOrgProjects(dataConnect, { organizationId: activeOrgId }).catch(() => null),
-      listOrgMeetings(dataConnect, { organizationId: activeOrgId }).catch(() => null),
-      canViewMembers ? listOrgMembers(dataConnect, { organizationId: activeOrgId }).catch(() => null) : null,
-      canViewActivity ? listActivityLogs(dataConnect, { organizationId: activeOrgId }).catch(() => null) : null,
+      canViewLeads
+        ? apiGet<{ items: unknown[] }>(`/organizations/${activeOrgId}/leads?limit=200`).catch(() => null)
+        : null,
+      apiGet<{ items: unknown[] }>(`/organizations/${activeOrgId}/projects?limit=200`).catch(() => null),
+      canViewMeetings
+        ? apiGet<{ items: RecentMeeting[] }>(`/organizations/${activeOrgId}/meetings?limit=200`).catch(() => null)
+        : null,
+      canViewMembers
+        ? apiGet<{ members: unknown[] }>(`/organizations/${activeOrgId}/members`).catch(() => null)
+        : null,
+      canViewActivity
+        ? apiGet<{ items: Array<{ id: string; action: string; summary: string; actorName: string; createdAt: string }> }>(
+            `/organizations/${activeOrgId}/activity?limit=10`,
+          ).catch(() => null)
+        : null,
     ]);
 
-    const visibleProjects = (projRes?.data.projects ?? []).filter((p) => {
-      if (canViewProjects) return true;
-      try {
-        const team = JSON.parse(p.assignedTeamJson) as string[];
-        return Array.isArray(team) && team.includes(user.uid);
-      } catch {
-        return false;
-      }
-    });
-
-    const visibleMeetings = (meetRes?.data.meetings ?? []).filter(
-      (m) => (canViewMeetings && canViewProjects) || m.createdBy === user.uid,
-    );
-
     setStats({
-      leads: leadsRes ? leadsRes.data.leads.length : null,
-      projects: projRes ? visibleProjects.length : null,
-      meetings: meetRes ? visibleMeetings.length : null,
-      members: memRes ? memRes.data.organizationMembers.length : null,
+      leads: leadsRes ? leadsRes.items.length : null,
+      projects: projRes ? projRes.items.length : null,
+      meetings: meetRes ? meetRes.items.length : null,
+      members: memRes ? memRes.members.length : null,
     });
 
-    setRecentMeetings(
-      visibleMeetings.slice(0, 6).map((m) => ({
-        id: m.id,
-        title: m.title,
-        status: m.status,
-        durationSeconds: m.durationSeconds,
-        projectName: m.projectName || undefined,
-        createdAt: m.createdAt,
-      })),
-    );
-
+    setRecentMeetings((meetRes?.items ?? []).slice(0, 6));
     setRecentActivity(
-      (actRes?.data.activityLogs ?? []).slice(0, 6).map((a) => ({
+      (actRes?.items ?? []).slice(0, 6).map((a) => ({
         id: a.id,
         summary: a.summary || a.action,
         actorName: a.actorName || 'System',
         createdAt: a.createdAt,
       })),
     );
-  }, [activeOrgId, user, canViewLeads, canViewProjects, canViewMeetings, canViewMembers, canViewActivity]);
+  }, [activeOrgId, user, canViewLeads, canViewMeetings, canViewMembers, canViewActivity]);
 
   useEffect(() => {
     void load();
@@ -141,13 +121,13 @@ export function DashboardPage() {
             )}
           </div>
           <p className="mt-0.5 text-sm text-[var(--text-muted)]">
-            Live CRM pipeline, projects, team access, and meeting intelligence powered by Firebase SQL Connect.
+            Live CRM pipeline, projects, team access, and meeting intelligence powered by unified /api/v1 &amp; SQL Connect.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {can('meetings.record') && (
-            <Link to="/meetings?capture=1">
+            <Link href="/meetings?capture=1">
               <Button size="sm">
                 <Mic className="h-3.5 w-3.5" />
                 Record / Upload Meeting
@@ -155,14 +135,14 @@ export function DashboardPage() {
             </Link>
           )}
           {can('leads.create') && (
-            <Link to="/leads?new=1">
+            <Link href="/leads?new=1">
               <Button size="sm" variant="outline">
                 <Plus className="h-3.5 w-3.5" />
                 New Lead
               </Button>
             </Link>
           )}
-          <Link to="/ai-settings">
+          <Link href="/ai-settings">
             <Button size="sm" variant="ghost">
               <Sparkles className="h-3.5 w-3.5 text-brand" />
               AI BYOK Setup
@@ -175,7 +155,7 @@ export function DashboardPage() {
         {cards.map((c) => {
           const Icon = c.icon;
           return (
-            <Link key={c.label} to={c.to} className="group block">
+            <Link key={c.label} href={c.to} className="group block">
               <Card className="transition-all duration-150 group-hover:border-[var(--border-strong)]">
                 <CardContent className="flex items-center justify-between p-5">
                   <div>
@@ -201,7 +181,7 @@ export function DashboardPage() {
               <CardTitle>Recent Meetings &amp; Transcripts</CardTitle>
               <CardDescription>Recordings, uploads, and AI insights</CardDescription>
             </div>
-            <Link to="/meetings" className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline">
+            <Link href="/meetings" className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline">
               View all <ArrowRight className="h-3 w-3" />
             </Link>
           </CardHeader>
@@ -213,7 +193,7 @@ export function DashboardPage() {
                 {recentMeetings.map((m) => (
                   <Link
                     key={m.id}
-                    to={`/meetings?id=${m.id}`}
+                    href={`/meetings?id=${m.id}`}
                     className="flex items-center justify-between gap-3 py-3 text-sm transition-colors hover:bg-[var(--bg-elevated)]/40"
                   >
                     <div className="min-w-0">
@@ -250,7 +230,7 @@ export function DashboardPage() {
               <CardDescription>Audit log across team, leads &amp; projects</CardDescription>
             </div>
             {canViewActivity && (
-              <Link to="/activity" className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline">
+              <Link href="/activity" className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline">
                 Full log <ArrowRight className="h-3 w-3" />
               </Link>
             )}

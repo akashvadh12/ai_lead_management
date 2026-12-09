@@ -1,11 +1,12 @@
+'use client';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { dataConnect } from '@/app/firebase';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
-import { listActivityLogs } from '@/dataconnect-generated';
 import { useOrg } from '@/features/organizations/useOrg';
+import { apiGet } from '@/lib/api/client';
 import { formatDate } from '@/lib/formatters';
 import { subscribeSql } from '@/lib/sqlSync';
 
@@ -27,9 +28,11 @@ export function ActivityPage() {
   const load = useCallback(async () => {
     if (!activeOrgId) return;
     try {
-      const res = await listActivityLogs(dataConnect, { organizationId: activeOrgId });
+      const res = await apiGet<{ items: ActivityRow[] }>(
+        `/organizations/${activeOrgId}/activity?limit=100`,
+      );
       setLogs(
-        res.data.activityLogs.map((a) => ({
+        (res.items ?? []).map((a) => ({
           id: a.id,
           action: a.action,
           actorName: a.actorName || 'System',

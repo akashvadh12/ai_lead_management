@@ -1,15 +1,15 @@
-import { httpsCallable } from 'firebase/functions';
+'use client';
+
 import { Building2, Check, Mail, Plus, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
-import { dataConnect, functions } from '@/app/firebase';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
-import { listMyPendingInvitations } from '@/dataconnect-generated';
 import { useAuth } from '@/features/auth/useAuth';
+import { apiGet, apiPost } from '@/lib/api/client';
 import { ROLE_LABELS, type OrgRoleKey } from '@/lib/permissions';
 import { notifySql } from '@/lib/sqlSync';
 
@@ -31,15 +31,23 @@ export function NoOrganizationView() {
   const [busyInvite, setBusyInvite] = useState<string | null>(null);
 
   const loadInvites = useCallback(async () => {
-    if (!user?.email || !user?.emailVerified) return;
+    if (!user?.email) return;
     try {
-      const res = await listMyPendingInvitations(dataConnect);
+      const me = await apiGet<{
+        pendingInvitations: Array<{
+          id: string;
+          organizationId: string;
+          organizationName: string;
+          role: OrgRoleKey;
+          invitedByName: string;
+        }>;
+      }>('/me');
       setInvites(
-        res.data.invitations.map((i) => ({
+        (me.pendingInvitations ?? []).map((i) => ({
           id: i.id,
           orgId: i.organizationId,
           organizationName: i.organizationName,
-          role: (i.role as OrgRoleKey) ?? 'viewer',
+          role: i.role ?? 'viewer',
           invitedByName: i.invitedByName,
         })),
       );
@@ -57,7 +65,7 @@ export function NoOrganizationView() {
     if (!orgName.trim()) return;
     setCreating(true);
     try {
-      await httpsCallable(functions, 'createOrganization')({
+      await apiPost('/organizations', {
         name: orgName.trim(),
         industry: industry.trim(),
       });
@@ -75,10 +83,7 @@ export function NoOrganizationView() {
   async function respondInvite(inv: PendingInvite, accept: boolean) {
     setBusyInvite(inv.id);
     try {
-      await httpsCallable(functions, accept ? 'acceptInvitation' : 'declineInvitation')({
-        organizationId: inv.orgId,
-        invitationId: inv.id,
-      });
+      await apiPost(`/invitations/${inv.id}/${accept ? 'accept' : 'decline'}`);
       toast(accept ? `Joined ${inv.organizationName}` : 'Invitation declined', 'success');
       notifySql('organizations', 'team');
       await loadInvites();

@@ -33,16 +33,7 @@ export const updateProjectSchema = z.object({
   currency: z.string().trim().max(10).optional(),
   timeline: z.string().trim().max(200).optional(),
   technologies: z.array(z.string().trim().max(60)).max(30).optional(),
-  assignedTeam: z
-    .array(
-      z.object({
-        userId: z.string().min(1),
-        name: z.string().optional(),
-        roleTag: z.string().optional(),
-      }),
-    )
-    .max(50)
-    .optional(),
+  assignedTeam: z.array(z.string().min(1)).max(50).optional(),
   overview: z.string().max(32000).optional(),
   overviewVersion: z.number().int().nonnegative().optional(),
 });
@@ -83,20 +74,25 @@ function parseJsonArray<T>(raw: string | null | undefined): T[] {
 }
 
 function serializeProject(row: SqlProject) {
+  const rawTeam = parseJsonArray<unknown>(row.assignedTeamJson);
+  const assignedTeam = rawTeam
+    .map((entry) =>
+      typeof entry === 'string'
+        ? entry
+        : entry && typeof entry === 'object' && typeof (entry as { userId?: unknown }).userId === 'string'
+          ? (entry as { userId: string }).userId
+          : '',
+    )
+    .filter(Boolean);
   return {
     ...row,
     technologies: parseJsonArray<string>(row.technologiesJson),
-    assignedTeam: parseJsonArray<{ userId: string; name?: string; roleTag?: string }>(
-      row.assignedTeamJson,
-    ),
+    assignedTeam,
   };
 }
 
 function isAssignedToProject(project: ReturnType<typeof serializeProject>, uid: string): boolean {
-  return (
-    project.createdBy === uid ||
-    project.assignedTeam.some((member) => member.userId === uid)
-  );
+  return project.createdBy === uid || project.assignedTeam.includes(uid);
 }
 
 export async function listProjects(
@@ -368,7 +364,7 @@ export async function updateProject(
       }`,
       { projectId },
     );
-    for (const m of input.assignedTeam) {
+    for (const userUid of input.assignedTeam) {
       await gqlWrite(
         `mutation UpsertProjTeamMember($projectId: UUID!, $orgId: UUID!, $userUid: String!, $roleTag: String!) {
           projectMember_upsert(
@@ -378,8 +374,8 @@ export async function updateProject(
         {
           projectId,
           orgId: organizationId,
-          userUid: m.userId,
-          roleTag: m.roleTag || 'member',
+          userUid,
+          roleTag: 'member',
         },
       );
     }

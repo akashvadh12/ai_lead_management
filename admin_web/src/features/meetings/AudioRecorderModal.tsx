@@ -1,27 +1,18 @@
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+'use client';
+
 import { FileAudio, FileText, Mic, Pause, Play, Square, Trash2, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import { dataConnect, storage } from '@/app/firebase';
 import { Button } from '@/components/ui/button';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
-import {
-  createAiAnalysis,
-  createMeeting,
-  listOrgProjects,
-  updateMeeting,
-} from '@/dataconnect-generated';
 import { useAuth } from '@/features/auth/useAuth';
 import { useOrg } from '@/features/organizations/useOrg';
-import {
-  analyzeTranscriptWithAi,
-  buildTranscriptFromText,
-  transcribeAudioWithAi,
-} from '@/lib/ai/client';
+import { analyzeTranscriptWithAi, buildTranscriptFromText } from '@/lib/ai/client';
 import { loadAiSettings } from '@/lib/ai/settings';
 import { MEETING_LANGUAGES, type MeetingLanguage } from '@/lib/ai/types';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { formatDuration } from '@/lib/formatters';
 import { notifySql } from '@/lib/sqlSync';
 
@@ -49,7 +40,7 @@ export function AudioRecorderModal({
   onCreated?: (meetingId: string) => void;
 }) {
   const { user } = useAuth();
-  const { activeOrgId, member, can } = useOrg();
+  const { activeOrgId } = useOrg();
   const { toast } = useToast();
 
   const orgId = targetOrgId ?? activeOrgId;
@@ -80,32 +71,10 @@ export function AudioRecorderModal({
 
   useEffect(() => {
     if (!open || !orgId || !user) return;
-    const canViewAll = can('projects.view');
-    listOrgProjects(dataConnect, { organizationId: orgId })
-      .then((res) =>
-        setProjects(
-          res.data.projects
-            .filter((p) => {
-              if (canViewAll) return true;
-              try {
-                const team = JSON.parse(p.assignedTeamJson) as string[];
-                return Array.isArray(team) && team.includes(user.uid);
-              } catch {
-                return false;
-              }
-            })
-            .map((p) => ({
-              id: p.id,
-              leadId: p.leadId,
-              leadName: p.leadName,
-              name: p.name,
-              description: p.description,
-              overview: p.overview,
-            })),
-        ),
-      )
+    apiGet<{ items: ProjectOption[] }>(`/organizations/${orgId}/projects?limit=200`)
+      .then((res) => setProjects(res.items ?? []))
       .catch(() => {});
-  }, [open, orgId, user, can]);
+  }, [open, orgId, user]);
 
   function cleanupAudioHardware() {
     if (timerRef.current) window.clearInterval(timerRef.current);
@@ -202,36 +171,31 @@ export function AudioRecorderModal({
     const selectedProject = projects.find((p) => `${p.leadId}/${p.id}` === projectKey) ?? null;
     const cleanTitle =
       title.trim() || (tab === 'upload' && pickedFile ? pickedFile.name.replace(/\.[^.]+$/, '') : 'Meeting');
-    const userName = member?.name || user.displayName || user.email || 'Member';
 
     try {
       if (tab === 'text') {
         if (!pastedText.trim()) throw new Error('Paste a transcript or notes first.');
         setBusyLabel('Saving meeting…');
         const transcript = buildTranscriptFromText(pastedText, language);
-        const created = await createMeeting(dataConnect, {
-          organizationId: orgId,
+        const created = await apiPost<{ id: string }>(`/organizations/${orgId}/meetings`, {
           leadId: selectedProject?.leadId ?? null,
           leadName: selectedProject?.leadName ?? '',
           projectId: selectedProject?.id ?? null,
           projectName: selectedProject?.name ?? '',
           title: cleanTitle,
-          status: 'processing',
-          source: 'text',
+          source: 'transcript',
           language,
           durationSeconds: 0,
           provider: settings.provider,
           transcriptionModel: null,
           analysisModel: settings.analysisModel,
-          transcriptJson: JSON.stringify(transcript),
-          createdByName: userName,
+          transcript,
         });
-        const meetingId = created.data.meeting_insert.id;
+        const meetingId = created.id;
 
-        setBusyLabel('Analyzing transcript with AI…');
+        setBusyLabel('Analyzing transcript with server AI…');
         try {
           const analysis = await analyzeTranscriptWithAi({
-            settings,
             transcript,
             language,
             context: selectedProject
@@ -243,36 +207,14 @@ export function AudioRecorderModal({
                 }
               : undefined,
           });
-          let analysisId: string | null = null;
-          if (selectedProject) {
-            const aRes = await createAiAnalysis(dataConnect, {
-              organizationId: orgId,
-              leadId: selectedProject.leadId,
-              projectId: selectedProject.id,
-              title: cleanTitle,
-              sourceType: 'text',
-              sourceFileName: '',
-              language,
-              provider: settings.provider,
-              transcriptionModel: null,
-              analysisModel: settings.analysisModel,
-              transcriptJson: JSON.stringify(transcript),
-              analysisJson: JSON.stringify(analysis),
-              createdByName: userName,
-            });
-            analysisId = aRes.data.aiAnalysis_insert.id;
-          }
-          await updateMeeting(dataConnect, {
-            id: meetingId,
+          await apiPatch(`/organizations/${orgId}/meetings/${meetingId}`, {
             status: 'completed',
-            analysisJson: JSON.stringify(analysis),
+            analysis,
             summary: (analysis.summary || '').slice(0, 4000),
-            analysisId,
           });
           toast('Transcript analyzed and saved!', 'success');
         } catch (aiErr) {
-          await updateMeeting(dataConnect, {
-            id: meetingId,
+          await apiPatch(`/organizations/${orgId}/meetings/${meetingId}`, {
             status: 'failed',
             errorMessage: aiErr instanceof Error ? aiErr.message : 'AI analysis failed',
           });
@@ -292,109 +234,58 @@ export function AudioRecorderModal({
       const mimeType = audioBlob.type || 'audio/webm';
 
       setBusyLabel('Creating meeting record…');
-      const created = await createMeeting(dataConnect, {
-        organizationId: orgId,
+      const created = await apiPost<{ id: string }>(`/organizations/${orgId}/meetings`, {
         leadId: selectedProject?.leadId ?? null,
         leadName: selectedProject?.leadName ?? '',
         projectId: selectedProject?.id ?? null,
         projectName: selectedProject?.name ?? '',
         title: cleanTitle,
-        status: runAiNow ? 'processing' : 'recorded',
-        source: tab === 'record' ? 'recording' : 'audio',
+        source: tab === 'record' ? 'recording' : 'upload',
         language,
         durationSeconds: tab === 'record' ? elapsedSec : 0,
         provider: settings.provider,
         transcriptionModel: settings.transcriptionModel,
         analysisModel: settings.analysisModel,
-        createdByName: userName,
       });
-      const meetingId = created.data.meeting_insert.id;
+      const meetingId = created.id;
 
-      setBusyLabel('Uploading audio to Firebase Storage…');
-      const storagePath = `organizations/${orgId}/meetings/${meetingId}/${fileName}`;
-      const storageRef = ref(storage, storagePath);
-      await uploadBytes(storageRef, audioBlob, { contentType: mimeType });
-      await getDownloadURL(storageRef);
+      setBusyLabel('Requesting signed upload URL…');
+      const uploadSpec = await apiPost<{
+        url: string;
+        method: 'PUT' | 'POST';
+        storagePath: string;
+        fileName: string;
+        contentType: string;
+      }>(`/organizations/${orgId}/meetings/${meetingId}/recording/upload-url`, {
+        fileName,
+        mimeType,
+        sizeBytes: audioBlob.size,
+      });
 
-      await updateMeeting(dataConnect, {
-        id: meetingId,
-        audioStoragePath: storagePath,
-        audioFileName: fileName,
-        audioMimeType: mimeType,
-        audioBytes: audioBlob.size,
+      setBusyLabel('Uploading audio directly to Cloud Storage…');
+      const uploadRes = await fetch(uploadSpec.url, {
+        method: uploadSpec.method,
+        headers: { 'Content-Type': uploadSpec.contentType },
+        body: audioBlob,
+      });
+      if (!uploadRes.ok) {
+        throw new Error(`Audio upload failed (${uploadRes.status}).`);
+      }
+
+      setBusyLabel('Confirming recording metadata…');
+      await apiPost(`/organizations/${orgId}/meetings/${meetingId}/recording/confirm`, {
+        storagePath: uploadSpec.storagePath,
+        fileName: uploadSpec.fileName,
+        mimeType: uploadSpec.contentType,
+        durationSeconds: tab === 'record' ? elapsedSec : 0,
       });
 
       if (runAiNow) {
-        try {
-          const transcript = await transcribeAudioWithAi({
-            settings,
-            audioBlob,
-            fileName,
-            mimeType,
-            language,
-            onProgress: (msg) => setBusyLabel(msg),
-          });
-          setBusyLabel('Extracting meeting intelligence…');
-          const analysis = await analyzeTranscriptWithAi({
-            settings,
-            transcript,
-            language,
-            context: selectedProject
-              ? {
-                  projectName: selectedProject.name,
-                  projectDescription: selectedProject.description,
-                  leadName: selectedProject.leadName,
-                  existingOverview: selectedProject.overview,
-                }
-              : undefined,
-          });
-          let analysisId: string | null = null;
-          if (selectedProject) {
-            const aRes = await createAiAnalysis(dataConnect, {
-              organizationId: orgId,
-              leadId: selectedProject.leadId,
-              projectId: selectedProject.id,
-              title: cleanTitle,
-              sourceType: 'audio',
-              sourceFileName: fileName,
-              language,
-              provider: settings.provider,
-              transcriptionModel: settings.transcriptionModel,
-              analysisModel: settings.analysisModel,
-              transcriptJson: JSON.stringify(transcript),
-              analysisJson: JSON.stringify(analysis),
-              createdByName: userName,
-            });
-            analysisId = aRes.data.aiAnalysis_insert.id;
-          }
-          await updateMeeting(dataConnect, {
-            id: meetingId,
-            status: 'completed',
-            transcriptJson: JSON.stringify(transcript),
-            ...(language !== 'auto' ? { transcriptsJson: JSON.stringify({ [language]: transcript }) } : {}),
-            analysisJson: JSON.stringify(analysis),
-            summary: (analysis.summary || '').slice(0, 4000),
-            analysisId,
-            provider: settings.provider,
-            transcriptionModel: settings.transcriptionModel,
-            analysisModel: settings.analysisModel,
-          });
-          toast('Recording uploaded & AI analysis complete!', 'success');
-        } catch (aiErr) {
-          await updateMeeting(dataConnect, {
-            id: meetingId,
-            status: 'failed',
-            errorMessage: aiErr instanceof Error ? aiErr.message : 'AI transcription failed',
-          });
-          toast(
-            aiErr instanceof Error
-              ? `Audio saved to Storage, AI failed: ${aiErr.message}`
-              : 'Audio saved, AI failed',
-            'error',
-          );
-        }
+        setBusyLabel('Queuing background AI transcription & analysis…');
+        await apiPost(`/organizations/${orgId}/meetings/${meetingId}/process`, {});
+        toast('Recording uploaded & queued for background AI processing!', 'success');
       } else {
-        toast('Recording saved to Firebase Storage', 'success');
+        toast('Recording uploaded via signed URL!', 'success');
       }
 
       notifySql('meetings', 'analyses');

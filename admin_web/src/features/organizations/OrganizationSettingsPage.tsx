@@ -1,13 +1,14 @@
+'use client';
+
 import { Building2, Save } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
-import { dataConnect } from '@/app/firebase';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Textarea } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
-import { updateOrganizationProfile } from '@/dataconnect-generated';
+import { apiPatch } from '@/lib/api/client';
 import { notifySql } from '@/lib/sqlSync';
 import { useOrg } from './useOrg';
 
@@ -40,8 +41,7 @@ export function OrganizationSettingsPage() {
     if (!activeOrgId || !canEdit || !name.trim()) return;
     setSaving(true);
     try {
-      await updateOrganizationProfile(dataConnect, {
-        id: activeOrgId,
+      await apiPatch(`/organizations/${activeOrgId}`, {
         name: name.trim(),
         industry: industry.trim(),
         website: website.trim(),

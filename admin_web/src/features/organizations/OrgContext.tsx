@@ -1,26 +1,45 @@
+'use client';
+
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { dataConnect } from '@/app/firebase';
-import {
-  getMyOrgMember,
-  getMyProfile,
-  getOrganization,
-  listMyMemberships,
-  updateMyPreferences,
-} from '@/dataconnect-generated';
 import { useAuth } from '@/features/auth/useAuth';
+import { apiGet, apiPatch } from '@/lib/api/client';
 import { hasPermission, type OrgRoleKey } from '@/lib/permissions';
 import { notifySql, subscribeSql } from '@/lib/sqlSync';
 import type { MembershipSummary, OrganizationDoc, OrgMemberDoc } from './types';
 import { OrgContext, type OrgContextValue } from './useOrg';
 
-function safeParseJson<T>(raw: string | undefined | null, fallback: T): T {
-  if (!raw) return fallback;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
+interface MeResponse {
+  profile?: { activeOrganizationId?: string | null } | null;
+  memberships: Array<{
+    organizationId: string;
+    organizationName: string;
+    role: OrgRoleKey;
+    status: 'active' | 'inactive';
+  }>;
+}
+
+interface OrgDetailResponse {
+  id: string;
+  name: string;
+  slug: string;
+  plan: string;
+  status: string;
+  industry: string;
+  website: string;
+  phone: string;
+  address: string;
+  description: string;
+  ownerId: string;
+  memberCount: number;
+  maxMembers?: number;
+  maxLeads?: number;
+  rolePermissions?: Record<string, string[]>;
+  membership?: {
+    role: OrgRoleKey;
+    status: 'active' | 'inactive';
+    permissions: string[];
+  };
 }
 
 export function OrgProvider({ children }: { children: ReactNode }) {
@@ -40,18 +59,15 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       return;
     }
     try {
-      const [memRes, profRes] = await Promise.all([
-        listMyMemberships(dataConnect),
-        getMyProfile(dataConnect),
-      ]);
-      const next: MembershipSummary[] = memRes.data.organizationMembers.map((m) => ({
-        orgId: m.organization.id,
-        organizationName: m.organization.name,
-        role: (m.role as OrgRoleKey) ?? 'viewer',
-        status: (m.status as 'active' | 'inactive') ?? 'active',
+      const me = await apiGet<MeResponse>('/me');
+      const next: MembershipSummary[] = (me.memberships ?? []).map((m) => ({
+        orgId: m.organizationId,
+        organizationName: m.organizationName,
+        role: m.role ?? 'viewer',
+        status: m.status ?? 'active',
       }));
       setMemberships(next);
-      const savedOrgId = profRes.data.userProfile?.activeOrganizationId ?? null;
+      const savedOrgId = me.profile?.activeOrganizationId ?? null;
       setActiveOrgIdState((current) => {
         if (current && next.some((m) => m.orgId === current)) return current;
         if (savedOrgId && next.some((m) => m.orgId === savedOrgId)) return savedOrgId;
@@ -84,45 +100,36 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       return;
     }
     try {
-      const [orgRes, memRes] = await Promise.all([
-        getOrganization(dataConnect, { id: activeOrgId }),
-        getMyOrgMember(dataConnect, { organizationId: activeOrgId }),
-      ]);
-      const o = orgRes.data.organization;
-      if (!o) {
-        setOrganization(null);
-      } else {
-        setOrganization({
-          id: o.id,
-          name: o.name,
-          slug: o.slug,
-          plan: o.plan,
-          status: o.status,
-          industry: o.industry,
-          website: o.website,
-          phone: o.phone,
-          address: o.address,
-          description: o.description,
-          ownerId: o.ownerId,
-          memberCount: o.memberCount,
-          usageLimits: { maxMembers: o.maxMembers, maxLeads: o.maxLeads },
-          rolePermissions: safeParseJson<Record<string, string[]>>(o.rolePermissionsJson, {}),
-        });
-      }
-      const m = memRes.data.organizationMember;
-      if (!m) {
-        setMember(null);
-      } else {
+      const o = await apiGet<OrgDetailResponse>(`/organizations/${activeOrgId}`);
+      setOrganization({
+        id: o.id,
+        name: o.name,
+        slug: o.slug,
+        plan: o.plan,
+        status: o.status,
+        industry: o.industry,
+        website: o.website,
+        phone: o.phone,
+        address: o.address,
+        description: o.description,
+        ownerId: o.ownerId,
+        memberCount: o.memberCount,
+        usageLimits: { maxMembers: o.maxMembers, maxLeads: o.maxLeads },
+        rolePermissions: o.rolePermissions ?? {},
+      });
+      if (o.membership) {
         setMember({
-          id: m.userUid,
-          userId: m.userUid,
-          name: m.name,
-          email: m.email,
-          role: (m.role as OrgRoleKey) ?? 'viewer',
-          status: (m.status as 'active' | 'inactive') ?? 'active',
-          permissions: safeParseJson<string[]>(m.permissionsJson, []),
-          joinedAt: m.joinedAt ? new Date(m.joinedAt) : null,
+          id: user.uid,
+          userId: user.uid,
+          name: user.displayName || user.email || 'Member',
+          email: user.email || '',
+          role: o.membership.role,
+          status: o.membership.status,
+          permissions: o.membership.permissions,
+          joinedAt: null,
         });
+      } else {
+        setMember(null);
       }
     } catch {
       setOrganization(null);
@@ -143,7 +150,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const setActiveOrgId = useCallback((orgId: string) => {
     setInspectOrgIdState(null);
     setActiveOrgIdState(orgId);
-    void updateMyPreferences(dataConnect, { activeOrganizationId: orgId })
+    void apiPatch('/me/preferences', { activeOrganizationId: orgId })
       .then(() => notifySql('organizations'))
       .catch(() => {});
   }, []);

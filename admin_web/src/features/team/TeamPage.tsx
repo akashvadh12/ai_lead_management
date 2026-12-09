@@ -1,18 +1,18 @@
-import { httpsCallable } from 'firebase/functions';
+'use client';
+
 import { MailPlus, Trash2, UserCheck, UserMinus, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
-import { dataConnect, functions } from '@/app/firebase';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
-import { listOrgInvitations, listOrgMembers } from '@/dataconnect-generated';
 import { useAuth } from '@/features/auth/useAuth';
 import type { OrgMemberDoc } from '@/features/organizations/types';
 import { useOrg } from '@/features/organizations/useOrg';
+import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { formatDate } from '@/lib/formatters';
 import { ROLE_LABELS, ROLE_RANKS, type OrgRoleKey } from '@/lib/permissions';
 import { notifySql, subscribeSql } from '@/lib/sqlSync';
@@ -47,33 +47,29 @@ export function TeamPage() {
   const load = useCallback(async () => {
     if (!activeOrgId) return;
     try {
-      const [mRes, iRes] = await Promise.all([
-        listOrgMembers(dataConnect, { organizationId: activeOrgId }),
-        canInvite
-          ? listOrgInvitations(dataConnect, { organizationId: activeOrgId }).catch(() => null)
-          : Promise.resolve(null),
-      ]);
+      const res = await apiGet<{
+        members: Array<{
+          userId: string;
+          name: string;
+          email: string;
+          role: OrgRoleKey;
+          status: OrgMemberDoc['status'];
+          joinedAt?: string | null;
+        }>;
+        invitations: InvitationRow[];
+      }>(`/organizations/${activeOrgId}/members`);
       setMembers(
-        mRes.data.organizationMembers.map((m) => ({
-          id: m.userUid,
-          userId: m.userUid,
+        (res.members ?? []).map((m) => ({
+          id: m.userId,
+          userId: m.userId,
           name: m.name,
           email: m.email,
-          role: (m.role as OrgRoleKey) ?? 'viewer',
-          status: (m.status as OrgMemberDoc['status']) ?? 'active',
+          role: m.role ?? 'viewer',
+          status: m.status ?? 'active',
           joinedAt: m.joinedAt ? new Date(m.joinedAt) : null,
         })),
       );
-      setInvitations(
-        (iRes?.data.invitations ?? []).map((i) => ({
-          id: i.id,
-          email: i.email,
-          role: (i.role as OrgRoleKey) ?? 'viewer',
-          status: i.status,
-          invitedByName: i.invitedByName,
-          createdAt: i.createdAt,
-        })),
-      );
+      setInvitations(canInvite ? (res.invitations ?? []) : []);
     } catch {}
   }, [activeOrgId, canInvite]);
 
@@ -99,8 +95,7 @@ export function TeamPage() {
     if (!activeOrgId || !inviteEmail.trim()) return;
     setSubmitting(true);
     try {
-      await httpsCallable(functions, 'inviteMember')({
-        organizationId: activeOrgId,
+      await apiPost(`/organizations/${activeOrgId}/invitations`, {
         email: inviteEmail.trim(),
         role: inviteRole,
       });
@@ -119,20 +114,9 @@ export function TeamPage() {
     if (!activeOrgId || nextRole === target.role) return;
     setBusyId(target.userId);
     try {
-      if (isInspectingAsSuperadmin) {
-        await httpsCallable(functions, 'superadminManageUser')({
-          action: 'updateOrgRole',
-          uid: target.userId,
-          organizationId: activeOrgId,
-          role: nextRole,
-        });
-      } else {
-        await httpsCallable(functions, 'updateMemberRole')({
-          organizationId: activeOrgId,
-          userId: target.userId,
-          role: nextRole,
-        });
-      }
+      await apiPatch(`/organizations/${activeOrgId}/members/${target.userId}`, {
+        role: nextRole,
+      });
       toast(`Updated ${target.name || target.email} to ${ROLE_LABELS[nextRole]}`, 'success');
       notifySql('team');
     } catch (err) {
@@ -147,20 +131,9 @@ export function TeamPage() {
     const nextStatus = target.status === 'active' ? 'inactive' : 'active';
     setBusyId(target.userId);
     try {
-      if (isInspectingAsSuperadmin) {
-        await httpsCallable(functions, 'superadminManageUser')({
-          action: 'setOrgMemberStatus',
-          uid: target.userId,
-          organizationId: activeOrgId,
-          status: nextStatus,
-        });
-      } else {
-        await httpsCallable(functions, 'setMemberStatus')({
-          organizationId: activeOrgId,
-          userId: target.userId,
-          status: nextStatus,
-        });
-      }
+      await apiPatch(`/organizations/${activeOrgId}/members/${target.userId}`, {
+        status: nextStatus,
+      });
       toast(`Member ${nextStatus === 'active' ? 'activated' : 'deactivated'}`, 'success');
       notifySql('team');
     } catch (err) {
@@ -175,18 +148,7 @@ export function TeamPage() {
     if (!window.confirm(`Remove ${target.name || target.email} from this organization?`)) return;
     setBusyId(target.userId);
     try {
-      if (isInspectingAsSuperadmin) {
-        await httpsCallable(functions, 'superadminManageUser')({
-          action: 'removeFromOrg',
-          uid: target.userId,
-          organizationId: activeOrgId,
-        });
-      } else {
-        await httpsCallable(functions, 'removeMember')({
-          organizationId: activeOrgId,
-          userId: target.userId,
-        });
-      }
+      await apiDelete(`/organizations/${activeOrgId}/members/${target.userId}`);
       toast('Member removed', 'success');
       notifySql('team', 'leads', 'projects');
     } catch (err) {
@@ -200,10 +162,7 @@ export function TeamPage() {
     if (!activeOrgId) return;
     setBusyId(inv.id);
     try {
-      await httpsCallable(functions, 'revokeInvitation')({
-        organizationId: activeOrgId,
-        invitationId: inv.id,
-      });
+      await apiDelete(`/organizations/${activeOrgId}/invitations/${inv.id}`);
       toast('Invitation revoked', 'success');
       notifySql('team');
     } catch (err) {

@@ -1,3 +1,5 @@
+'use client';
+
 import type { User } from 'firebase/auth';
 import {
   createUserWithEmailAndPassword,
@@ -10,9 +12,9 @@ import {
 } from 'firebase/auth';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { auth, dataConnect } from '@/app/firebase';
+import { auth } from '@/app/firebase';
 import { useTheme } from '@/app/theme';
-import { upsertMyProfile } from '@/dataconnect-generated';
+import { apiDelete, apiPost } from '@/lib/api/client';
 import { clearAiSettingsCache, syncAiSettingsFromSql } from '@/lib/ai/settings';
 import { AuthContext, type AuthContextValue } from './useAuth';
 
@@ -35,11 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const token = await next.getIdTokenResult();
         setIsSuperadmin(token.claims.superadmin === true);
-        await upsertMyProfile(dataConnect, {
-          name: next.displayName || (next.email ?? '').split('@')[0] || 'User',
-          email: (next.email ?? '').toLowerCase(),
-          phone: '',
-        }).catch(() => {});
+        await apiPost('/auth/session', { idToken: token.token });
         await Promise.all([syncFromSql(), syncAiSettingsFromSql()]);
       } catch {
         setIsSuperadmin(false);
@@ -55,18 +53,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isSuperadmin,
       loading,
       signIn: async (email, password) => {
-        await signInWithEmailAndPassword(auth, email.trim(), password);
+        const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+        const idToken = await cred.user.getIdToken();
+        await apiPost('/auth/session', { idToken });
       },
       signUp: async ({ name, email, password }) => {
         const cleanEmail = email.trim().toLowerCase();
         const cleanName = name.trim();
         const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
         await updateProfile(cred.user, { displayName: cleanName });
-        await upsertMyProfile(dataConnect, {
-          name: cleanName,
-          email: cleanEmail,
-          phone: '',
-        });
+        const idToken = await cred.user.getIdToken();
+        await apiPost('/auth/session', { idToken });
         await sendEmailVerification(cred.user);
       },
       sendPasswordReset: async (email) => {
@@ -75,11 +72,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshClaims: async () => {
         if (!auth.currentUser) return false;
         const res = await auth.currentUser.getIdTokenResult(true);
+        await apiPost('/auth/session', { idToken: res.token });
         const flag = res.claims.superadmin === true;
         setIsSuperadmin(flag);
         return flag;
       },
-      signOut: () => firebaseSignOut(auth),
+      signOut: async () => {
+        await apiDelete('/auth/session?revoke=true').catch(() => {});
+        await firebaseSignOut(auth);
+      },
     }),
     [user, isSuperadmin, loading],
   );

@@ -1,8 +1,8 @@
-import { httpsCallable } from 'firebase/functions';
+'use client';
+
 import { AudioLines, Plus, RefreshCw, Volume2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { functions } from '@/app/firebase';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,6 +11,7 @@ import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
 import { AudioRecorderModal } from '@/features/meetings/AudioRecorderModal';
 import { MeetingStudioDrawer, type MeetingDetailModel } from '@/features/meetings/MeetingStudioDrawer';
+import { apiGet } from '@/lib/api/client';
 import { formatDuration } from '@/lib/formatters';
 
 interface OrgChoice {
@@ -36,27 +37,22 @@ export function PlatformRecordingsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
+      const qs = new URLSearchParams({ limit: '200' });
+      if (orgFilter) qs.set('organizationId', orgFilter);
+      if (statusFilter) qs.set('status', statusFilter);
+
       const [mRes, oRes] = await Promise.all([
-        httpsCallable<{ organizationId?: string; status?: string }, { meetings: MeetingDetailModel[] }>(
-          functions,
-          'superadminListMeetings',
-        )({
-          organizationId: orgFilter || undefined,
-          status: statusFilter || undefined,
-        }),
-        httpsCallable<Record<string, never>, { organizations: OrgChoice[] }>(
-          functions,
-          'superadminListOrganizations',
-        )({}),
+        apiGet<{ items: MeetingDetailModel[] }>(`/superadmin/meetings?${qs.toString()}`),
+        apiGet<{ items: OrgChoice[] }>('/superadmin/organizations?limit=200'),
       ]);
-      setMeetings(mRes.data.meetings);
-      setOrgs(oRes.data.organizations);
-      if (oRes.data.organizations[0]) {
-        setCaptureOrgId((prev) => prev || oRes.data.organizations[0].id);
+      const items = mRes.items ?? [];
+      const orgItems = oRes.items ?? [];
+      setMeetings(items);
+      setOrgs(orgItems);
+      if (orgItems[0]) {
+        setCaptureOrgId((prev) => prev || orgItems[0].id);
       }
-      setSelected((prev) =>
-        prev ? (mRes.data.meetings.find((m) => m.id === prev.id) ?? null) : null,
-      );
+      setSelected((prev) => (prev ? (items.find((m) => m.id === prev.id) ?? null) : null));
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to load recordings', 'error');
     } finally {

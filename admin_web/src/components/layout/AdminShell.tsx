@@ -1,3 +1,5 @@
+'use client';
+
 import {
   Activity,
   AudioLines,
@@ -19,10 +21,10 @@ import {
   UserSquare2,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useState, type ReactNode } from 'react';
 
-import logoImg from '@/assets/logo.png';
 import { AppConfig } from '@/app/config';
 import { useTheme } from '@/app/theme';
 import { Badge } from '@/components/ui/badge';
@@ -62,8 +64,8 @@ const SUPERADMIN_NAV: NavItem[] = [
   { to: '/ai-settings', label: 'AI Providers (BYOK)', icon: Bot },
 ];
 
-export function AdminShell() {
-  const { user, isSuperadmin, signOut } = useAuth();
+export function AdminShell({ children }: { children: ReactNode }) {
+  const { user, isSuperadmin, loading: authLoading, signOut } = useAuth();
   const {
     memberships,
     activeOrgId,
@@ -73,14 +75,30 @@ export function AdminShell() {
     organization,
     member,
     can,
-    loading,
+    loading: orgLoading,
   } = useOrg();
   const { preference, setPreference } = useTheme();
-  const location = useLocation();
-  const navigate = useNavigate();
+  const pathname = usePathname() || '/';
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const inSuperadminMode = isSuperadmin && location.pathname.startsWith('/superadmin');
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.replace('/login');
+    }
+  }, [authLoading, user, router]);
+
+  if (authLoading || (!user && typeof window !== 'undefined')) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-ground)] text-sm text-[var(--text-muted)]">
+        Loading workspace…
+      </div>
+    );
+  }
+
+  if (!user) return null;
+
+  const inSuperadminMode = isSuperadmin && pathname.startsWith('/superadmin');
   const navItems = inSuperadminMode
     ? SUPERADMIN_NAV
     : ORG_NAV.filter((item) => !item.permission || can(item.permission));
@@ -98,7 +116,7 @@ export function AdminShell() {
       <div className="border-b border-[var(--border-subtle)] p-4">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[#0e0a18] p-1">
-            <img src={logoImg} alt={AppConfig.appName} className="h-full w-full object-contain" />
+            <img src="/logo.png" alt={AppConfig.appName} className="h-full w-full object-contain" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-bold text-[var(--text-primary)]">{AppConfig.appName}</div>
@@ -119,7 +137,7 @@ export function AdminShell() {
             <button
               type="button"
               onClick={() => {
-                navigate('/superadmin');
+                router.push('/superadmin');
                 setMobileOpen(false);
               }}
               className={cn(
@@ -134,7 +152,7 @@ export function AdminShell() {
             <button
               type="button"
               onClick={() => {
-                navigate('/');
+                router.push('/');
                 setMobileOpen(false);
               }}
               className={cn(
@@ -170,24 +188,22 @@ export function AdminShell() {
       <nav className="flex-1 space-y-1 overflow-y-auto p-3">
         {navItems.map((item) => {
           const Icon = item.icon;
+          const isActive = item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`);
           return (
-            <NavLink
+            <Link
               key={item.to}
-              to={item.to}
-              end={item.end}
+              href={item.to}
               onClick={() => setMobileOpen(false)}
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-all duration-150',
-                  isActive
-                    ? 'bg-[#6a2de0]/12 text-brand font-semibold dark:bg-[#8a5cf0]/20 dark:text-[#d9c7fa]'
-                    : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]',
-                )
-              }
+              className={cn(
+                'flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-all duration-150',
+                isActive
+                  ? 'bg-[#6a2de0]/12 text-brand font-semibold dark:bg-[#8a5cf0]/20 dark:text-[#d9c7fa]'
+                  : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]',
+              )}
             >
               <Icon className="h-4 w-4 shrink-0" />
               <span className="truncate">{item.label}</span>
-            </NavLink>
+            </Link>
           );
         })}
       </nav>
@@ -217,7 +233,14 @@ export function AdminShell() {
           </button>
         </div>
 
-        <Button variant="outline" size="sm" className="w-full" onClick={() => void signOut()}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full"
+          onClick={() => {
+            void signOut().then(() => router.replace('/login'));
+          }}
+        >
           <LogOut className="h-3.5 w-3.5" />
           Sign out
         </Button>
@@ -226,16 +249,14 @@ export function AdminShell() {
   );
 
   const needsOrgSetup =
-    !loading && !inSuperadminMode && !activeOrgId && location.pathname !== '/ai-settings';
+    !orgLoading && !inSuperadminMode && !activeOrgId && pathname !== '/ai-settings';
 
   return (
     <div className="flex min-h-screen bg-[var(--bg-ground)]">
-      {/* Desktop Sidebar */}
       <aside className="hidden w-68 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-card)] lg:block">
         {sidebarContent}
       </aside>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
         <div
           className="fixed inset-0 z-50 flex bg-black/55 backdrop-blur-xs lg:hidden"
@@ -258,7 +279,6 @@ export function AdminShell() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile Top Bar */}
         <header className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 lg:hidden">
           <div className="flex items-center gap-2.5">
             <button
@@ -269,7 +289,7 @@ export function AdminShell() {
             >
               <Menu className="h-5 w-5" />
             </button>
-            <img src={logoImg} alt={AppConfig.appName} className="h-7 w-7 rounded-lg bg-[#0e0a18] p-0.5 object-contain" />
+            <img src="/logo.png" alt={AppConfig.appName} className="h-7 w-7 rounded-lg bg-[#0e0a18] p-0.5 object-contain" />
             <span className="text-sm font-bold text-[var(--text-primary)]">{AppConfig.appName}</span>
           </div>
           <button
@@ -296,7 +316,7 @@ export function AdminShell() {
               variant="outline"
               onClick={() => {
                 exitInspectOrg();
-                navigate('/superadmin/organizations');
+                router.push('/superadmin/organizations');
               }}
             >
               Exit Inspection
@@ -306,7 +326,7 @@ export function AdminShell() {
 
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
           <div className="mx-auto max-w-6xl">
-            {needsOrgSetup ? <NoOrganizationView /> : <Outlet />}
+            {needsOrgSetup ? <NoOrganizationView /> : children}
           </div>
         </main>
       </div>

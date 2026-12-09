@@ -1,80 +1,45 @@
-import { Mic, Plus, Volume2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+'use client';
 
-import { dataConnect } from '@/app/firebase';
+import { Mic, Plus, Volume2 } from 'lucide-react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
-import { listOrgMeetings } from '@/dataconnect-generated';
 import { useAuth } from '@/features/auth/useAuth';
 import { useOrg } from '@/features/organizations/useOrg';
-import type { MeetingLanguage } from '@/lib/ai/types';
+import { apiGet } from '@/lib/api/client';
 import { formatDate, formatDuration } from '@/lib/formatters';
 import { subscribeSql } from '@/lib/sqlSync';
 import { AudioRecorderModal } from './AudioRecorderModal';
 import { MeetingStudioDrawer, type MeetingDetailModel } from './MeetingStudioDrawer';
 
-function parseJson<T>(raw: string | null | undefined): T | null {
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
-}
-
 export function MeetingsPage() {
   const { user } = useAuth();
   const { activeOrgId, can } = useOrg();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname() || '/meetings';
 
   const [meetings, setMeetings] = useState<MeetingDetailModel[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selected, setSelected] = useState<MeetingDetailModel | null>(null);
-  const [captureOpen, setCaptureOpen] = useState(() => searchParams.get('capture') === '1');
+  const [captureOpen, setCaptureOpen] = useState(() => searchParams?.get('capture') === '1');
 
   const canViewAll = can('meetings.view') && can('projects.view');
 
   const load = useCallback(async () => {
     if (!activeOrgId || !user) return;
     try {
-      const res = await listOrgMeetings(dataConnect, { organizationId: activeOrgId });
-      const next: MeetingDetailModel[] = res.data.meetings
-        .filter((m) => canViewAll || m.createdBy === user.uid)
-        .map((m) => ({
-          id: m.id,
-          organizationId: m.organizationId,
-          title: m.title,
-          status: m.status,
-          source: m.source,
-          language: (m.language as MeetingLanguage) ?? 'auto',
-          durationSeconds: m.durationSeconds,
-          leadId: m.leadId ?? null,
-          leadName: m.leadName,
-          projectId: m.projectId ?? null,
-          projectName: m.projectName,
-          analysisId: m.analysisId ?? null,
-          summary: m.summary,
-          errorMessage: m.errorMessage,
-          provider: m.provider,
-          transcriptionModel: m.transcriptionModel ?? null,
-          analysisModel: m.analysisModel ?? null,
-          audioStoragePath: m.audioStoragePath ?? null,
-          audioFileName: m.audioFileName ?? null,
-          audioMimeType: m.audioMimeType ?? null,
-          audioBytes: m.audioBytes ?? null,
-          transcript: parseJson(m.transcriptJson),
-          transcripts: parseJson(m.transcriptsJson),
-          analysis: parseJson(m.analysisJson),
-          createdBy: m.createdBy,
-          createdByName: m.createdByName,
-          createdAt: m.createdAt,
-        }));
+      const res = await apiGet<{ items: MeetingDetailModel[] }>(
+        `/organizations/${activeOrgId}/meetings?limit=200`,
+      );
+      const next = (res.items ?? []).filter((m) => canViewAll || m.createdBy === user.uid);
       setMeetings(next);
-      const urlId = searchParams.get('id');
+      const urlId = searchParams?.get('id');
       setSelected((prev) => {
         const targetId = prev?.id ?? urlId;
         return targetId ? (next.find((m) => m.id === targetId) ?? null) : null;
@@ -102,9 +67,8 @@ export function MeetingsPage() {
 
   function closeModal() {
     setCaptureOpen(false);
-    if (searchParams.has('capture')) {
-      searchParams.delete('capture');
-      setSearchParams(searchParams, { replace: true });
+    if (searchParams?.get('capture')) {
+      router.replace(pathname);
     }
   }
 
@@ -219,9 +183,8 @@ export function MeetingsPage() {
         meeting={selected}
         onClose={() => {
           setSelected(null);
-          if (searchParams.has('id')) {
-            searchParams.delete('id');
-            setSearchParams(searchParams, { replace: true });
+          if (searchParams?.get('id')) {
+            router.replace(pathname);
           }
         }}
       />

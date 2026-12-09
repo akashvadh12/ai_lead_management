@@ -1,8 +1,8 @@
 import 'server-only';
-import type { AppPermission, OrgRoleKey } from '../../lib/permissions.ts';
+import { ALL_PERMISSIONS, type AppPermission, type OrgRoleKey } from '../../lib/permissions.ts';
 import type { AuthContext } from '../auth/context.ts';
 import { gqlRead } from '../firebase/admin.ts';
-import { ApiError } from '../http/response.ts';
+import { ApiError } from '../http/errors.ts';
 import { assertHasPermission, resolveEffectivePermissions } from './rbac.ts';
 
 export interface VerifiedMemberContext {
@@ -12,6 +12,7 @@ export interface VerifiedMemberContext {
   role: OrgRoleKey;
   status: 'active' | 'inactive';
   permissions: AppPermission[];
+  inspectingAsSuperadmin?: boolean;
 }
 
 interface MemberOrgQueryResult {
@@ -34,6 +35,10 @@ interface MemberOrgQueryResult {
     role: string;
     permissionsJson: string;
     status: string;
+  } | null;
+  platformAdmin: {
+    uid: string;
+    active: boolean;
   } | null;
 }
 
@@ -77,6 +82,10 @@ export async function requireOrgMembership(
         permissionsJson
         status
       }
+      platformAdmin(key: { uid: $uid }) {
+        uid
+        active
+      }
     }`,
     { orgId: organizationId, uid: ctx.uid },
   );
@@ -84,12 +93,26 @@ export async function requireOrgMembership(
   if (!res.organization) {
     throw new ApiError(404, 'NOT_FOUND', 'Organization not found.');
   }
-  if (res.organization.status === 'suspended' && !ctx.superadmin) {
+  const isVerifiedSuperadmin =
+    ctx.superadmin === true && (res.platformAdmin === null || res.platformAdmin.active === true);
+
+  if (res.organization.status === 'suspended' && !isVerifiedSuperadmin) {
     throw new ApiError(403, 'FORBIDDEN', 'Organization is currently suspended.');
   }
 
   const member = res.organizationMember;
   if (!member || member.status !== 'active') {
+    if (isVerifiedSuperadmin) {
+      return {
+        organizationId: res.organization.id,
+        organizationName: res.organization.name,
+        organizationStatus: res.organization.status,
+        role: 'owner',
+        status: 'active',
+        permissions: [...ALL_PERMISSIONS],
+        inspectingAsSuperadmin: true,
+      };
+    }
     throw new ApiError(403, 'FORBIDDEN', 'Active membership in this organization is required.');
   }
 
@@ -107,6 +130,7 @@ export async function requireOrgMembership(
     role: member.role as OrgRoleKey,
     status: 'active',
     permissions,
+    inspectingAsSuperadmin: false,
   };
 }
 

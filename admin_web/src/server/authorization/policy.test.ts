@@ -19,7 +19,7 @@ test('isProjectVisibleToMember restricts unprivileged members to assigned or cre
       canViewAllProjects: false,
       uid: 'u1',
       createdBy: 'u2',
-      assignedTeam: [{ userId: 'u3' }],
+      assignedTeam: ['u3'],
     }),
     false,
   );
@@ -28,7 +28,7 @@ test('isProjectVisibleToMember restricts unprivileged members to assigned or cre
       canViewAllProjects: false,
       uid: 'u3',
       createdBy: 'u2',
-      assignedTeam: [{ userId: 'u3' }],
+      assignedTeam: ['u3'],
     }),
     true,
   );

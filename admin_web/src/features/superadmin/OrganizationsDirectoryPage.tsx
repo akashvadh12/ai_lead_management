@@ -1,9 +1,9 @@
-import { httpsCallable } from 'firebase/functions';
-import { Building2, LogIn, Pencil, Plus, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+'use client';
 
-import { functions } from '@/app/firebase';
+import { Building2, LogIn, Pencil, Plus, RefreshCw } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,6 +11,7 @@ import { Input, Select } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
 import { useOrg } from '@/features/organizations/useOrg';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 
 interface SuperOrgItem {
   id: string;
@@ -31,7 +32,7 @@ interface SuperOrgItem {
 export function OrganizationsDirectoryPage() {
   const { inspectOrg } = useOrg();
   const { toast } = useToast();
-  const navigate = useNavigate();
+  const router = useRouter();
 
   const [orgs, setOrgs] = useState<SuperOrgItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,12 +53,8 @@ export function OrganizationsDirectoryPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const fn = httpsCallable<Record<string, never>, { organizations: SuperOrgItem[] }>(
-        functions,
-        'superadminListOrganizations',
-      );
-      const res = await fn({});
-      setOrgs(res.data.organizations);
+      const res = await apiGet<{ items: SuperOrgItem[] }>('/superadmin/organizations?limit=200');
+      setOrgs(res.items ?? []);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to load organizations', 'error');
     } finally {
@@ -110,33 +107,25 @@ export function OrganizationsDirectoryPage() {
     e.preventDefault();
     setSaving(true);
     try {
-      const fn = httpsCallable(functions, 'superadminManageOrganization');
       if (editing) {
-        await fn({
-          action: 'update',
-          organizationId: editing.id,
+        await apiPatch(`/superadmin/organizations/${editing.id}`, {
           name: name.trim(),
           plan,
           status,
           industry: industry.trim(),
-          usageLimits: {
-            maxMembers: Number(maxMembers) || 25,
-            maxLeads: Number(maxLeads) || 5000,
-          },
+          maxMembers: Number(maxMembers) || 25,
+          maxLeads: Number(maxLeads) || 5000,
         });
         toast('Organization updated', 'success');
       } else {
-        await fn({
-          action: 'create',
+        await apiPost('/superadmin/organizations', {
           name: name.trim(),
           ownerEmail: ownerEmail.trim() || undefined,
           plan,
           status,
           industry: industry.trim(),
-          usageLimits: {
-            maxMembers: Number(maxMembers) || 25,
-            maxLeads: Number(maxLeads) || 5000,
-          },
+          maxMembers: Number(maxMembers) || 25,
+          maxLeads: Number(maxLeads) || 5000,
         });
         toast('Organization created', 'success');
       }
@@ -237,7 +226,7 @@ export function OrganizationsDirectoryPage() {
                         size="sm"
                         onClick={() => {
                           inspectOrg(org.id);
-                          navigate('/');
+                          router.push('/');
                         }}
                       >
                         <LogIn className="h-3.5 w-3.5" /> Enter Org
