@@ -62,17 +62,31 @@
     },
     "singleProjectMode": true
   },
+  "hosting": {
+    "public": "admin_web/dist",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  },
   "flutter": {
     "platforms": {
       "android": {
         "default": {
           "projectId": "ai-lead-management-14396",
           "appId": "1:919373959224:android:3072d764c2f16dc87756cd",
-          "fileOutput": "android/app/google-services.json"
+          "fileOutput": "flutter_app/android/app/google-services.json"
         }
       },
       "dart": {
-        "lib/firebase_options.dart": {
+        "flutter_app/lib/firebase_options.dart": {
           "projectId": "ai-lead-management-14396",
           "configurations": {
             "android": "1:919373959224:android:3072d764c2f16dc87756cd",

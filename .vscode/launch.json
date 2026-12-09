@@ -5,14 +5,14 @@
       "name": "Resiliencesoft Leads AI",
       "request": "launch",
       "type": "dart",
-      "program": "lib/main.dart",
+      "program": "flutter_app/lib/main.dart",
       "args": []
     },
     {
       "name": "Resiliencesoft Leads AI (emulators)",
       "request": "launch",
       "type": "dart",
-      "program": "lib/main.dart",
+      "program": "flutter_app/lib/main.dart",
       "args": ["--dart-define=USE_FIREBASE_EMULATOR=true"]
     }
   ]

@@ -7,7 +7,10 @@ import 'package:lead_intel/core/permissions/app_permissions.dart';
 /// The backend's canonical catalogue (functions/src/config/roles.json) must
 /// match the Dart copy used for UI gating.
 void main() {
-  final json = jsonDecode(File('functions/src/config/roles.json').readAsStringSync()) as Map<String, dynamic>;
+  final rolesFile = File('functions/src/config/roles.json').existsSync()
+      ? File('functions/src/config/roles.json')
+      : File('../functions/src/config/roles.json');
+  final json = jsonDecode(rolesFile.readAsStringSync()) as Map<String, dynamic>;
   final serverPermissions = [for (final p in json['permissions'] as List) (p as Map)['key'] as String];
   final serverRoles = {for (final r in json['roles'] as List) (r as Map)['key'] as String: r};
 
