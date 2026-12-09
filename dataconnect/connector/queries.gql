@@ -1,0 +1,504 @@
+# User profile & preferences (no Hive / SharedPreferences needed)
+query GetMyProfile @auth(level: USER) {
+  userProfile(key: { uid_expr: "auth.uid" }) {
+    uid
+    name
+    email
+    phone
+    photoUrl
+    status
+    themeMode
+    activeOrganizationId
+    aiProvider
+    aiBaseUrl
+    aiTranscriptionModel
+    aiAnalysisModel
+    aiSpeechModel
+    createdAt
+    updatedAt
+  }
+}
+
+query ListMyMemberships @auth(level: USER) {
+  organizationMembers(where: { userUid: { eq_expr: "auth.uid" }, status: { eq: "active" } }) {
+    organization {
+      id
+      name
+      slug
+      plan
+      status
+      industry
+      website
+      phone
+      address
+      description
+      ownerId
+      maxMembers
+      maxLeads
+      memberCount
+      rolePermissionsJson
+    }
+    role
+    permissionsJson
+    status
+    joinedAt
+  }
+}
+
+query ListMyPendingInvitations @auth(level: USER) {
+  invitations(
+    where: {
+      email: { eq_expr: "auth.token.email.lowerAscii()" }
+      status: { eq: "pending" }
+    }
+  ) {
+    id
+    organizationId
+    organizationName
+    email
+    role
+    status
+    invitedByName
+    createdAt
+    expiresAt
+  }
+}
+
+query GetOrganization($id: UUID!) @auth(level: USER) {
+  organization(id: $id) {
+    id
+    name
+    slug
+    ownerId
+    logoUrl
+    plan
+    status
+    industry
+    website
+    phone
+    address
+    description
+    maxMembers
+    maxLeads
+    memberCount
+    rolePermissionsJson
+    createdAt
+    updatedBy
+    updatedAt
+  }
+}
+
+query GetMyOrgMember($organizationId: UUID!) @auth(level: USER) {
+  organizationMember(key: { organizationId: $organizationId, userUid_expr: "auth.uid" }) {
+    organizationId
+    userUid
+    name
+    email
+    role
+    permissionsJson
+    status
+    invitedBy
+    joinedAt
+    updatedAt
+  }
+}
+
+query ListOrgMembers($organizationId: UUID!) @auth(level: USER) {
+  organizationMembers(
+    where: { organizationId: { eq: $organizationId } }
+    orderBy: [{ name: ASC }]
+  ) {
+    organizationId
+    userUid
+    name
+    email
+    role
+    permissionsJson
+    status
+    invitedBy
+    joinedAt
+    updatedAt
+  }
+}
+
+query ListOrgInvitations($organizationId: UUID!) @auth(level: USER) {
+  invitations(
+    where: { organizationId: { eq: $organizationId }, status: { eq: "pending" } }
+    orderBy: [{ createdAt: DESC }]
+  ) {
+    id
+    organizationId
+    organizationName
+    email
+    role
+    status
+    invitedBy
+    invitedByName
+    createdAt
+    expiresAt
+  }
+}
+
+query ListLeads($organizationId: UUID!, $archived: Boolean!) @auth(level: USER) {
+  leads(
+    where: { organizationId: { eq: $organizationId }, archived: { eq: $archived } }
+    orderBy: [{ updatedAt: DESC }]
+    limit: 100
+  ) {
+    id
+    organizationId
+    name
+    companyName
+    contactPerson
+    email
+    phone
+    whatsapp
+    source
+    status
+    priority
+    assignedToUid
+    assignedToName
+    description
+    tagsJson
+    archived
+    lastContactedAt
+    createdBy
+    createdAt
+    updatedBy
+    updatedAt
+  }
+}
+
+query GetLead($id: UUID!) @auth(level: USER) {
+  lead(id: $id) {
+    id
+    organizationId
+    name
+    companyName
+    contactPerson
+    email
+    phone
+    whatsapp
+    source
+    status
+    priority
+    assignedToUid
+    assignedToName
+    description
+    tagsJson
+    archived
+    lastContactedAt
+    createdBy
+    createdAt
+    updatedBy
+    updatedAt
+  }
+}
+
+query ListLeadNotes($leadId: UUID!) @auth(level: USER) {
+  leadNotes(where: { leadId: { eq: $leadId } }, orderBy: [{ createdAt: DESC }]) {
+    id
+    organizationId
+    leadId
+    content
+    authorId
+    authorName
+    createdAt
+  }
+}
+
+query ListOrgProjects($organizationId: UUID!) @auth(level: USER) {
+  projects(
+    where: { organizationId: { eq: $organizationId } }
+    orderBy: [{ updatedAt: DESC }]
+    limit: 100
+  ) {
+    id
+    organizationId
+    leadId
+    leadName
+    name
+    description
+    category
+    status
+    objectives
+    scope
+    deliverables
+    budget
+    currency
+    timeline
+    technologiesJson
+    assignedTeamJson
+    overview
+    overviewVersion
+    createdBy
+    createdAt
+    updatedBy
+    updatedAt
+  }
+}
+
+query ListLeadProjects($leadId: UUID!) @auth(level: USER) {
+  projects(where: { leadId: { eq: $leadId } }, orderBy: [{ updatedAt: DESC }]) {
+    id
+    organizationId
+    leadId
+    leadName
+    name
+    description
+    category
+    status
+    objectives
+    scope
+    deliverables
+    budget
+    currency
+    timeline
+    technologiesJson
+    assignedTeamJson
+    overview
+    overviewVersion
+    createdBy
+    createdAt
+    updatedBy
+    updatedAt
+  }
+}
+
+query GetProject($id: UUID!) @auth(level: USER) {
+  project(id: $id) {
+    id
+    organizationId
+    leadId
+    leadName
+    name
+    description
+    category
+    status
+    objectives
+    scope
+    deliverables
+    budget
+    currency
+    timeline
+    technologiesJson
+    assignedTeamJson
+    overview
+    overviewVersion
+    createdBy
+    createdAt
+    updatedBy
+    updatedAt
+  }
+}
+
+query ListProjectAnalyses($projectId: UUID!) @auth(level: USER) {
+  aiAnalyses(where: { projectId: { eq: $projectId } }, orderBy: [{ createdAt: DESC }]) {
+    id
+    organizationId
+    leadId
+    projectId
+    title
+    sourceType
+    sourceFileName
+    language
+    provider
+    transcriptionModel
+    analysisModel
+    transcriptJson
+    analysisJson
+    createdBy
+    createdByName
+    createdAt
+  }
+}
+
+query ListOrgMeetings($organizationId: UUID!) @auth(level: USER) {
+  meetings(
+    where: { organizationId: { eq: $organizationId } }
+    orderBy: [{ createdAt: DESC }]
+    limit: 100
+  ) {
+    id
+    organizationId
+    leadId
+    leadName
+    projectId
+    projectName
+    title
+    status
+    source
+    language
+    durationSeconds
+    analysisId
+    summary
+    errorMessage
+    provider
+    transcriptionModel
+    analysisModel
+    audioStoragePath
+    audioFileName
+    audioMimeType
+    audioBytes
+    transcriptJson
+    transcriptsJson
+    analysisJson
+    createdBy
+    createdByName
+    createdAt
+    updatedBy
+    updatedAt
+  }
+}
+
+query GetMeeting($id: UUID!) @auth(level: USER) {
+  meeting(id: $id) {
+    id
+    organizationId
+    leadId
+    leadName
+    projectId
+    projectName
+    title
+    status
+    source
+    language
+    durationSeconds
+    analysisId
+    summary
+    errorMessage
+    provider
+    transcriptionModel
+    analysisModel
+    audioStoragePath
+    audioFileName
+    audioMimeType
+    audioBytes
+    transcriptJson
+    transcriptsJson
+    analysisJson
+    createdBy
+    createdByName
+    createdAt
+    updatedBy
+    updatedAt
+  }
+}
+
+query ListActivityLogs($organizationId: UUID!) @auth(level: USER) {
+  activityLogs(
+    where: { organizationId: { eq: $organizationId } }
+    orderBy: [{ createdAt: DESC }]
+    limit: 100
+  ) {
+    id
+    organizationId
+    action
+    entityType
+    entityId
+    leadId
+    projectId
+    actorId
+    actorName
+    summary
+    createdAt
+  }
+}
+
+# Server-only (Admin SDK) queries for secret vault & Superadmin
+query AdminListUserSecretKeys($userUid: String!) @auth(level: NO_ACCESS) {
+  userSecretKeys(where: { userUid: { eq: $userUid } }) {
+    provider
+    encryptedKey
+    iv
+    salt
+    authTag
+    keyVersion
+  }
+}
+
+query AdminPlatformSnapshot @auth(level: NO_ACCESS) {
+  organizations(orderBy: [{ createdAt: DESC }]) {
+    id
+    name
+    slug
+    ownerId
+    plan
+    status
+    industry
+    website
+    phone
+    address
+    description
+    maxMembers
+    maxLeads
+    memberCount
+    rolePermissionsJson
+    createdAt
+    updatedAt
+  }
+  userProfiles {
+    uid
+    name
+    email
+    phone
+    status
+    createdAt
+  }
+  platformAdmins {
+    uid
+    email
+    name
+    active
+  }
+  organizationMembers {
+    organizationId
+    userUid
+    name
+    email
+    role
+    status
+  }
+  leads {
+    id
+    organizationId
+  }
+  projects {
+    id
+    organizationId
+  }
+  aiAnalyses {
+    id
+    organizationId
+  }
+  meetings(orderBy: [{ createdAt: DESC }]) {
+    id
+    organizationId
+    leadId
+    leadName
+    projectId
+    projectName
+    title
+    status
+    source
+    language
+    durationSeconds
+    analysisId
+    summary
+    errorMessage
+    provider
+    transcriptionModel
+    analysisModel
+    audioStoragePath
+    audioFileName
+    audioMimeType
+    audioBytes
+    transcriptJson
+    transcriptsJson
+    analysisJson
+    createdBy
+    createdByName
+    createdAt
+    updatedAt
+  }
+}

@@ -1,10 +1,52 @@
 rules_version = '2';
 
-// Phase 1 does not upload files yet. Everything is private and denied by
-// default; meeting audio (Phase 2) will be uploaded through server-issued
-// upload sessions and these rules will be extended alongside that feature.
+// Meeting audio recordings live under organizations/{orgId}/meetings/{meetingId}/{fileName}.
+// Everything else is denied by default.
 service firebase.storage {
   match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperadmin() {
+      return signedIn() && request.auth.token.get('superadmin', false) == true;
+    }
+
+    function memberDoc(orgId) {
+      return firestore.get(/databases/(default)/documents/organizations/$(orgId)/members/$(request.auth.uid));
+    }
+
+    function isActiveMember(orgId) {
+      return signedIn()
+        && firestore.exists(/databases/(default)/documents/organizations/$(orgId)/members/$(request.auth.uid))
+        && memberDoc(orgId).data.status == 'active';
+    }
+
+    function can(orgId, permission) {
+      return isActiveMember(orgId) && memberDoc(orgId).data.permissions.hasAny([permission]);
+    }
+
+    function isMeetingAuthor(orgId, meetingId) {
+      return isActiveMember(orgId)
+        && firestore.exists(/databases/(default)/documents/organizations/$(orgId)/meetings/$(meetingId))
+        && firestore.get(/databases/(default)/documents/organizations/$(orgId)/meetings/$(meetingId)).data.createdBy == request.auth.uid;
+    }
+
+    match /organizations/{orgId}/meetings/{meetingId}/{fileName} {
+      allow read: if isSuperadmin()
+        || can(orgId, 'meetings.view')
+        || can(orgId, 'recordings.download')
+        || isMeetingAuthor(orgId, meetingId);
+      allow create, update: if isSuperadmin()
+        || (can(orgId, 'meetings.record')
+            && request.resource != null
+            && request.resource.size <= 100 * 1024 * 1024
+            && request.resource.contentType.matches('(audio/.*|video/mp4|video/webm)'));
+      allow delete: if isSuperadmin()
+        || can(orgId, 'projects.manage')
+        || isMeetingAuthor(orgId, meetingId);
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

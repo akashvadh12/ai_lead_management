@@ -18,6 +18,7 @@ service cloud.firestore {
     // ---------- helpers ----------
     function signedIn() { return request.auth != null; }
     function uid() { return request.auth.uid; }
+    function isSuperadmin() { return signedIn() && request.auth.token.get('superadmin', false) == true; }
     function memberPath(orgId) {
       return /databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid);
     }
@@ -70,8 +71,15 @@ service cloud.firestore {
     }
 
     function canReadProject(orgId, data) {
-      return can(orgId, 'projects.view')
+      return isSuperadmin()
+        || can(orgId, 'projects.view')
         || (isMember(orgId) && uid() in data.assignedTeam);
+    }
+
+    // ---------- platform superadmins (audit mirror, server-written only) ----------
+    match /platformAdmins/{adminUid} {
+      allow read: if isSuperadmin() || (signedIn() && uid() == adminUid);
+      allow write: if false;
     }
 
     // ---------- users ----------
@@ -80,7 +88,7 @@ service cloud.firestore {
         return nonEmpty(d.name, 100) && str(d.phone, 30) && optStr(d.photoUrl, 500)
           && optStr(d.lastOrganizationId, 128);
       }
-      allow read: if signedIn() && uid() == userId;
+      allow read: if signedIn() && (uid() == userId || isSuperadmin());
       allow create: if signedIn() && uid() == userId
         && incoming().keys().hasOnly(['name', 'email', 'phone', 'photoUrl', 'status', 'lastOrganizationId', 'createdAt', 'updatedAt'])
         && validProfile(incoming())
@@ -97,7 +105,7 @@ service cloud.firestore {
       // Membership mirror — maintained by Cloud Functions, except the owner's
       // own mirror written while creating a new organisation.
       match /memberships/{orgId} {
-        allow read: if signedIn() && uid() == userId;
+        allow read: if signedIn() && (uid() == userId || isSuperadmin());
         allow create: if uid() == userId && createsOwnNewOrg(orgId)
           && incoming().keys().hasOnly(['organizationId', 'organizationName', 'role', 'status', 'joinedAt'])
           && incoming().organizationId == orgId
@@ -117,7 +125,7 @@ service cloud.firestore {
 
     // ---------- organisations ----------
     match /organizations/{orgId} {
-      allow read: if isMember(orgId);
+      allow read: if isMember(orgId) || isSuperadmin();
       // Created by the client in one batch together with the creator's owner
       // member document and membership mirror (Cloud Functions need the Blaze plan).
       allow create: if createsOwnNewOrg(orgId)
@@ -140,7 +148,7 @@ service cloud.firestore {
         && ownerMirrorAfter(orgId);
       allow delete: if false;
       // Profile fields only; plan, owner, limits, role permissions are server-managed.
-      allow update: if can(orgId, 'organization.manage')
+      allow update: if (can(orgId, 'organization.manage') || isSuperadmin())
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['name', 'industry', 'website', 'phone', 'address', 'description', 'updatedAt', 'updatedBy'])
         && nonEmpty(incoming().name, 100) && str(incoming().industry, 100) && str(incoming().website, 200)
@@ -149,7 +157,7 @@ service cloud.firestore {
 
       match /members/{memberId} {
         // A user can always read their own member doc (to learn they were deactivated).
-        allow read: if signedIn() && (memberId == uid() || isMember(orgId));
+        allow read: if signedIn() && (memberId == uid() || isMember(orgId) || isSuperadmin());
         // Only the creator's own owner record, as part of creating a new organisation.
         allow create: if memberId == uid() && createsOwnNewOrg(orgId)
           && incoming().keys().hasOnly(['userId', 'name', 'email', 'role', 'permissions', 'status',
@@ -164,12 +172,12 @@ service cloud.firestore {
       }
 
       match /invitations/{invitationId} {
-        allow read: if can(orgId, 'members.invite');
+        allow read: if can(orgId, 'members.invite') || isSuperadmin();
         allow write: if false;
       }
 
       match /activityLogs/{logId} {
-        allow read: if can(orgId, 'activity.view');
+        allow read: if can(orgId, 'activity.view') || isSuperadmin();
         // The "organization created" entry, written in the creation batch.
         allow create: if createsOwnNewOrg(orgId)
           && incoming().keys().hasOnly(['organizationId', 'action', 'entityType', 'entityId', 'leadId',
@@ -186,7 +194,7 @@ service cloud.firestore {
       // sees all. A linked project must be readable by the writer.
       match /meetings/{meetingId} {
         function linkOk(d) {
-          return (d.projectId == null && (d.leadId == null || can(orgId, 'leads.view')))
+          return (d.projectId == null && (d.leadId == null || can(orgId, 'leads.view') || isSuperadmin()))
             || (d.leadId is string && d.projectId is string
                 && exists(/databases/$(database)/documents/organizations/$(orgId)/leads/$(d.leadId)/projects/$(d.projectId))
                 && canReadProject(orgId, get(/databases/$(database)/documents/organizations/$(orgId)/leads/$(d.leadId)/projects/$(d.projectId)).data));
@@ -195,6 +203,7 @@ service cloud.firestore {
           return d.keys().hasOnly(['organizationId', 'title', 'status', 'source', 'language', 'durationSeconds',
                    'leadId', 'leadName', 'projectId', 'projectName', 'analysisId', 'summary', 'errorMessage',
                    'transcript', 'transcripts', 'analysis', 'provider', 'transcriptionModel', 'analysisModel',
+                   'audioStoragePath', 'audioFileName', 'audioMimeType', 'audioBytes',
                    'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedAt'])
             && d.keys().hasAll(['organizationId', 'title', 'status', 'source', 'language', 'createdBy', 'createdAt',
                    'updatedBy', 'updatedAt'])
@@ -208,30 +217,35 @@ service cloud.firestore {
             && optStr(d.get('projectId', null), 128) && str(d.get('projectName', ''), 200)
             && optStr(d.get('analysisId', null), 128)
             && str(d.get('summary', ''), 4000) && str(d.get('errorMessage', ''), 1000)
+            && optStr(d.get('audioStoragePath', null), 500)
+            && optStr(d.get('audioFileName', null), 300)
+            && optStr(d.get('audioMimeType', null), 100)
+            && (d.get('audioBytes', null) == null || (d.audioBytes is int && d.audioBytes >= 0 && d.audioBytes <= 104857600))
             && (d.get('transcript', null) == null
                 || (d.transcript is map && str(d.transcript.get('fullText', ''), 300000)
                     && d.transcript.get('segments', []) is list && d.transcript.get('segments', []).size() <= 1500))
             && (d.get('transcripts', null) == null
                 || (d.transcripts is map && d.transcripts.keys().hasOnly(['en', 'hi', 'hinglish'])))
             && (d.get('analysis', null) == null || d.analysis is map)
-            && d.get('provider', 'gemini') in ['gemini']
+            && d.get('provider', 'gemini') in ['gemini', 'openai', 'anthropic', 'groq', 'grok', 'custom']
             && optStr(d.get('transcriptionModel', null), 100) && optStr(d.get('analysisModel', null), 100)
             && str(d.get('createdByName', ''), 200);
         }
         function isAuthor() { return isMember(orgId) && resource.data.createdBy == uid(); }
 
-        allow read: if isAuthor()
+        allow read: if isSuperadmin()
+          || isAuthor()
           || (can(orgId, 'meetings.view') && can(orgId, 'projects.view'));
-        allow create: if can(orgId, 'meetings.record')
+        allow create: if (can(orgId, 'meetings.record') || isSuperadmin())
           && validMeeting(incoming()) && linkOk(incoming())
           && incoming().status in ['processing', 'recorded']
           && incoming().createdBy == uid() && incoming().createdAt == request.time && stamped();
-        allow update: if (isAuthor() || can(orgId, 'projects.manage'))
+        allow update: if (isAuthor() || can(orgId, 'projects.manage') || isSuperadmin())
           && validMeeting(incoming())
           && unchanged(['organizationId', 'source', 'createdBy', 'createdByName', 'createdAt'])
           && (!changed('leadId') && !changed('projectId') || linkOk(incoming()))
           && stamped();
-        allow delete: if isAuthor() || can(orgId, 'projects.manage');
+        allow delete: if isAuthor() || can(orgId, 'projects.manage') || isSuperadmin();
       }
 
       match /leads/{leadId} {
@@ -258,38 +272,38 @@ service cloud.firestore {
           return d.get('assignedTo', null) == null || isActiveMemberId(orgId, d.assignedTo);
         }
 
-        allow read: if can(orgId, 'leads.view');
-        allow create: if can(orgId, 'leads.create')
+        allow read: if can(orgId, 'leads.view') || isSuperadmin();
+        allow create: if (can(orgId, 'leads.create') || isSuperadmin())
           && validLead(incoming())
           && incoming().createdBy == uid() && incoming().createdAt == request.time
           && stamped()
           && incoming().archived == false
-          && (incoming().get('assignedTo', null) == null || incoming().assignedTo == uid() || can(orgId, 'leads.assign'))
+          && (incoming().get('assignedTo', null) == null || incoming().assignedTo == uid() || can(orgId, 'leads.assign') || isSuperadmin())
           && validAssignee(incoming());
-        allow update: if (can(orgId, 'leads.update') || can(orgId, 'leads.assign') || can(orgId, 'leads.archive'))
+        allow update: if (can(orgId, 'leads.update') || can(orgId, 'leads.assign') || can(orgId, 'leads.archive') || isSuperadmin())
           && validLead(incoming())
           && unchanged(['organizationId', 'createdBy', 'createdAt'])
           && stamped()
           // Each kind of change needs its own permission.
-          && (!changed('assignedTo') || can(orgId, 'leads.assign'))
-          && (!changed('archived') || can(orgId, 'leads.archive'))
-          && (can(orgId, 'leads.update')
+          && (!changed('assignedTo') || can(orgId, 'leads.assign') || isSuperadmin())
+          && (!changed('archived') || can(orgId, 'leads.archive') || isSuperadmin())
+          && (can(orgId, 'leads.update') || isSuperadmin()
               || request.resource.data.diff(resource.data).affectedKeys()
                    .hasOnly(['assignedTo', 'assignedToName', 'archived', 'updatedAt', 'updatedBy']))
           && (!changed('assignedTo') || validAssignee(incoming()));
         // Permanent deletion: the client deletes notes, projects and their AI
         // analyses first (each allowed by its own rule), then the lead.
-        allow delete: if can(orgId, 'leads.delete');
+        allow delete: if can(orgId, 'leads.delete') || isSuperadmin();
 
         match /notes/{noteId} {
-          allow read: if can(orgId, 'leads.view');
-          allow create: if can(orgId, 'leads.notes')
+          allow read: if can(orgId, 'leads.view') || isSuperadmin();
+          allow create: if (can(orgId, 'leads.notes') || isSuperadmin())
             && incoming().keys().hasOnly(['content', 'authorId', 'authorName', 'createdAt'])
             && nonEmpty(incoming().content, 2000) && str(incoming().authorName, 200)
             && incoming().authorId == uid() && incoming().createdAt == request.time;
           allow update: if false;
-          allow delete: if can(orgId, 'leads.view')
-            && (resource.data.authorId == uid() || can(orgId, 'leads.delete'));
+          allow delete: if (can(orgId, 'leads.view')
+            && (resource.data.authorId == uid() || can(orgId, 'leads.delete'))) || isSuperadmin();
         }
 
         // ---------- projects ----------
@@ -317,7 +331,7 @@ service cloud.firestore {
           }
 
           allow read: if canReadProject(orgId, resource.data);
-          allow create: if can(orgId, 'projects.create')
+          allow create: if (can(orgId, 'projects.create') || isSuperadmin())
             && validProject(incoming())
             && exists(leadPath()) && get(leadPath()).data.archived == false
             && incoming().createdBy == uid() && incoming().createdAt == request.time
@@ -325,24 +339,24 @@ service cloud.firestore {
             // AI-maintained overview starts empty; team is assigned afterwards.
             && incoming().overview == '' && incoming().overviewVersion == 0
             && incoming().assignedTeam.size() == 0;
-          allow update: if (can(orgId, 'projects.update') || can(orgId, 'projects.manage'))
+          allow update: if (can(orgId, 'projects.update') || can(orgId, 'projects.manage') || isSuperadmin())
             && validProject(incoming())
             && unchanged(['organizationId', 'leadId', 'createdBy', 'createdAt', 'overview', 'overviewVersion'])
             && stamped()
-            && (!changed('assignedTeam') || can(orgId, 'projects.manage'))
-            && (can(orgId, 'projects.update')
+            && (!changed('assignedTeam') || can(orgId, 'projects.manage') || isSuperadmin())
+            && (can(orgId, 'projects.update') || isSuperadmin()
                 || request.resource.data.diff(resource.data).affectedKeys()
                      .hasOnly(['assignedTeam', 'updatedAt', 'updatedBy']));
           // AI-maintained overview: replaced as a whole with a version bump
           // (generated on-device from the project's saved AI analyses).
-          allow update: if can(orgId, 'projects.update')
+          allow update: if (can(orgId, 'projects.update') || isSuperadmin())
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['overview', 'overviewVersion', 'updatedAt', 'updatedBy'])
             && str(incoming().overview, 20000)
             && incoming().overviewVersion == resource.data.overviewVersion + 1
             && stamped();
           // Permanent deletion: AI analyses are deleted first, then the project.
-          allow delete: if can(orgId, 'projects.delete') && canReadProject(orgId, resource.data);
+          allow delete: if (can(orgId, 'projects.delete') || isSuperadmin()) && canReadProject(orgId, resource.data);
 
           // AI analyses (transcript + meeting intelligence) created on-device
           // with the Gemini API. Readable by project readers (also covered by
@@ -363,7 +377,7 @@ service cloud.firestore {
                 && d.sourceType in ['audio', 'text']
                 && str(d.get('sourceFileName', ''), 300)
                 && d.language in ['auto', 'en', 'hi', 'hinglish']
-                && d.provider in ['gemini']
+                && d.provider in ['gemini', 'openai', 'anthropic', 'groq', 'grok', 'custom']
                 && nonEmpty(d.analysisModel, 100) && optStr(d.get('transcriptionModel', null), 100)
                 && d.transcript is map && nonEmpty(d.transcript.get('fullText', ''), 300000)
                 && d.transcript.get('segments', []) is list && d.transcript.get('segments', []).size() <= 1500
@@ -371,12 +385,12 @@ service cloud.firestore {
                 && str(d.get('createdByName', ''), 200);
             }
             allow read: if canReadProject(orgId, project());
-            allow create: if can(orgId, 'meetings.record') && canReadProject(orgId, project())
+            allow create: if (can(orgId, 'meetings.record') || isSuperadmin()) && canReadProject(orgId, project())
               && validAnalysis(incoming())
               && incoming().createdBy == uid() && incoming().createdAt == request.time;
             allow update: if false;
             allow delete: if canReadProject(orgId, project())
-              && (resource.data.createdBy == uid() || can(orgId, 'projects.manage') || can(orgId, 'projects.delete'));
+              && (resource.data.createdBy == uid() || can(orgId, 'projects.manage') || can(orgId, 'projects.delete') || isSuperadmin());
           }
 
           // Other project data (recordings, requirements, …): readable by

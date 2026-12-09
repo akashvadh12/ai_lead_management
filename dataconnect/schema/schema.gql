@@ -1,0 +1,209 @@
+type UserProfile @table(key: "uid") {
+  uid: String!
+  name: String!
+  email: String!
+  phone: String! @default(value: "")
+  photoUrl: String
+  status: String! @default(value: "active")
+  themeMode: String! @default(value: "system")
+  activeOrganizationId: String
+  aiProvider: String! @default(value: "gemini")
+  aiBaseUrl: String! @default(value: "")
+  aiTranscriptionModel: String! @default(value: "gemini-2.5-flash")
+  aiAnalysisModel: String! @default(value: "gemini-2.5-flash")
+  aiSpeechModel: String! @default(value: "")
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type UserSecretKey @table(key: ["user", "provider"]) {
+  user: UserProfile!
+  provider: String!
+  encryptedKey: String!
+  iv: String!
+  salt: String!
+  authTag: String!
+  keyVersion: Int! @default(value: 1)
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type PlatformAdmin @table(key: "uid") {
+  uid: String!
+  email: String!
+  name: String!
+  active: Boolean! @default(value: true)
+  updatedBy: String!
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type Organization @table(key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  name: String!
+  slug: String!
+  ownerId: String!
+  logoUrl: String
+  plan: String! @default(value: "free")
+  status: String! @default(value: "active")
+  industry: String! @default(value: "")
+  website: String! @default(value: "")
+  phone: String! @default(value: "")
+  address: String! @default(value: "")
+  description: String! @default(value: "")
+  maxMembers: Int! @default(value: 25)
+  maxLeads: Int! @default(value: 5000)
+  memberCount: Int! @default(value: 1)
+  rolePermissionsJson: String! @default(value: "{}")
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedBy: String!
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type OrganizationMember @table(key: ["organization", "user"]) {
+  organization: Organization!
+  user: UserProfile!
+  name: String!
+  email: String!
+  role: String!
+  permissionsJson: String! @default(value: "[]")
+  status: String! @default(value: "active")
+  invitedBy: String
+  joinedAt: Timestamp! @default(expr: "request.time")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type Invitation @table(key: "id") {
+  id: String!
+  organization: Organization!
+  organizationName: String!
+  email: String!
+  role: String!
+  status: String! @default(value: "pending")
+  invitedBy: String!
+  invitedByName: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  expiresAt: Timestamp!
+}
+
+type Lead @table(key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  organization: Organization!
+  name: String!
+  companyName: String! @default(value: "")
+  contactPerson: String! @default(value: "")
+  email: String! @default(value: "")
+  phone: String! @default(value: "")
+  whatsapp: String! @default(value: "")
+  source: String! @default(value: "other")
+  status: String! @default(value: "new")
+  priority: String! @default(value: "medium")
+  assignedToUid: String
+  assignedToName: String
+  description: String! @default(value: "")
+  tagsJson: String! @default(value: "[]")
+  archived: Boolean! @default(value: false)
+  lastContactedAt: Timestamp
+  createdBy: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedBy: String!
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type LeadNote @table(key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  organization: Organization!
+  lead: Lead!
+  content: String!
+  authorId: String!
+  authorName: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+}
+
+type Project @table(key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  organization: Organization!
+  lead: Lead!
+  leadName: String!
+  name: String!
+  description: String! @default(value: "")
+  category: String! @default(value: "other")
+  status: String! @default(value: "discovery")
+  objectives: String! @default(value: "")
+  scope: String! @default(value: "")
+  deliverables: String! @default(value: "")
+  budget: Float
+  currency: String! @default(value: "INR")
+  timeline: String! @default(value: "")
+  technologiesJson: String! @default(value: "[]")
+  assignedTeamJson: String! @default(value: "[]")
+  overview: String! @default(value: "")
+  overviewVersion: Int! @default(value: 0)
+  createdBy: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedBy: String!
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type Meeting @table(key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  organization: Organization!
+  leadId: UUID
+  leadName: String! @default(value: "")
+  projectId: UUID
+  projectName: String! @default(value: "")
+  title: String!
+  status: String! @default(value: "recorded")
+  source: String! @default(value: "recording")
+  language: String! @default(value: "auto")
+  durationSeconds: Int! @default(value: 0)
+  analysisId: UUID
+  summary: String! @default(value: "")
+  errorMessage: String! @default(value: "")
+  provider: String! @default(value: "gemini")
+  transcriptionModel: String
+  analysisModel: String
+  audioStoragePath: String
+  audioFileName: String
+  audioMimeType: String
+  audioBytes: Int
+  transcriptJson: String
+  transcriptsJson: String
+  analysisJson: String
+  createdBy: String!
+  createdByName: String! @default(value: "")
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedBy: String!
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type AiAnalysis @table(key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  organization: Organization!
+  lead: Lead!
+  project: Project!
+  title: String!
+  sourceType: String!
+  sourceFileName: String! @default(value: "")
+  language: String!
+  provider: String!
+  transcriptionModel: String
+  analysisModel: String!
+  transcriptJson: String!
+  analysisJson: String!
+  createdBy: String!
+  createdByName: String! @default(value: "")
+  createdAt: Timestamp! @default(expr: "request.time")
+}
+
+type ActivityLog @table(key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  organization: Organization!
+  action: String!
+  entityType: String!
+  entityId: String
+  leadId: String
+  projectId: String
+  actorId: String
+  actorName: String! @default(value: "")
+  summary: String!
+  createdAt: Timestamp! @default(expr: "request.time")
+}

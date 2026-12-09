@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive/hive.dart';
 import 'package:lead_intel/features/ai_analysis/domain/ai_analysis_record.dart';
 import 'package:lead_intel/features/ai_analysis/domain/meeting_analysis.dart';
 import 'package:lead_intel/features/ai_analysis/domain/transcript.dart';
@@ -90,23 +89,19 @@ void main() {
     });
   });
 
-  group('MeetingAudioStore (Hive index)', () {
+  group('MeetingAudioStore (Temp cache index)', () {
     late Directory dir;
-    late Box box;
 
     setUp(() async {
       dir = await Directory.systemTemp.createTemp('audio_store_test');
-      Hive.init(dir.path);
-      box = await Hive.openBox('meeting_audio_test');
     });
 
     tearDown(() async {
-      await box.deleteFromDisk();
       await dir.delete(recursive: true);
     });
 
     test('remembers a recording, finds it again and forgets it', () async {
-      final store = MeetingAudioStore(box);
+      final store = MeetingAudioStore();
       final path = '${dir.path}/a.m4a';
       await store.writeBytes(path, Uint8List(2048));
       await store.remember('m1', path, durationSeconds: 90);
@@ -123,7 +118,7 @@ void main() {
     });
 
     test('a recording whose file is gone is reported as missing', () async {
-      final store = MeetingAudioStore(box);
+      final store = MeetingAudioStore();
       await store.remember('m2', '${dir.path}/missing.m4a');
       expect(await store.infoFor('m2'), isNull);
     });

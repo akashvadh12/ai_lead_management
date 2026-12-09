@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart';
@@ -12,6 +13,7 @@ import '../data/meeting_audio_store.dart';
 import '../data/meeting_processor.dart';
 import '../data/meeting_recorder.dart';
 import '../data/meeting_repository.dart';
+import '../data/meeting_storage_service.dart';
 import '../domain/meeting.dart';
 
 /// `saved`: the audio is stored on this device; transcription is a separate step.
@@ -80,6 +82,7 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
     required this.repository,
     required this.processor,
     required this.audioStore,
+    this.storageService,
     this.keepAwake = true,
   }) : super(const MeetingSessionState());
 
@@ -88,6 +91,7 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
   final MeetingRepository repository;
   final MeetingProcessor processor;
   final MeetingAudioStore audioStore;
+  final MeetingStorageService? storageService;
   final bool keepAwake;
 
   Timer? _ticker;
@@ -174,6 +178,7 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
         status: MeetingStatus.recorded,
       );
       await audioStore.remember(id, path, durationSeconds: seconds);
+      unawaited(_syncAudioToStorage(meetingId: id, file: File(path), fileName: path.split('/').last));
       emit(state.copyWith(phase: SessionPhase.saved, meetingId: id));
     } catch (e) {
       if (!isClosed) emit(state.copyWith(phase: SessionPhase.failed, error: e));
@@ -200,6 +205,12 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
         status: MeetingStatus.recorded,
       );
       await audioStore.remember(id, path);
+      unawaited(_syncAudioToStorage(
+        meetingId: id,
+        file: File(path),
+        fileName: audio.fileName,
+        mimeType: audio.mimeType,
+      ));
       emit(state.copyWith(phase: SessionPhase.saved, meetingId: id));
     } catch (e) {
       if (!isClosed) emit(state.copyWith(phase: SessionPhase.failed, error: e));
@@ -232,6 +243,36 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
       await _process(id, title: title, language: language, link: link, aiContext: aiContext, transcript: transcript);
     } catch (e) {
       if (!isClosed) emit(state.copyWith(phase: SessionPhase.failed, error: e));
+    }
+  }
+
+  Future<void> _syncAudioToStorage({
+    required String meetingId,
+    required File file,
+    required String fileName,
+    String? mimeType,
+  }) async {
+    final storage = storageService;
+    if (storage == null) return;
+    try {
+      final uploaded = await storage.uploadFile(
+        orgId: context.orgId,
+        meetingId: meetingId,
+        file: file,
+        fileName: fileName,
+        mimeType: mimeType,
+      );
+      await repository.saveAudioMetadata(
+        orgId: context.orgId,
+        meetingId: meetingId,
+        uid: context.uid,
+        storagePath: uploaded.storagePath,
+        fileName: uploaded.fileName,
+        mimeType: uploaded.mimeType,
+        bytes: uploaded.bytes,
+      );
+    } catch (e) {
+      debugPrint('audio storage sync skipped: $e');
     }
   }
 

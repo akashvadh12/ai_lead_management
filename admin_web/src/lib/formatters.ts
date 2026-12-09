@@ -1,6 +1,7 @@
-export function formatDate(value?: Date | { toDate(): Date } | null): string {
+export function formatDate(value?: string | Date | { toDate(): Date } | null): string {
   if (!value) return '—';
-  const date = value instanceof Date ? value : value.toDate();
+  const date = typeof value === 'string' ? new Date(value) : value instanceof Date ? value : value.toDate();
+  if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('en-IN', {
     dateStyle: 'medium',
     timeStyle: 'short',

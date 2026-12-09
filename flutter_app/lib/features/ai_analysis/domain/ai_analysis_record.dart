@@ -1,6 +1,6 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
 
+import '../../../core/utils/firestore_utils.dart';
 import 'json_read.dart';
 import 'meeting_analysis.dart';
 import 'transcript.dart';
@@ -69,7 +69,7 @@ class AiAnalysisRecord extends Equatable {
         analysis: MeetingAnalysis.fromMap(readMap(m['analysis'])),
         createdBy: readString(m['createdBy']),
         createdByName: readString(m['createdByName']),
-        createdAt: (m['createdAt'] as Timestamp?)?.toDate(),
+        createdAt: asDateTime(m['createdAt']),
       );
 
   final String id;

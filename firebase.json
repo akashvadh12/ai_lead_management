@@ -15,6 +15,9 @@
   "storage": {
     "rules": "storage.rules"
   },
+  "dataconnect": {
+    "source": "dataconnect"
+  },
   "functions": [
     {
       "source": "functions",
@@ -59,6 +62,9 @@
     },
     "tasks": {
       "port": 9495
+    },
+    "dataconnect": {
+      "port": 9399
     },
     "singleProjectMode": true
   },

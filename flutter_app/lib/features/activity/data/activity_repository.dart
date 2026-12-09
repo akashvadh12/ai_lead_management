@@ -1,24 +1,36 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
+import '../../../core/utils/firestore_utils.dart';
+import '../../../generated/dataconnect/default.dart';
 import '../domain/activity_log.dart';
 
 class ActivityRepository {
-  ActivityRepository(this._db);
-  final FirebaseFirestore _db;
+  ActivityRepository([DefaultConnector? connector]) : _connector = connector;
 
-  CollectionReference<Map<String, dynamic>> _logs(String orgId) =>
-      _db.collection('organizations').doc(orgId).collection('activityLogs');
+  final DefaultConnector? _connector;
+  DefaultConnector get _dc => _connector ?? DefaultConnector.instance;
 
-  Stream<List<ActivityLog>> watchOrgActivity(String orgId, {int limit = 50}) => _logs(orgId)
-      .orderBy('createdAt', descending: true)
-      .limit(limit)
-      .snapshots()
-      .map((s) => s.docs.map((d) => ActivityLog.fromMap(d.id, d.data())).toList());
+  Stream<List<ActivityLog>> watchOrgActivity(String orgId, {int limit = 50}) => watchSql<List<ActivityLog>>(() async {
+        final res = await _dc.listActivityLogs(organizationId: orgId).execute();
+        return res.data.activityLogs
+            .take(limit)
+            .map(
+              (a) => ActivityLog(
+                id: a.id,
+                action: a.action,
+                entityType: a.entityType,
+                summary: a.summary,
+                entityId: a.entityId,
+                leadId: a.leadId,
+                projectId: a.projectId,
+                actorId: a.actorId,
+                actorName: a.actorName,
+                createdAt: a.createdAt.toDateTime(),
+              ),
+            )
+            .toList();
+      }, const ['activity', 'organizations', 'team', 'leads', 'projects']);
 
-  Stream<List<ActivityLog>> watchLeadActivity(String orgId, String leadId, {int limit = 20}) => _logs(orgId)
-      .where('leadId', isEqualTo: leadId)
-      .orderBy('createdAt', descending: true)
-      .limit(limit)
-      .snapshots()
-      .map((s) => s.docs.map((d) => ActivityLog.fromMap(d.id, d.data())).toList());
+  Stream<List<ActivityLog>> watchLeadActivity(String orgId, String leadId, {int limit = 20}) =>
+      watchOrgActivity(orgId, limit: 100).map(
+        (list) => list.where((a) => a.leadId == leadId).take(limit).toList(),
+      );
 }

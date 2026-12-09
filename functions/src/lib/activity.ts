@@ -1,4 +1,4 @@
-import { db, FieldValue } from "./firebase";
+import { gqlWrite } from "./dataconnect";
 
 export interface ActivityEntry {
   action: string;
@@ -11,25 +11,43 @@ export interface ActivityEntry {
   summary: string;
 }
 
-export function activityRef(orgId: string) {
-  return db.collection("organizations").doc(orgId).collection("activityLogs").doc();
-}
-
-export function activityData(orgId: string, entry: ActivityEntry) {
-  return {
-    organizationId: orgId,
-    action: entry.action,
-    entityType: entry.entityType,
-    entityId: entry.entityId ?? null,
-    leadId: entry.leadId ?? null,
-    projectId: entry.projectId ?? null,
-    actorId: entry.actorId ?? null,
-    actorName: entry.actorName ?? "",
-    summary: entry.summary,
-    createdAt: FieldValue.serverTimestamp(),
-  };
-}
-
 export async function logActivity(orgId: string, entry: ActivityEntry): Promise<void> {
-  await activityRef(orgId).set(activityData(orgId, entry));
+  await gqlWrite(
+    `mutation InsertActivity(
+      $organizationId: UUID!
+      $action: String!
+      $entityType: String!
+      $entityId: String
+      $leadId: String
+      $projectId: String
+      $actorId: String
+      $actorName: String!
+      $summary: String!
+    ) {
+      activityLog_insert(
+        data: {
+          organizationId: $organizationId
+          action: $action
+          entityType: $entityType
+          entityId: $entityId
+          leadId: $leadId
+          projectId: $projectId
+          actorId: $actorId
+          actorName: $actorName
+          summary: $summary
+        }
+      )
+    }`,
+    {
+      organizationId: orgId,
+      action: entry.action,
+      entityType: entry.entityType,
+      entityId: entry.entityId ?? null,
+      leadId: entry.leadId ?? null,
+      projectId: entry.projectId ?? null,
+      actorId: entry.actorId ?? null,
+      actorName: entry.actorName ?? "",
+      summary: entry.summary,
+    },
+  );
 }

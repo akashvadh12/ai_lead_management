@@ -32,6 +32,7 @@ class AppConfig {
   static const int firestoreEmulatorPort = 8095;
   static const int functionsEmulatorPort = 5095;
   static const int storageEmulatorPort = 9195;
+  static const int dataConnectEmulatorPort = 9399;
 
   /// Default Gemini API key, compiled in from the git-ignored `.env` file:
   /// `flutter run --dart-define-from-file=.env`. Empty when not provided;

@@ -1,52 +1,67 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:convert';
 
+import '../../../core/utils/firestore_utils.dart';
+import '../../../generated/dataconnect/default.dart';
 import '../domain/ai_analysis_record.dart';
 import '../domain/meeting_analysis.dart';
 import '../domain/transcript.dart';
 
-/// Saved AI runs live under the project:
-/// organizations/{orgId}/leads/{leadId}/projects/{projectId}/aiAnalyses/{id}.
-/// Rules: project readers can read; `meetings.record` can create; the author
-/// or `projects.manage` can delete; documents are immutable.
+/// Saved AI runs stored in Firebase SQL Connect (`AiAnalysis` table).
 class AiAnalysisRepository {
-  AiAnalysisRepository(this._db);
+  AiAnalysisRepository([DefaultConnector? connector]) : _connector = connector;
 
-  final FirebaseFirestore _db;
+  final DefaultConnector? _connector;
+  DefaultConnector get _dc => _connector ?? DefaultConnector.instance;
 
-  /// Firestore documents are limited to 1 MiB; keep transcripts well below.
   static const int maxTranscriptChars = 300000;
   static const int maxSegments = 1500;
 
-  DocumentReference<Map<String, dynamic>> _project(String orgId, String leadId, String projectId) => _db
-      .collection('organizations')
-      .doc(orgId)
-      .collection('leads')
-      .doc(leadId)
-      .collection('projects')
-      .doc(projectId);
-
-  CollectionReference<Map<String, dynamic>> _analyses(String orgId, String leadId, String projectId) =>
-      _project(orgId, leadId, projectId).collection('aiAnalyses');
+  AiAnalysisRecord _fromRow(ListProjectAnalysesAiAnalyses r) => AiAnalysisRecord(
+        id: r.id,
+        organizationId: r.organizationId,
+        leadId: r.leadId,
+        projectId: r.projectId,
+        title: r.title,
+        sourceType: AiSourceType.fromKey(r.sourceType),
+        sourceFileName: r.sourceFileName,
+        language: MeetingLanguage.fromKey(r.language),
+        provider: r.provider,
+        transcriptionModel: r.transcriptionModel,
+        analysisModel: r.analysisModel,
+        transcript: Transcript.fromMap(decodeJsonMap(r.transcriptJson)),
+        analysis: MeetingAnalysis.fromMap(decodeJsonMap(r.analysisJson)),
+        createdBy: r.createdBy,
+        createdByName: r.createdByName,
+        createdAt: r.createdAt.toDateTime(),
+      );
 
   Stream<List<AiAnalysisRecord>> watchAnalyses(String orgId, String leadId, String projectId, {int limit = 50}) =>
-      _analyses(orgId, leadId, projectId)
-          .orderBy('createdAt', descending: true)
-          .limit(limit)
-          .snapshots()
-          .map((s) => s.docs.map((d) => AiAnalysisRecord.fromMap(d.id, d.data())).toList());
+      watchSql<List<AiAnalysisRecord>>(() async {
+        final res = await _dc.listProjectAnalyses(projectId: projectId).execute();
+        return res.data.aiAnalyses
+            .where((a) => a.organizationId == orgId)
+            .take(limit)
+            .map(_fromRow)
+            .toList();
+      }, const ['analyses']);
 
   Stream<AiAnalysisRecord?> watchAnalysis(String orgId, String leadId, String projectId, String analysisId) =>
-      _analyses(orgId, leadId, projectId)
-          .doc(analysisId)
-          .snapshots()
-          .map((s) => s.exists ? AiAnalysisRecord.fromMap(s.id, s.data()!) : null);
+      watchAnalyses(orgId, leadId, projectId).map((list) {
+        for (final item in list) {
+          if (item.id == analysisId) return item;
+        }
+        return null;
+      });
 
   Future<List<AiAnalysisRecord>> recentAnalyses(String orgId, String leadId, String projectId, {int limit = 15}) async {
-    final snap = await _analyses(orgId, leadId, projectId).orderBy('createdAt', descending: true).limit(limit).get();
-    return snap.docs.map((d) => AiAnalysisRecord.fromMap(d.id, d.data())).toList();
+    final res = await _dc.listProjectAnalyses(projectId: projectId).execute();
+    return res.data.aiAnalyses
+        .where((a) => a.organizationId == orgId)
+        .take(limit)
+        .map(_fromRow)
+        .toList();
   }
 
-  /// Trims a transcript so the document stays inside Firestore limits.
   static Map<String, dynamic> transcriptForStorage(Transcript t) {
     final map = t.toMap();
     final full = t.fullText;
@@ -80,34 +95,34 @@ class AiAnalysisRepository {
     String sourceFileName = '',
     String? transcriptionModel,
   }) async {
-    final ref = _analyses(orgId, leadId, projectId).doc();
     final cleanTitle = title.trim().isNotEmpty
         ? title.trim()
         : (analysis.title.isNotEmpty ? analysis.title : 'Meeting analysis');
-    await ref.set({
-      'organizationId': orgId,
-      'leadId': leadId,
-      'projectId': projectId,
-      'title': cleanTitle.length > 200 ? cleanTitle.substring(0, 200) : cleanTitle,
-      'sourceType': sourceType.key,
-      'sourceFileName': sourceFileName.length > 300 ? sourceFileName.substring(0, 300) : sourceFileName,
-      'language': language.key,
-      'provider': provider,
-      'transcriptionModel': transcriptionModel,
-      'analysisModel': analysisModel,
-      'transcript': transcriptForStorage(transcript),
-      'analysis': analysis.toMap(),
-      'createdBy': uid,
-      'createdByName': userName.length > 200 ? userName.substring(0, 200) : userName,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-    return ref.id;
+    final builder = _dc.createAiAnalysis(
+      organizationId: orgId,
+      leadId: leadId,
+      projectId: projectId,
+      title: cleanTitle.length > 200 ? cleanTitle.substring(0, 200) : cleanTitle,
+      sourceType: sourceType.key,
+      sourceFileName: sourceFileName.length > 300 ? sourceFileName.substring(0, 300) : sourceFileName,
+      language: language.key,
+      provider: provider,
+      analysisModel: analysisModel,
+      transcriptJson: jsonEncode(transcriptForStorage(transcript)),
+      analysisJson: jsonEncode(analysis.toMap()),
+      createdByName: userName.length > 200 ? userName.substring(0, 200) : userName,
+    )..transcriptionModel(transcriptionModel);
+
+    final res = await builder.execute();
+    SqlSyncBus.instance.notify('analyses');
+    return res.data.aiAnalysis_insert.id;
   }
 
-  Future<void> deleteAnalysis(String orgId, String leadId, String projectId, String analysisId) =>
-      _analyses(orgId, leadId, projectId).doc(analysisId).delete();
+  Future<void> deleteAnalysis(String orgId, String leadId, String projectId, String analysisId) async {
+    await _dc.deleteAiAnalysis(id: analysisId).execute();
+    SqlSyncBus.instance.notify('analyses');
+  }
 
-  /// Replaces the AI-maintained project overview and bumps its version.
   Future<void> updateProjectOverview({
     required String orgId,
     required String leadId,
@@ -115,11 +130,11 @@ class AiAnalysisRepository {
     required String uid,
     required String overview,
     required int currentVersion,
-  }) =>
-      _project(orgId, leadId, projectId).update({
-        'overview': overview,
-        'overviewVersion': currentVersion + 1,
-        'updatedBy': uid,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+  }) async {
+    final builder = _dc.updateProject(id: projectId)
+      ..overview(overview)
+      ..overviewVersion(currentVersion + 1);
+    await builder.execute();
+    SqlSyncBus.instance.notify('projects');
+  }
 }

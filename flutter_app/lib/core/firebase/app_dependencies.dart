@@ -1,10 +1,8 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:hive/hive.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/app_config.dart';
 import '../../features/activity/data/activity_repository.dart';
@@ -17,13 +15,13 @@ import '../../features/leads/data/lead_repository.dart';
 import '../../features/meetings/data/meeting_audio_store.dart';
 import '../../features/meetings/data/meeting_processor.dart';
 import '../../features/meetings/data/meeting_repository.dart';
+import '../../features/meetings/data/meeting_storage_service.dart';
 import '../../features/organizations/data/organization_repository.dart';
 import '../../features/projects/data/project_repository.dart';
 import '../../features/team/data/team_repository.dart';
+import '../../generated/dataconnect/default.dart';
 import 'callable_client.dart';
 
-/// Repositories shared by the whole app, created once Firebase is ready and
-/// exposed to widgets / Cubits through [RepositoryProvider]s.
 class AppDependencies {
   AppDependencies({
     required this.auth,
@@ -38,32 +36,34 @@ class AppDependencies {
     required this.aiAnalyses,
     required this.meetings,
     required this.meetingAudio,
+    required this.meetingStorage,
   });
 
-  static Future<AppDependencies> firebase(SharedPreferences preferences, Box aiBox, Box audioBox) async {
+  static Future<AppDependencies> firebase() async {
     final auth = FirebaseAuth.instance;
-    final db = FirebaseFirestore.instance;
+    final connector = DefaultConnector.instance;
     final callable = FirebaseCallableClient(
       FirebaseFunctions.instanceFor(region: AppConfig.functionsRegion),
     );
-    final aiSettings = AiSettingsRepository(box: aiBox);
-    await aiSettings.migrateFromSharedPreferences(preferences);
+    final aiSettings = AiSettingsRepository(callable: callable, connector: connector);
+    if (auth.currentUser != null) {
+      await aiSettings.syncFromSql();
+    }
     final ai = AiService(settings: aiSettings);
-    final aiAnalyses = AiAnalysisRepository(db);
-    final meetings = MeetingRepository(db);
     return AppDependencies(
-      auth: AuthRepository(auth, db),
-      organizations: OrganizationRepository(db, callable, auth),
-      team: TeamRepository(db, callable),
-      leads: LeadRepository(db, callable),
-      projects: ProjectRepository(db, callable),
-      activity: ActivityRepository(db),
-      dashboard: DashboardRepository(db),
+      auth: AuthRepository(auth, connector),
+      organizations: OrganizationRepository(callable, connector),
+      team: TeamRepository(callable, connector),
+      leads: LeadRepository(callable, connector),
+      projects: ProjectRepository(callable, connector),
+      activity: ActivityRepository(connector),
+      dashboard: DashboardRepository(connector),
       aiSettings: aiSettings,
       ai: ai,
-      aiAnalyses: aiAnalyses,
-      meetings: meetings,
-      meetingAudio: MeetingAudioStore(audioBox),
+      aiAnalyses: AiAnalysisRepository(connector),
+      meetings: MeetingRepository(connector),
+      meetingAudio: MeetingAudioStore(),
+      meetingStorage: MeetingStorageService(FirebaseStorage.instance),
     );
   }
 
@@ -79,6 +79,7 @@ class AppDependencies {
   final AiAnalysisRepository aiAnalyses;
   final MeetingRepository meetings;
   final MeetingAudioStore meetingAudio;
+  final MeetingStorageService meetingStorage;
 
   MeetingProcessor get meetingProcessor =>
       MeetingProcessor(ai: ai, meetings: meetings, analyses: aiAnalyses);
@@ -97,6 +98,7 @@ class AppDependencies {
       RepositoryProvider.value(value: aiAnalyses),
       RepositoryProvider.value(value: meetings),
       RepositoryProvider.value(value: meetingAudio),
+      RepositoryProvider.value(value: meetingStorage),
       RepositoryProvider(create: (_) => meetingProcessor),
     ],
     child: child,

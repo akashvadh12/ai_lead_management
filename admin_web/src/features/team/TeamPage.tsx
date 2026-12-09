@@ -1,42 +1,233 @@
-import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
-import { useEffect, useState } from 'react';
+import { httpsCallable } from 'firebase/functions';
+import { MailPlus, Trash2, UserCheck, UserMinus, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
-import { db } from '@/app/firebase';
+import { dataConnect, functions } from '@/app/firebase';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { useOrg } from '@/features/organizations/useOrg';
+import { Input, Select } from '@/components/ui/input';
+import { Modal } from '@/components/ui/modal';
+import { useToast } from '@/components/ui/toast';
+import { listOrgInvitations, listOrgMembers } from '@/dataconnect-generated';
+import { useAuth } from '@/features/auth/useAuth';
 import type { OrgMemberDoc } from '@/features/organizations/types';
-import { ROLE_LABELS } from '@/lib/permissions';
+import { useOrg } from '@/features/organizations/useOrg';
+import { formatDate } from '@/lib/formatters';
+import { ROLE_LABELS, ROLE_RANKS, type OrgRoleKey } from '@/lib/permissions';
+import { notifySql, subscribeSql } from '@/lib/sqlSync';
+
+interface InvitationRow {
+  id: string;
+  email: string;
+  role: OrgRoleKey;
+  status: string;
+  invitedByName: string;
+  createdAt?: string | null;
+}
+
+const ROLE_KEYS = Object.keys(ROLE_LABELS) as OrgRoleKey[];
 
 export function TeamPage() {
-  const { activeOrgId } = useOrg();
+  const { user } = useAuth();
+  const { activeOrgId, member, isInspectingAsSuperadmin, can } = useOrg();
+  const { toast } = useToast();
+
   const [members, setMembers] = useState<OrgMemberDoc[]>([]);
+  const [invitations, setInvitations] = useState<InvitationRow[]>([]);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<OrgRoleKey>('sales');
+  const [submitting, setSubmitting] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const canInvite = can('members.invite');
+  const canManage = can('members.manage');
+
+  const load = useCallback(async () => {
+    if (!activeOrgId) return;
+    try {
+      const [mRes, iRes] = await Promise.all([
+        listOrgMembers(dataConnect, { organizationId: activeOrgId }),
+        canInvite
+          ? listOrgInvitations(dataConnect, { organizationId: activeOrgId }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      setMembers(
+        mRes.data.organizationMembers.map((m) => ({
+          id: m.userUid,
+          userId: m.userUid,
+          name: m.name,
+          email: m.email,
+          role: (m.role as OrgRoleKey) ?? 'viewer',
+          status: (m.status as OrgMemberDoc['status']) ?? 'active',
+          joinedAt: m.joinedAt ? new Date(m.joinedAt) : null,
+        })),
+      );
+      setInvitations(
+        (iRes?.data.invitations ?? []).map((i) => ({
+          id: i.id,
+          email: i.email,
+          role: (i.role as OrgRoleKey) ?? 'viewer',
+          status: i.status,
+          invitedByName: i.invitedByName,
+          createdAt: i.createdAt,
+        })),
+      );
+    } catch {}
+  }, [activeOrgId, canInvite]);
 
   useEffect(() => {
+    void load();
+    return subscribeSql('team', () => void load());
+  }, [load]);
+
+  const actorRank = isInspectingAsSuperadmin ? -1 : member ? ROLE_RANKS[member.role] : 99;
+  const assignableRoles = useMemo(
+    () => ROLE_KEYS.filter((r) => r !== 'owner' && ROLE_RANKS[r] > actorRank),
+    [actorRank],
+  );
+
+  function canManageTarget(target: OrgMemberDoc): boolean {
+    if (!canManage) return false;
+    if (target.role === 'owner' || target.userId === user?.uid) return false;
+    return isInspectingAsSuperadmin || ROLE_RANKS[target.role] > actorRank;
+  }
+
+  async function handleInvite(e: FormEvent) {
+    e.preventDefault();
+    if (!activeOrgId || !inviteEmail.trim()) return;
+    setSubmitting(true);
+    try {
+      await httpsCallable(functions, 'inviteMember')({
+        organizationId: activeOrgId,
+        email: inviteEmail.trim(),
+        role: inviteRole,
+      });
+      toast(`Invitation sent to ${inviteEmail.trim()}`, 'success');
+      setInviteEmail('');
+      setInviteOpen(false);
+      notifySql('team');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Invitation failed', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleRoleChange(target: OrgMemberDoc, nextRole: OrgRoleKey) {
+    if (!activeOrgId || nextRole === target.role) return;
+    setBusyId(target.userId);
+    try {
+      if (isInspectingAsSuperadmin) {
+        await httpsCallable(functions, 'superadminManageUser')({
+          action: 'updateOrgRole',
+          uid: target.userId,
+          organizationId: activeOrgId,
+          role: nextRole,
+        });
+      } else {
+        await httpsCallable(functions, 'updateMemberRole')({
+          organizationId: activeOrgId,
+          userId: target.userId,
+          role: nextRole,
+        });
+      }
+      toast(`Updated ${target.name || target.email} to ${ROLE_LABELS[nextRole]}`, 'success');
+      notifySql('team');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Role update failed', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleToggleStatus(target: OrgMemberDoc) {
     if (!activeOrgId) return;
-    const q = query(collection(db, 'organizations', activeOrgId, 'members'), orderBy('displayName'));
-    return onSnapshot(q, (snap) => {
-      setMembers(
-        snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            userId: String(data.userId ?? d.id),
-            displayName: String(data.displayName ?? ''),
-            email: String(data.email ?? ''),
-            role: (data.role as OrgMemberDoc['role']) ?? 'viewer',
-            status: (data.status as OrgMemberDoc['status']) ?? 'active',
-          };
-        }),
-      );
-    });
-  }, [activeOrgId]);
+    const nextStatus = target.status === 'active' ? 'inactive' : 'active';
+    setBusyId(target.userId);
+    try {
+      if (isInspectingAsSuperadmin) {
+        await httpsCallable(functions, 'superadminManageUser')({
+          action: 'setOrgMemberStatus',
+          uid: target.userId,
+          organizationId: activeOrgId,
+          status: nextStatus,
+        });
+      } else {
+        await httpsCallable(functions, 'setMemberStatus')({
+          organizationId: activeOrgId,
+          userId: target.userId,
+          status: nextStatus,
+        });
+      }
+      toast(`Member ${nextStatus === 'active' ? 'activated' : 'deactivated'}`, 'success');
+      notifySql('team');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Status update failed', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleRemove(target: OrgMemberDoc) {
+    if (!activeOrgId) return;
+    if (!window.confirm(`Remove ${target.name || target.email} from this organization?`)) return;
+    setBusyId(target.userId);
+    try {
+      if (isInspectingAsSuperadmin) {
+        await httpsCallable(functions, 'superadminManageUser')({
+          action: 'removeFromOrg',
+          uid: target.userId,
+          organizationId: activeOrgId,
+        });
+      } else {
+        await httpsCallable(functions, 'removeMember')({
+          organizationId: activeOrgId,
+          userId: target.userId,
+        });
+      }
+      toast('Member removed', 'success');
+      notifySql('team', 'leads', 'projects');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Remove failed', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleRevokeInvite(inv: InvitationRow) {
+    if (!activeOrgId) return;
+    setBusyId(inv.id);
+    try {
+      await httpsCallable(functions, 'revokeInvitation')({
+        organizationId: activeOrgId,
+        invitationId: inv.id,
+      });
+      toast('Invitation revoked', 'success');
+      notifySql('team');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not revoke invitation', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Team Members</h1>
-        <p className="text-sm text-slate-500">Organization members, roles, and active status.</p>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[var(--text-primary)]">Team Members</h1>
+          <p className="text-sm text-[var(--text-muted)]">
+            Manage members, role assignments, invitations, and account activation.
+          </p>
+        </div>
+        {canInvite && assignableRoles.length > 0 && !isInspectingAsSuperadmin && (
+          <Button size="sm" onClick={() => setInviteOpen(true)}>
+            <MailPlus className="h-3.5 w-3.5" />
+            Invite Member
+          </Button>
+        )}
       </div>
 
       <Card>
@@ -45,31 +236,153 @@ export function TeamPage() {
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+            <thead className="border-b border-[var(--border-subtle)] text-xs uppercase text-[var(--text-muted)]">
               <tr>
                 <th className="py-2 pr-4">Name</th>
                 <th className="py-2 pr-4">Email</th>
                 <th className="py-2 pr-4">Role</th>
-                <th className="py-2">Status</th>
+                <th className="py-2 pr-4">Status</th>
+                <th className="py-2 pr-4">Joined</th>
+                <th className="py-2 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {members.map((m) => (
-                <tr key={m.id} className="hover:bg-slate-50">
-                  <td className="py-2.5 pr-4 font-medium text-slate-900">{m.displayName || '—'}</td>
-                  <td className="py-2.5 pr-4 text-slate-600">{m.email}</td>
-                  <td className="py-2.5 pr-4">
-                    <Badge tone="brand">{ROLE_LABELS[m.role] ?? m.role}</Badge>
-                  </td>
-                  <td className="py-2.5">
-                    <Badge tone={m.status === 'active' ? 'success' : 'neutral'}>{m.status}</Badge>
-                  </td>
-                </tr>
-              ))}
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {members.map((m) => {
+                const manageable = canManageTarget(m);
+                const busy = busyId === m.userId;
+                return (
+                  <tr key={m.id} className="hover:bg-[var(--bg-elevated)]/40">
+                    <td className="py-3 pr-4 font-semibold text-[var(--text-primary)]">{m.name || '—'}</td>
+                    <td className="py-3 pr-4 text-[var(--text-muted)]">{m.email}</td>
+                    <td className="py-3 pr-4">
+                      {manageable ? (
+                        <Select
+                          className="h-8 w-44 text-xs"
+                          disabled={busy}
+                          value={m.role}
+                          onChange={(e) => void handleRoleChange(m, e.target.value as OrgRoleKey)}
+                        >
+                          {assignableRoles.map((r) => (
+                            <option key={r} value={r}>
+                              {ROLE_LABELS[r]}
+                            </option>
+                          ))}
+                        </Select>
+                      ) : (
+                        <Badge tone={m.role === 'owner' ? 'magenta' : 'brand'}>
+                          {ROLE_LABELS[m.role] ?? m.role}
+                        </Badge>
+                      )}
+                    </td>
+                    <td className="py-3 pr-4">
+                      <Badge tone={m.status === 'active' ? 'success' : 'neutral'}>{m.status}</Badge>
+                    </td>
+                    <td className="py-3 pr-4 text-xs text-[var(--text-muted)]">{formatDate(m.joinedAt)}</td>
+                    <td className="py-3 text-right">
+                      {manageable && (
+                        <div className="inline-flex items-center gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={busy}
+                            onClick={() => void handleToggleStatus(m)}
+                            title={m.status === 'active' ? 'Deactivate' : 'Activate'}
+                          >
+                            {m.status === 'active' ? (
+                              <UserMinus className="h-3.5 w-3.5" />
+                            ) : (
+                              <UserCheck className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={busy}
+                            onClick={() => void handleRemove(m)}
+                            title="Remove member"
+                            className="text-[#d42a4f]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </CardContent>
       </Card>
+
+      {canInvite && invitations.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Pending Invitations ({invitations.length})</CardTitle>
+          </CardHeader>
+          <CardContent className="divide-y divide-[var(--border-subtle)]">
+            {invitations.map((inv) => (
+              <div key={inv.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                <div>
+                  <div className="font-medium text-[var(--text-primary)]">{inv.email}</div>
+                  <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                    <Badge tone="brand">{ROLE_LABELS[inv.role] ?? inv.role}</Badge>
+                    <span>Invited by {inv.invitedByName || 'Admin'}</span>
+                    <span>· {formatDate(inv.createdAt)}</span>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busyId === inv.id}
+                  onClick={() => void handleRevokeInvite(inv)}
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Revoke
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      <Modal
+        open={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        title="Invite Team Member"
+        subtitle="Send an organization invitation by email with a role."
+      >
+        <form onSubmit={handleInvite} className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-[var(--text-muted)]">Email *</label>
+            <Input
+              type="email"
+              required
+              placeholder="teammate@company.com"
+              value={inviteEmail}
+              onChange={(e) => setInviteEmail(e.target.value)}
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-[var(--text-muted)]">Role *</label>
+            <Select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as OrgRoleKey)}>
+              {assignableRoles.map((r) => (
+                <option key={r} value={r}>
+                  {ROLE_LABELS[r]}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setInviteOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? 'Inviting…' : 'Send Invitation'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

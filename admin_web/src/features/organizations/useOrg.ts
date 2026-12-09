@@ -7,6 +7,10 @@ export interface OrgContextValue {
   memberships: MembershipSummary[];
   activeOrgId: string | null;
   setActiveOrgId: (orgId: string) => void;
+  inspectOrgId: string | null;
+  inspectOrg: (orgId: string) => void;
+  exitInspectOrg: () => void;
+  isInspectingAsSuperadmin: boolean;
   organization: OrganizationDoc | null;
   member: OrgMemberDoc | null;
   permissions: readonly string[];

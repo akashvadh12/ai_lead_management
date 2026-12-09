@@ -1,6 +1,6 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
 
+import '../../../core/utils/firestore_utils.dart';
 import '../../ai_analysis/domain/ai_analysis_record.dart';
 import '../../ai_analysis/domain/json_read.dart';
 import '../../ai_analysis/domain/meeting_analysis.dart';
@@ -84,6 +84,10 @@ class Meeting extends Equatable {
     this.analysis,
     this.transcriptionModel,
     this.analysisModel,
+    this.audioStoragePath,
+    this.audioFileName,
+    this.audioMimeType,
+    this.audioBytes,
     this.createdByName = '',
     this.createdAt,
     this.updatedAt,
@@ -119,10 +123,14 @@ class Meeting extends Equatable {
       analysis: analysis,
       transcriptionModel: readOptString(m['transcriptionModel']),
       analysisModel: readOptString(m['analysisModel']),
+      audioStoragePath: readOptString(m['audioStoragePath']),
+      audioFileName: readOptString(m['audioFileName']),
+      audioMimeType: readOptString(m['audioMimeType']),
+      audioBytes: (m['audioBytes'] as num?)?.toInt(),
       createdBy: readString(m['createdBy']),
       createdByName: readString(m['createdByName']),
-      createdAt: (m['createdAt'] as Timestamp?)?.toDate(),
-      updatedAt: (m['updatedAt'] as Timestamp?)?.toDate(),
+      createdAt: asDateTime(m['createdAt']),
+      updatedAt: asDateTime(m['updatedAt']),
     );
   }
 
@@ -145,6 +153,10 @@ class Meeting extends Equatable {
   final MeetingAnalysis? analysis;
   final String? transcriptionModel;
   final String? analysisModel;
+  final String? audioStoragePath;
+  final String? audioFileName;
+  final String? audioMimeType;
+  final int? audioBytes;
   final String createdBy;
   final String createdByName;
   final DateTime? createdAt;
@@ -165,5 +177,20 @@ class Meeting extends Equatable {
       (now ?? DateTime.now()).difference((updatedAt ?? createdAt)!) > const Duration(minutes: 20);
 
   @override
-  List<Object?> get props => [id, title, status, source, link, analysisId, summary, errorMessage, transcript, transcripts, analysis, updatedAt];
+  List<Object?> get props => [
+        id,
+        title,
+        status,
+        source,
+        link,
+        analysisId,
+        summary,
+        errorMessage,
+        transcript,
+        transcripts,
+        analysis,
+        audioStoragePath,
+        audioFileName,
+        updatedAt,
+      ];
 }

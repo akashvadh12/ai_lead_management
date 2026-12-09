@@ -1,0 +1,623 @@
+extend type Query {
+  """
+  ✨ Look up a single `ActivityLog` based on `id`, `key` or `first` and return selected fields (or `null` if not found).
+  """
+  activityLog(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: ActivityLog_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: ActivityLog_FirstRow
+  ): ActivityLog @fdc_generated(from: "ActivityLog", purpose: QUERY_SINGLE)
+  """
+  ✨ Look up a single `AiAnalysis` based on `id`, `key` or `first` and return selected fields (or `null` if not found).
+  """
+  aiAnalysis(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: AiAnalysis_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: AiAnalysis_FirstRow
+  ): AiAnalysis @fdc_generated(from: "AiAnalysis", purpose: QUERY_SINGLE)
+  """
+  ✨ Look up a single `Invitation` based on `id`, `key` or `first` and return selected fields (or `null` if not found).
+  """
+  invitation(
+    """
+    The unique ID of the object.
+    """
+    id: String
+
+    """
+    ✨ `_expr` server value variant of `id` (The unique ID of the object.)
+    """
+    id_expr: String_Expr
+
+    """
+    The key used to identify the object.
+    """
+    key: Invitation_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Invitation_FirstRow
+  ): Invitation @fdc_generated(from: "Invitation", purpose: QUERY_SINGLE)
+  """
+  ✨ Look up a single `Lead` based on `id`, `key` or `first` and return selected fields (or `null` if not found).
+  """
+  lead(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: Lead_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Lead_FirstRow
+  ): Lead @fdc_generated(from: "Lead", purpose: QUERY_SINGLE)
+  """
+  ✨ Look up a single `LeadNote` based on `id`, `key` or `first` and return selected fields (or `null` if not found).
+  """
+  leadNote(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: LeadNote_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: LeadNote_FirstRow
+  ): LeadNote @fdc_generated(from: "LeadNote", purpose: QUERY_SINGLE)
+  """
+  ✨ Look up a single `Meeting` based on `id`, `key` or `first` and return selected fields (or `null` if not found).
+  """
+  meeting(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: Meeting_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Meeting_FirstRow
+  ): Meeting @fdc_generated(from: "Meeting", purpose: QUERY_SINGLE)
+  """
+  ✨ Look up a single `Organization` based on `id`, `key` or `first` and return selected fields (or `null` if not found).
+  """
+  organization(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: Organization_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Organization_FirstRow
+  ): Organization @fdc_generated(from: "Organization", purpose: QUERY_SINGLE)
+  """
+  ✨ Look up a single `OrganizationMember` based on `id`, `key` or `first` and return selected fields (or `null` if not found).
+  """
+  organizationMember(
+    """
+    The key used to identify the object.
+    """
+    key: OrganizationMember_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: OrganizationMember_FirstRow
+  ): OrganizationMember @fdc_generated(from: "OrganizationMember", purpose: QUERY_SINGLE)
+  """
+  ✨ Look up a single `PlatformAdmin` based on `id`, `key` or `first` and return selected fields (or `null` if not found).
+  """
+  platformAdmin(
+    """
+    The key used to identify the object.
+    """
+    key: PlatformAdmin_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: PlatformAdmin_FirstRow
+  ): PlatformAdmin @fdc_generated(from: "PlatformAdmin", purpose: QUERY_SINGLE)
+  """
+  ✨ Look up a single `Project` based on `id`, `key` or `first` and return selected fields (or `null` if not found).
+  """
+  project(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: Project_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Project_FirstRow
+  ): Project @fdc_generated(from: "Project", purpose: QUERY_SINGLE)
+  """
+  ✨ Look up a single `UserProfile` based on `id`, `key` or `first` and return selected fields (or `null` if not found).
+  """
+  userProfile(
+    """
+    The key used to identify the object.
+    """
+    key: UserProfile_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: UserProfile_FirstRow
+  ): UserProfile @fdc_generated(from: "UserProfile", purpose: QUERY_SINGLE)
+  """
+  ✨ Look up a single `UserSecretKey` based on `id`, `key` or `first` and return selected fields (or `null` if not found).
+  """
+  userSecretKey(
+    """
+    The key used to identify the object.
+    """
+    key: UserSecretKey_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: UserSecretKey_FirstRow
+  ): UserSecretKey @fdc_generated(from: "UserSecretKey", purpose: QUERY_SINGLE)
+  """
+  ✨ List `ActivityLog` objects in the table and return selected fields, optionally filtered by `where` conditions
+  """
+  activityLogs(
+    """
+    Filter condition to narrow down the query results.
+    """
+    where: ActivityLog_Filter
+
+    """
+    Order the query results by specific fields.
+    """
+    orderBy: [ActivityLog_Order!]
+
+    """
+    Number of rows to skip before starting to return the results.
+    """
+    offset: Int
+
+    """
+    Maximum number of rows to return (defaults to 100 rows).
+    """
+    limit: Int = 100
+
+    """
+    Set to true to return distinct results.
+    """
+    distinct: Boolean = false
+
+    """
+    Filter condition to apply to the groups of aggregate queries.
+    """
+    having: ActivityLog_Having
+  ): [ActivityLog!]! @fdc_generated(from: "ActivityLog", purpose: QUERY_MULTIPLE)
+  """
+  ✨ List `AiAnalysis` objects in the table and return selected fields, optionally filtered by `where` conditions
+  """
+  aiAnalyses(
+    """
+    Filter condition to narrow down the query results.
+    """
+    where: AiAnalysis_Filter
+
+    """
+    Order the query results by specific fields.
+    """
+    orderBy: [AiAnalysis_Order!]
+
+    """
+    Number of rows to skip before starting to return the results.
+    """
+    offset: Int
+
+    """
+    Maximum number of rows to return (defaults to 100 rows).
+    """
+    limit: Int = 100
+
+    """
+    Set to true to return distinct results.
+    """
+    distinct: Boolean = false
+
+    """
+    Filter condition to apply to the groups of aggregate queries.
+    """
+    having: AiAnalysis_Having
+  ): [AiAnalysis!]! @fdc_generated(from: "AiAnalysis", purpose: QUERY_MULTIPLE)
+  """
+  ✨ List `Invitation` objects in the table and return selected fields, optionally filtered by `where` conditions
+  """
+  invitations(
+    """
+    Filter condition to narrow down the query results.
+    """
+    where: Invitation_Filter
+
+    """
+    Order the query results by specific fields.
+    """
+    orderBy: [Invitation_Order!]
+
+    """
+    Number of rows to skip before starting to return the results.
+    """
+    offset: Int
+
+    """
+    Maximum number of rows to return (defaults to 100 rows).
+    """
+    limit: Int = 100
+
+    """
+    Set to true to return distinct results.
+    """
+    distinct: Boolean = false
+
+    """
+    Filter condition to apply to the groups of aggregate queries.
+    """
+    having: Invitation_Having
+  ): [Invitation!]! @fdc_generated(from: "Invitation", purpose: QUERY_MULTIPLE)
+  """
+  ✨ List `Lead` objects in the table and return selected fields, optionally filtered by `where` conditions
+  """
+  leads(
+    """
+    Filter condition to narrow down the query results.
+    """
+    where: Lead_Filter
+
+    """
+    Order the query results by specific fields.
+    """
+    orderBy: [Lead_Order!]
+
+    """
+    Number of rows to skip before starting to return the results.
+    """
+    offset: Int
+
+    """
+    Maximum number of rows to return (defaults to 100 rows).
+    """
+    limit: Int = 100
+
+    """
+    Set to true to return distinct results.
+    """
+    distinct: Boolean = false
+
+    """
+    Filter condition to apply to the groups of aggregate queries.
+    """
+    having: Lead_Having
+  ): [Lead!]! @fdc_generated(from: "Lead", purpose: QUERY_MULTIPLE)
+  """
+  ✨ List `LeadNote` objects in the table and return selected fields, optionally filtered by `where` conditions
+  """
+  leadNotes(
+    """
+    Filter condition to narrow down the query results.
+    """
+    where: LeadNote_Filter
+
+    """
+    Order the query results by specific fields.
+    """
+    orderBy: [LeadNote_Order!]
+
+    """
+    Number of rows to skip before starting to return the results.
+    """
+    offset: Int
+
+    """
+    Maximum number of rows to return (defaults to 100 rows).
+    """
+    limit: Int = 100
+
+    """
+    Set to true to return distinct results.
+    """
+    distinct: Boolean = false
+
+    """
+    Filter condition to apply to the groups of aggregate queries.
+    """
+    having: LeadNote_Having
+  ): [LeadNote!]! @fdc_generated(from: "LeadNote", purpose: QUERY_MULTIPLE)
+  """
+  ✨ List `Meeting` objects in the table and return selected fields, optionally filtered by `where` conditions
+  """
+  meetings(
+    """
+    Filter condition to narrow down the query results.
+    """
+    where: Meeting_Filter
+
+    """
+    Order the query results by specific fields.
+    """
+    orderBy: [Meeting_Order!]
+
+    """
+    Number of rows to skip before starting to return the results.
+    """
+    offset: Int
+
+    """
+    Maximum number of rows to return (defaults to 100 rows).
+    """
+    limit: Int = 100
+
+    """
+    Set to true to return distinct results.
+    """
+    distinct: Boolean = false
+
+    """
+    Filter condition to apply to the groups of aggregate queries.
+    """
+    having: Meeting_Having
+  ): [Meeting!]! @fdc_generated(from: "Meeting", purpose: QUERY_MULTIPLE)
+  """
+  ✨ List `Organization` objects in the table and return selected fields, optionally filtered by `where` conditions
+  """
+  organizations(
+    """
+    Filter condition to narrow down the query results.
+    """
+    where: Organization_Filter
+
+    """
+    Order the query results by specific fields.
+    """
+    orderBy: [Organization_Order!]
+
+    """
+    Number of rows to skip before starting to return the results.
+    """
+    offset: Int
+
+    """
+    Maximum number of rows to return (defaults to 100 rows).
+    """
+    limit: Int = 100
+
+    """
+    Set to true to return distinct results.
+    """
+    distinct: Boolean = false
+
+    """
+    Filter condition to apply to the groups of aggregate queries.
+    """
+    having: Organization_Having
+  ): [Organization!]! @fdc_generated(from: "Organization", purpose: QUERY_MULTIPLE)
+  """
+  ✨ List `OrganizationMember` objects in the table and return selected fields, optionally filtered by `where` conditions
+  """
+  organizationMembers(
+    """
+    Filter condition to narrow down the query results.
+    """
+    where: OrganizationMember_Filter
+
+    """
+    Order the query results by specific fields.
+    """
+    orderBy: [OrganizationMember_Order!]
+
+    """
+    Number of rows to skip before starting to return the results.
+    """
+    offset: Int
+
+    """
+    Maximum number of rows to return (defaults to 100 rows).
+    """
+    limit: Int = 100
+
+    """
+    Set to true to return distinct results.
+    """
+    distinct: Boolean = false
+
+    """
+    Filter condition to apply to the groups of aggregate queries.
+    """
+    having: OrganizationMember_Having
+  ): [OrganizationMember!]! @fdc_generated(from: "OrganizationMember", purpose: QUERY_MULTIPLE)
+  """
+  ✨ List `PlatformAdmin` objects in the table and return selected fields, optionally filtered by `where` conditions
+  """
+  platformAdmins(
+    """
+    Filter condition to narrow down the query results.
+    """
+    where: PlatformAdmin_Filter
+
+    """
+    Order the query results by specific fields.
+    """
+    orderBy: [PlatformAdmin_Order!]
+
+    """
+    Number of rows to skip before starting to return the results.
+    """
+    offset: Int
+
+    """
+    Maximum number of rows to return (defaults to 100 rows).
+    """
+    limit: Int = 100
+
+    """
+    Set to true to return distinct results.
+    """
+    distinct: Boolean = false
+
+    """
+    Filter condition to apply to the groups of aggregate queries.
+    """
+    having: PlatformAdmin_Having
+  ): [PlatformAdmin!]! @fdc_generated(from: "PlatformAdmin", purpose: QUERY_MULTIPLE)
+  """
+  ✨ List `Project` objects in the table and return selected fields, optionally filtered by `where` conditions
+  """
+  projects(
+    """
+    Filter condition to narrow down the query results.
+    """
+    where: Project_Filter
+
+    """
+    Order the query results by specific fields.
+    """
+    orderBy: [Project_Order!]
+
+    """
+    Number of rows to skip before starting to return the results.
+    """
+    offset: Int
+
+    """
+    Maximum number of rows to return (defaults to 100 rows).
+    """
+    limit: Int = 100
+
+    """
+    Set to true to return distinct results.
+    """
+    distinct: Boolean = false
+
+    """
+    Filter condition to apply to the groups of aggregate queries.
+    """
+    having: Project_Having
+  ): [Project!]! @fdc_generated(from: "Project", purpose: QUERY_MULTIPLE)
+  """
+  ✨ List `UserProfile` objects in the table and return selected fields, optionally filtered by `where` conditions
+  """
+  userProfiles(
+    """
+    Filter condition to narrow down the query results.
+    """
+    where: UserProfile_Filter
+
+    """
+    Order the query results by specific fields.
+    """
+    orderBy: [UserProfile_Order!]
+
+    """
+    Number of rows to skip before starting to return the results.
+    """
+    offset: Int
+
+    """
+    Maximum number of rows to return (defaults to 100 rows).
+    """
+    limit: Int = 100
+
+    """
+    Set to true to return distinct results.
+    """
+    distinct: Boolean = false
+
+    """
+    Filter condition to apply to the groups of aggregate queries.
+    """
+    having: UserProfile_Having
+  ): [UserProfile!]! @fdc_generated(from: "UserProfile", purpose: QUERY_MULTIPLE)
+  """
+  ✨ List `UserSecretKey` objects in the table and return selected fields, optionally filtered by `where` conditions
+  """
+  userSecretKeys(
+    """
+    Filter condition to narrow down the query results.
+    """
+    where: UserSecretKey_Filter
+
+    """
+    Order the query results by specific fields.
+    """
+    orderBy: [UserSecretKey_Order!]
+
+    """
+    Number of rows to skip before starting to return the results.
+    """
+    offset: Int
+
+    """
+    Maximum number of rows to return (defaults to 100 rows).
+    """
+    limit: Int = 100
+
+    """
+    Set to true to return distinct results.
+    """
+    distinct: Boolean = false
+
+    """
+    Filter condition to apply to the groups of aggregate queries.
+    """
+    having: UserSecretKey_Having
+  ): [UserSecretKey!]! @fdc_generated(from: "UserSecretKey", purpose: QUERY_MULTIPLE)
+}

@@ -5,7 +5,6 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive/hive.dart';
 import 'package:lead_intel/app/app_config.dart';
 import 'package:lead_intel/features/ai_analysis/data/ai_prompts.dart';
 import 'package:lead_intel/features/ai_analysis/data/ai_service.dart';
@@ -24,10 +23,7 @@ void main() {
   final gemini = GeminiClient();
 
   setUpAll(() async {
-    final dir = await Directory.systemTemp.createTemp('live_ai_hive_');
-    Hive.init(dir.path);
-    final box = await Hive.openBox('live_ai_settings');
-    final repo = AiSettingsRepository(box: box, secrets: MemorySecretStore());
+    final repo = AiSettingsRepository(secrets: MemorySecretStore());
     service = AiService(settings: repo, gemini: gemini);
   });
 

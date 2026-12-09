@@ -1,0 +1,621 @@
+# User profile & preferences (replaces Hive + SharedPreferences)
+mutation UpsertMyProfile(
+  $name: String!
+  $email: String!
+  $phone: String!
+  $photoUrl: String
+) @auth(level: USER) {
+  userProfile_upsert(
+    data: {
+      uid_expr: "auth.uid"
+      name: $name
+      email: $email
+      phone: $phone
+      photoUrl: $photoUrl
+      status: "active"
+    }
+  )
+}
+
+mutation UpdateMyPreferences(
+  $themeMode: String
+  $activeOrganizationId: String
+  $aiProvider: String
+  $aiBaseUrl: String
+  $aiTranscriptionModel: String
+  $aiAnalysisModel: String
+  $aiSpeechModel: String
+) @auth(level: USER) {
+  userProfile_update(
+    key: { uid_expr: "auth.uid" }
+    data: {
+      themeMode: $themeMode
+      activeOrganizationId: $activeOrganizationId
+      aiProvider: $aiProvider
+      aiBaseUrl: $aiBaseUrl
+      aiTranscriptionModel: $aiTranscriptionModel
+      aiAnalysisModel: $aiAnalysisModel
+      aiSpeechModel: $aiSpeechModel
+      updatedAt_expr: "request.time"
+    }
+  )
+}
+
+# Organization profile update
+mutation UpdateOrganizationProfile(
+  $id: UUID!
+  $name: String!
+  $industry: String!
+  $website: String!
+  $phone: String!
+  $address: String!
+  $description: String!
+) @auth(level: USER) {
+  organization_update(
+    id: $id
+    data: {
+      name: $name
+      industry: $industry
+      website: $website
+      phone: $phone
+      address: $address
+      description: $description
+      updatedBy_expr: "auth.uid"
+      updatedAt_expr: "request.time"
+    }
+  )
+}
+
+# Leads & notes
+mutation CreateLead(
+  $organizationId: UUID!
+  $name: String!
+  $companyName: String!
+  $contactPerson: String!
+  $email: String!
+  $phone: String!
+  $whatsapp: String!
+  $source: String!
+  $status: String!
+  $priority: String!
+  $assignedToUid: String
+  $assignedToName: String
+  $description: String!
+  $tagsJson: String!
+) @auth(level: USER) {
+  lead_insert(
+    data: {
+      organizationId: $organizationId
+      name: $name
+      companyName: $companyName
+      contactPerson: $contactPerson
+      email: $email
+      phone: $phone
+      whatsapp: $whatsapp
+      source: $source
+      status: $status
+      priority: $priority
+      assignedToUid: $assignedToUid
+      assignedToName: $assignedToName
+      description: $description
+      tagsJson: $tagsJson
+      archived: false
+      createdBy_expr: "auth.uid"
+      updatedBy_expr: "auth.uid"
+    }
+  )
+}
+
+mutation UpdateLead(
+  $id: UUID!
+  $name: String
+  $companyName: String
+  $contactPerson: String
+  $email: String
+  $phone: String
+  $whatsapp: String
+  $source: String
+  $status: String
+  $priority: String
+  $assignedToUid: String
+  $assignedToName: String
+  $description: String
+  $tagsJson: String
+  $archived: Boolean
+) @auth(level: USER) {
+  lead_update(
+    id: $id
+    data: {
+      name: $name
+      companyName: $companyName
+      contactPerson: $contactPerson
+      email: $email
+      phone: $phone
+      whatsapp: $whatsapp
+      source: $source
+      status: $status
+      priority: $priority
+      assignedToUid: $assignedToUid
+      assignedToName: $assignedToName
+      description: $description
+      tagsJson: $tagsJson
+      archived: $archived
+      updatedBy_expr: "auth.uid"
+      updatedAt_expr: "request.time"
+    }
+  )
+}
+
+mutation AddLeadNote(
+  $organizationId: UUID!
+  $leadId: UUID!
+  $content: String!
+  $authorName: String!
+) @auth(level: USER) {
+  leadNote_insert(
+    data: {
+      organizationId: $organizationId
+      leadId: $leadId
+      content: $content
+      authorId_expr: "auth.uid"
+      authorName: $authorName
+    }
+  )
+}
+
+mutation DeleteLeadNote($id: UUID!) @auth(level: USER) {
+  leadNote_delete(id: $id)
+}
+
+# Projects & AI Analyses
+mutation CreateProject(
+  $organizationId: UUID!
+  $leadId: UUID!
+  $leadName: String!
+  $name: String!
+  $description: String!
+  $category: String!
+  $status: String!
+  $objectives: String!
+  $scope: String!
+  $deliverables: String!
+  $budget: Float
+  $currency: String!
+  $timeline: String!
+  $technologiesJson: String!
+) @auth(level: USER) {
+  project_insert(
+    data: {
+      organizationId: $organizationId
+      leadId: $leadId
+      leadName: $leadName
+      name: $name
+      description: $description
+      category: $category
+      status: $status
+      objectives: $objectives
+      scope: $scope
+      deliverables: $deliverables
+      budget: $budget
+      currency: $currency
+      timeline: $timeline
+      technologiesJson: $technologiesJson
+      assignedTeamJson: "[]"
+      overview: ""
+      overviewVersion: 0
+      createdBy_expr: "auth.uid"
+      updatedBy_expr: "auth.uid"
+    }
+  )
+}
+
+mutation UpdateProject(
+  $id: UUID!
+  $name: String
+  $description: String
+  $category: String
+  $status: String
+  $objectives: String
+  $scope: String
+  $deliverables: String
+  $budget: Float
+  $currency: String
+  $timeline: String
+  $technologiesJson: String
+  $assignedTeamJson: String
+  $overview: String
+  $overviewVersion: Int
+) @auth(level: USER) {
+  project_update(
+    id: $id
+    data: {
+      name: $name
+      description: $description
+      category: $category
+      status: $status
+      objectives: $objectives
+      scope: $scope
+      deliverables: $deliverables
+      budget: $budget
+      currency: $currency
+      timeline: $timeline
+      technologiesJson: $technologiesJson
+      assignedTeamJson: $assignedTeamJson
+      overview: $overview
+      overviewVersion: $overviewVersion
+      updatedBy_expr: "auth.uid"
+      updatedAt_expr: "request.time"
+    }
+  )
+}
+
+mutation CreateAiAnalysis(
+  $organizationId: UUID!
+  $leadId: UUID!
+  $projectId: UUID!
+  $title: String!
+  $sourceType: String!
+  $sourceFileName: String!
+  $language: String!
+  $provider: String!
+  $transcriptionModel: String
+  $analysisModel: String!
+  $transcriptJson: String!
+  $analysisJson: String!
+  $createdByName: String!
+) @auth(level: USER) {
+  aiAnalysis_insert(
+    data: {
+      organizationId: $organizationId
+      leadId: $leadId
+      projectId: $projectId
+      title: $title
+      sourceType: $sourceType
+      sourceFileName: $sourceFileName
+      language: $language
+      provider: $provider
+      transcriptionModel: $transcriptionModel
+      analysisModel: $analysisModel
+      transcriptJson: $transcriptJson
+      analysisJson: $analysisJson
+      createdBy_expr: "auth.uid"
+      createdByName: $createdByName
+    }
+  )
+}
+
+mutation DeleteAiAnalysis($id: UUID!) @auth(level: USER) {
+  aiAnalysis_delete(id: $id)
+}
+
+# Meetings
+mutation CreateMeeting(
+  $organizationId: UUID!
+  $leadId: UUID
+  $leadName: String!
+  $projectId: UUID
+  $projectName: String!
+  $title: String!
+  $status: String!
+  $source: String!
+  $language: String!
+  $durationSeconds: Int!
+  $provider: String!
+  $transcriptionModel: String
+  $analysisModel: String
+  $transcriptJson: String
+  $createdByName: String!
+) @auth(level: USER) {
+  meeting_insert(
+    data: {
+      organizationId: $organizationId
+      leadId: $leadId
+      leadName: $leadName
+      projectId: $projectId
+      projectName: $projectName
+      title: $title
+      status: $status
+      source: $source
+      language: $language
+      durationSeconds: $durationSeconds
+      provider: $provider
+      transcriptionModel: $transcriptionModel
+      analysisModel: $analysisModel
+      transcriptJson: $transcriptJson
+      createdBy_expr: "auth.uid"
+      createdByName: $createdByName
+      updatedBy_expr: "auth.uid"
+    }
+  )
+}
+
+mutation UpdateMeeting(
+  $id: UUID!
+  $title: String
+  $status: String
+  $leadId: UUID
+  $leadName: String
+  $projectId: UUID
+  $projectName: String
+  $analysisId: UUID
+  $summary: String
+  $errorMessage: String
+  $provider: String
+  $transcriptionModel: String
+  $analysisModel: String
+  $audioStoragePath: String
+  $audioFileName: String
+  $audioMimeType: String
+  $audioBytes: Int
+  $transcriptJson: String
+  $transcriptsJson: String
+  $analysisJson: String
+) @auth(level: USER) {
+  meeting_update(
+    id: $id
+    data: {
+      title: $title
+      status: $status
+      leadId: $leadId
+      leadName: $leadName
+      projectId: $projectId
+      projectName: $projectName
+      analysisId: $analysisId
+      summary: $summary
+      errorMessage: $errorMessage
+      provider: $provider
+      transcriptionModel: $transcriptionModel
+      analysisModel: $analysisModel
+      audioStoragePath: $audioStoragePath
+      audioFileName: $audioFileName
+      audioMimeType: $audioMimeType
+      audioBytes: $audioBytes
+      transcriptJson: $transcriptJson
+      transcriptsJson: $transcriptsJson
+      analysisJson: $analysisJson
+      updatedBy_expr: "auth.uid"
+      updatedAt_expr: "request.time"
+    }
+  )
+}
+
+mutation DeleteMeeting($id: UUID!) @auth(level: USER) {
+  meeting_delete(id: $id)
+}
+
+# Server-only (Admin SDK) mutations for encrypted secrets & org/member/superadmin ops
+mutation AdminUpsertUserSecretKey(
+  $userUid: String!
+  $provider: String!
+  $encryptedKey: String!
+  $iv: String!
+  $salt: String!
+  $authTag: String!
+  $keyVersion: Int!
+) @auth(level: NO_ACCESS) {
+  userSecretKey_upsert(
+    data: {
+      userUid: $userUid
+      provider: $provider
+      encryptedKey: $encryptedKey
+      iv: $iv
+      salt: $salt
+      authTag: $authTag
+      keyVersion: $keyVersion
+      updatedAt_expr: "request.time"
+    }
+  )
+}
+
+mutation AdminDeleteUserSecretKey($userUid: String!, $provider: String!) @auth(level: NO_ACCESS) {
+  userSecretKey_delete(key: { userUid: $userUid, provider: $provider })
+}
+
+mutation AdminUpsertUserProfile(
+  $uid: String!
+  $name: String!
+  $email: String!
+  $phone: String!
+  $status: String!
+) @auth(level: NO_ACCESS) {
+  userProfile_upsert(
+    data: {
+      uid: $uid
+      name: $name
+      email: $email
+      phone: $phone
+      status: $status
+      updatedAt_expr: "request.time"
+    }
+  )
+}
+
+mutation AdminUpsertPlatformAdmin(
+  $uid: String!
+  $email: String!
+  $name: String!
+  $active: Boolean!
+  $updatedBy: String!
+) @auth(level: NO_ACCESS) {
+  platformAdmin_upsert(
+    data: {
+      uid: $uid
+      email: $email
+      name: $name
+      active: $active
+      updatedBy: $updatedBy
+      updatedAt_expr: "request.time"
+    }
+  )
+}
+
+mutation AdminCreateOrganization(
+  $name: String!
+  $slug: String!
+  $ownerId: String!
+  $plan: String!
+  $status: String!
+  $industry: String!
+  $website: String!
+  $phone: String!
+  $address: String!
+  $description: String!
+  $maxMembers: Int!
+  $maxLeads: Int!
+  $rolePermissionsJson: String!
+  $updatedBy: String!
+) @auth(level: NO_ACCESS) {
+  organization_insert(
+    data: {
+      name: $name
+      slug: $slug
+      ownerId: $ownerId
+      plan: $plan
+      status: $status
+      industry: $industry
+      website: $website
+      phone: $phone
+      address: $address
+      description: $description
+      maxMembers: $maxMembers
+      maxLeads: $maxLeads
+      memberCount: 1
+      rolePermissionsJson: $rolePermissionsJson
+      updatedBy: $updatedBy
+    }
+  )
+}
+
+mutation AdminUpdateOrganization(
+  $id: UUID!
+  $name: String
+  $plan: String
+  $status: String
+  $industry: String
+  $website: String
+  $phone: String
+  $address: String
+  $description: String
+  $maxMembers: Int
+  $maxLeads: Int
+  $memberCount: Int
+  $rolePermissionsJson: String
+  $updatedBy: String!
+) @auth(level: NO_ACCESS) {
+  organization_update(
+    id: $id
+    data: {
+      name: $name
+      plan: $plan
+      status: $status
+      industry: $industry
+      website: $website
+      phone: $phone
+      address: $address
+      description: $description
+      maxMembers: $maxMembers
+      maxLeads: $maxLeads
+      memberCount: $memberCount
+      rolePermissionsJson: $rolePermissionsJson
+      updatedBy: $updatedBy
+      updatedAt_expr: "request.time"
+    }
+  )
+}
+
+mutation AdminUpsertMember(
+  $organizationId: UUID!
+  $userUid: String!
+  $name: String!
+  $email: String!
+  $role: String!
+  $permissionsJson: String!
+  $status: String!
+  $invitedBy: String
+) @auth(level: NO_ACCESS) {
+  organizationMember_upsert(
+    data: {
+      organizationId: $organizationId
+      userUid: $userUid
+      name: $name
+      email: $email
+      role: $role
+      permissionsJson: $permissionsJson
+      status: $status
+      invitedBy: $invitedBy
+      updatedAt_expr: "request.time"
+    }
+  )
+}
+
+mutation AdminDeleteMember($organizationId: UUID!, $userUid: String!) @auth(level: NO_ACCESS) {
+  organizationMember_delete(key: { organizationId: $organizationId, userUid: $userUid })
+}
+
+mutation AdminUpsertInvitation(
+  $id: String!
+  $organizationId: UUID!
+  $organizationName: String!
+  $email: String!
+  $role: String!
+  $status: String!
+  $invitedBy: String!
+  $invitedByName: String!
+  $expiresAt: Timestamp!
+) @auth(level: NO_ACCESS) {
+  invitation_upsert(
+    data: {
+      id: $id
+      organizationId: $organizationId
+      organizationName: $organizationName
+      email: $email
+      role: $role
+      status: $status
+      invitedBy: $invitedBy
+      invitedByName: $invitedByName
+      expiresAt: $expiresAt
+    }
+  )
+}
+
+mutation AdminUpdateInvitationStatus($id: String!, $status: String!) @auth(level: NO_ACCESS) {
+  invitation_update(id: $id, data: { status: $status })
+}
+
+mutation AdminInsertActivityLog(
+  $organizationId: UUID!
+  $action: String!
+  $entityType: String!
+  $entityId: String
+  $leadId: String
+  $projectId: String
+  $actorId: String
+  $actorName: String!
+  $summary: String!
+) @auth(level: NO_ACCESS) {
+  activityLog_insert(
+    data: {
+      organizationId: $organizationId
+      action: $action
+      entityType: $entityType
+      entityId: $entityId
+      leadId: $leadId
+      projectId: $projectId
+      actorId: $actorId
+      actorName: $actorName
+      summary: $summary
+    }
+  )
+}
+
+mutation AdminDeleteLeadCascade($leadId: UUID!) @auth(level: NO_ACCESS) {
+  aiAnalysis_deleteMany(where: { leadId: { eq: $leadId } })
+  project_deleteMany(where: { leadId: { eq: $leadId } })
+  leadNote_deleteMany(where: { leadId: { eq: $leadId } })
+  lead_delete(id: $leadId)
+}
+
+mutation AdminDeleteProjectCascade($projectId: UUID!) @auth(level: NO_ACCESS) {
+  aiAnalysis_deleteMany(where: { projectId: { eq: $projectId } })
+  project_delete(id: $projectId)
+}

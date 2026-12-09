@@ -3,8 +3,12 @@ import { createContext, useContext } from 'react';
 
 export interface AuthContextValue {
   user: User | null;
+  isSuperadmin: boolean;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
+  signUp: (opts: { name: string; email: string; password: string }) => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
+  refreshClaims: () => Promise<boolean>;
   signOut: () => Promise<void>;
 }
 

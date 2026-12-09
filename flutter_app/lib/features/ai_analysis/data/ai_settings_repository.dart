@@ -1,8 +1,6 @@
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:hive/hive.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import '../../../app/app_config.dart';
+import '../../../core/firebase/callable_client.dart';
+import '../../../generated/dataconnect/default.dart';
 import '../domain/ai_settings.dart';
 
 /// Minimal secret storage interface so key handling can be unit-tested.
@@ -10,19 +8,6 @@ abstract class SecretStore {
   Future<String?> read(String key);
   Future<void> write(String key, String value);
   Future<void> delete(String key);
-}
-
-/// Keychain (iOS) / EncryptedSharedPreferences-Keystore (Android) / WebCrypto (web).
-class SecureSecretStore implements SecretStore {
-  SecureSecretStore([FlutterSecureStorage? storage]) : _storage = storage ?? const FlutterSecureStorage();
-  final FlutterSecureStorage _storage;
-
-  @override
-  Future<String?> read(String key) => _storage.read(key: key);
-  @override
-  Future<void> write(String key, String value) => _storage.write(key: key, value: value);
-  @override
-  Future<void> delete(String key) => _storage.delete(key: key);
 }
 
 class MemorySecretStore implements SecretStore {
@@ -35,77 +20,101 @@ class MemorySecretStore implements SecretStore {
   Future<void> delete(String key) async => values.remove(key);
 }
 
-/// AI preferences are device-local: models/provider/baseUrl in Hive, the
-/// user's own API key in secure storage. Nothing is written to Firestore.
-///
-/// Key precedence: the user's own key > the default key from `.env`.
+/// AI preferences and encrypted BYOK keys managed in Firebase SQL Connect
+/// (no Hive, no SharedPreferences). Keys are AES-256-GCM encrypted with a
+/// per-record salt + userId via Cloud Functions.
 class AiSettingsRepository {
   AiSettingsRepository({
-    required Box box,
+    CallableClient? callable,
+    DefaultConnector? connector,
     SecretStore? secrets,
     Map<AiProvider, String>? environmentKeys,
-  })  : _box = box,
-        _secrets = secrets ?? SecureSecretStore(),
+  })  : _callable = callable,
+        _connector = connector,
+        _secrets = secrets ?? MemorySecretStore(),
         _envKeys = environmentKeys ?? {AiProvider.gemini: AppConfig.geminiApiKey};
 
-  static const boxName = 'ai_settings';
-
-  static const _providerKey = 'ai.provider';
-  static const _customBaseUrlKey = 'ai.custom.baseUrl';
-  static const _migratedKey = 'ai.migratedFromPrefs';
-
-  final Box _box;
+  final CallableClient? _callable;
+  final DefaultConnector? _connector;
   final SecretStore _secrets;
   final Map<AiProvider, String> _envKeys;
 
-  static String _modelKey(AiProvider p, String use) => 'ai.${p.key}.model.$use';
-  static String _speechModelKey(AiProvider p) => 'ai.${p.key}.model.speech';
+  AiSettings _cached = const AiSettings();
+  bool _syncedFromServer = false;
+
   static String _keyName(AiProvider p) => 'ai.${p.key}.apiKey';
 
-  static Future<Box> openBox() => Hive.openBox(boxName);
-
-  /// One-shot copy of legacy SharedPreferences AI keys into Hive.
-  Future<void> migrateFromSharedPreferences(SharedPreferences prefs) async {
-    if (_box.get(_migratedKey) == true) return;
-    final provider = prefs.getString(_providerKey);
-    if (provider != null) await _box.put(_providerKey, provider);
-    for (final p in AiProvider.values) {
-      for (final use in ['transcription', 'analysis']) {
-        final v = prefs.getString(_modelKey(p, use));
-        if (v != null) await _box.put(_modelKey(p, use), v);
+  Future<void> syncFromSql() async {
+    if (_connector == null && _callable == null) return;
+    try {
+      final dc = _connector ?? DefaultConnector.instance;
+      final profileRes = await dc.getMyProfile().execute();
+      final p = profileRes.data.userProfile;
+      if (p != null) {
+        _cached = AiSettings(
+          provider: AiProvider.fromKey(p.aiProvider),
+          transcriptionModel: p.aiTranscriptionModel.trim(),
+          analysisModel: p.aiAnalysisModel.trim(),
+          customBaseUrl: p.aiBaseUrl.trim(),
+          speechModel: p.aiSpeechModel.trim(),
+        );
       }
-    }
-    await _box.put(_migratedKey, true);
+      if (_callable != null) {
+        final res = await _callable.call('getDecryptedApiKeys', {});
+        final keys = res['keys'];
+        if (keys is Map) {
+          for (final provider in AiProvider.values) {
+            final v = keys[provider.key];
+            if (v is String && v.trim().isNotEmpty) {
+              await _secrets.write(_keyName(provider), v.trim());
+            } else {
+              await _secrets.delete(_keyName(provider));
+            }
+          }
+        }
+      }
+      _syncedFromServer = true;
+    } catch (_) {}
   }
 
-  AiSettings loadSettings() {
-    final provider = AiProvider.fromKey(_box.get(_providerKey) as String?);
-    // STT is Gemini-only — always read the Gemini transcription model slot.
-    // Empty until a key loads live models (no baked-in default forced here).
-    final transcriptionRaw = (_box.get(_modelKey(AiProvider.gemini, 'transcription')) as String?)?.trim() ?? '';
-    final analysisRaw = (_box.get(_modelKey(provider, 'analysis')) as String?)?.trim() ?? '';
-    return AiSettings(
-      provider: provider,
-      transcriptionModel: transcriptionRaw,
-      analysisModel: analysisRaw,
-      customBaseUrl: (_box.get(_customBaseUrlKey) as String?)?.trim() ?? '',
-      speechModel: (_box.get(_speechModelKey(provider)) as String?)?.trim() ?? '',
-    );
+  void clearCache() {
+    _cached = const AiSettings();
+    _syncedFromServer = false;
+    if (_secrets is MemorySecretStore) _secrets.values.clear();
   }
 
-  Future<void> setProvider(AiProvider provider) => _box.put(_providerKey, provider.key);
+  AiSettings loadSettings() => _cached;
+
+  Future<void> setProvider(AiProvider provider) async {
+    _cached = _cached.copyWith(provider: provider);
+    if (_connector == null && _callable == null) return;
+    try {
+      final dc = _connector ?? DefaultConnector.instance;
+      await (dc.updateMyPreferences()..aiProvider(provider.key)).execute();
+    } catch (_) {}
+  }
 
   Future<void> saveSettings(AiSettings settings) async {
-    await _box.put(_providerKey, settings.provider.key);
-    await _box.put(_modelKey(AiProvider.gemini, 'transcription'), settings.transcriptionModel.trim());
-    await _box.put(_modelKey(settings.provider, 'analysis'), settings.analysisModel.trim());
-    await _box.put(_customBaseUrlKey, settings.customBaseUrl.trim());
-    await _box.put(_speechModelKey(settings.provider), settings.speechModel.trim());
+    _cached = settings;
+    if (_connector == null && _callable == null) return;
+    try {
+      final dc = _connector ?? DefaultConnector.instance;
+      final builder = dc.updateMyPreferences()
+        ..aiProvider(settings.provider.key)
+        ..aiBaseUrl(settings.customBaseUrl.trim())
+        ..aiTranscriptionModel(settings.transcriptionModel.trim())
+        ..aiAnalysisModel(settings.analysisModel.trim())
+        ..aiSpeechModel(settings.speechModel.trim());
+      await builder.execute();
+    } catch (_) {}
   }
 
   String environmentKey(AiProvider provider) => (_envKeys[provider] ?? '').trim();
 
   Future<String?> readUserKey(AiProvider provider) async {
+    if (!_syncedFromServer && (_connector != null || _callable != null)) {
+      await syncFromSql();
+    }
     final key = (await _secrets.read(_keyName(provider)))?.trim();
     return key == null || key.isEmpty ? null : key;
   }
@@ -113,18 +122,24 @@ class AiSettingsRepository {
   Future<void> saveUserKey(AiProvider provider, String key) async {
     final trimmed = key.trim();
     if (trimmed.isEmpty) return removeUserKey(provider);
+    if (_callable != null) {
+      await _callable.call('saveUserApiKey', {'provider': provider.key, 'apiKey': trimmed});
+    }
     await _secrets.write(_keyName(provider), trimmed);
   }
 
-  Future<void> removeUserKey(AiProvider provider) => _secrets.delete(_keyName(provider));
+  Future<void> removeUserKey(AiProvider provider) async {
+    if (_callable != null) {
+      await _callable.call('deleteUserApiKey', {'provider': provider.key});
+    }
+    await _secrets.delete(_keyName(provider));
+  }
 
-  /// Resolved base URL for OpenAI-compat / Anthropic calls.
   String resolvedBaseUrl(AiSettings settings) {
     if (settings.provider == AiProvider.custom) return settings.customBaseUrl.trim();
     return settings.provider.defaultBaseUrl;
   }
 
-  /// The key the AI layer should use right now.
   Future<ActiveAiKey> activeKey(AiProvider provider) async {
     final user = await readUserKey(provider);
     if (user != null) return ActiveAiKey(key: user, source: AiKeySource.user);

@@ -1,62 +1,103 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 import '../../../core/firebase/callable_client.dart';
 import '../../../core/permissions/app_permissions.dart';
+import '../../../core/utils/firestore_utils.dart';
+import '../../../generated/dataconnect/default.dart';
 import '../../organizations/domain/invitation.dart';
 import '../../organizations/domain/org_member.dart';
 
-/// Member management. Every mutation is a Cloud Function call — members and
-/// invitations are never written directly from the app.
+/// Member management backed by SQL Connect + Cloud Functions.
 class TeamRepository {
-  TeamRepository(this._db, this._callable);
+  TeamRepository(this._callable, [DefaultConnector? connector]) : _connector = connector;
 
-  final FirebaseFirestore _db;
   final CallableClient _callable;
+  final DefaultConnector? _connector;
 
-  CollectionReference<Map<String, dynamic>> _org(String orgId, String sub) =>
-      _db.collection('organizations').doc(orgId).collection(sub);
+  DefaultConnector get _dc => _connector ?? DefaultConnector.instance;
 
-  Stream<List<OrgMember>> watchMembers(String orgId) => _org(orgId, 'members').snapshots().map(
-        (s) => s.docs.map((d) => OrgMember.fromMap(d.id, d.data())).toList()
+  Stream<List<OrgMember>> watchMembers(String orgId) => watchSql<List<OrgMember>>(() async {
+        final res = await _dc.listOrgMembers(organizationId: orgId).execute();
+        final list = res.data.organizationMembers
+            .map(
+              (m) => OrgMember(
+                userId: m.userUid,
+                name: m.name,
+                email: m.email,
+                role: OrgRole.fromKey(m.role),
+                permissions: decodeStringList(m.permissionsJson),
+                status: m.status,
+                invitedBy: m.invitedBy,
+                joinedAt: m.joinedAt.toDateTime(),
+              ),
+            )
+            .toList()
           ..sort((a, b) {
             final byRank = a.role.rank.compareTo(b.role.rank);
             return byRank != 0 ? byRank : a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
-          }),
-      );
+          });
+        return list;
+      }, const ['team', 'organizations']);
 
-  Stream<List<Invitation>> watchPendingInvitations(String orgId) => _org(orgId, 'invitations')
-      .where('status', isEqualTo: 'pending')
-      .snapshots()
-      .map((s) => s.docs.map((d) => Invitation.fromMap(d.id, d.data())).toList()
-        ..sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0))));
+  Stream<List<Invitation>> watchPendingInvitations(String orgId) => watchSql<List<Invitation>>(() async {
+        final res = await _dc.listOrgInvitations(organizationId: orgId).execute();
+        return res.data.invitations
+            .map(
+              (i) => Invitation(
+                id: i.id,
+                organizationId: i.organizationId,
+                organizationName: i.organizationName,
+                email: i.email,
+                role: OrgRole.fromKey(i.role),
+                status: i.status,
+                invitedByName: i.invitedByName,
+                createdAt: i.createdAt.toDateTime(),
+                expiresAt: i.expiresAt.toDateTime(),
+              ),
+            )
+            .toList();
+      }, const ['team']);
 
-  Future<void> inviteMember({required String orgId, required String email, required OrgRole role}) =>
-      _callable.call('inviteMember', {'organizationId': orgId, 'email': email.trim().toLowerCase(), 'role': role.key});
+  Future<void> inviteMember({required String orgId, required String email, required OrgRole role}) async {
+    await _callable.call('inviteMember', {'organizationId': orgId, 'email': email.trim().toLowerCase(), 'role': role.key});
+    SqlSyncBus.instance.notify('team');
+  }
 
-  Future<void> revokeInvitation({required String orgId, required String invitationId}) =>
-      _callable.call('revokeInvitation', {'organizationId': orgId, 'invitationId': invitationId});
+  Future<void> revokeInvitation({required String orgId, required String invitationId}) async {
+    await _callable.call('revokeInvitation', {'organizationId': orgId, 'invitationId': invitationId});
+    SqlSyncBus.instance.notify('team');
+  }
 
-  Future<void> updateMemberRole({required String orgId, required String userId, required OrgRole role}) =>
-      _callable.call('updateMemberRole', {'organizationId': orgId, 'userId': userId, 'role': role.key});
+  Future<void> updateMemberRole({required String orgId, required String userId, required OrgRole role}) async {
+    await _callable.call('updateMemberRole', {'organizationId': orgId, 'userId': userId, 'role': role.key});
+    SqlSyncBus.instance.notify('team');
+  }
 
-  Future<void> setMemberStatus({required String orgId, required String userId, required bool active}) =>
-      _callable.call('setMemberStatus', {
-        'organizationId': orgId,
-        'userId': userId,
-        'status': active ? 'active' : 'inactive',
-      });
+  Future<void> setMemberStatus({required String orgId, required String userId, required bool active}) async {
+    await _callable.call('setMemberStatus', {
+      'organizationId': orgId,
+      'userId': userId,
+      'status': active ? 'active' : 'inactive',
+    });
+    SqlSyncBus.instance.notify('team');
+  }
 
-  Future<void> removeMember({required String orgId, required String userId}) =>
-      _callable.call('removeMember', {'organizationId': orgId, 'userId': userId});
+  Future<void> removeMember({required String orgId, required String userId}) async {
+    await _callable.call('removeMember', {'organizationId': orgId, 'userId': userId});
+    SqlSyncBus.instance.notify('team');
+    SqlSyncBus.instance.notify('leads');
+    SqlSyncBus.instance.notify('projects');
+  }
 
   Future<void> updateRolePermissions({
     required String orgId,
     required OrgRole role,
     required List<String> permissions,
-  }) =>
-      _callable.call('updateRolePermissions', {
-        'organizationId': orgId,
-        'role': role.key,
-        'permissions': permissions,
-      });
+  }) async {
+    await _callable.call('updateRolePermissions', {
+      'organizationId': orgId,
+      'role': role.key,
+      'permissions': permissions,
+    });
+    SqlSyncBus.instance.notify('team');
+    SqlSyncBus.instance.notify('organizations');
+  }
 }

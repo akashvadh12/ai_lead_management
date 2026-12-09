@@ -31,17 +31,40 @@ const OrganizationSettingsPage = lazy(() =>
     default: m.OrganizationSettingsPage,
   })),
 );
+const AiSettingsPage = lazy(() =>
+  import('@/features/ai/AiSettingsPage').then((m) => ({ default: m.AiSettingsPage })),
+);
+const SuperadminDashboardPage = lazy(() =>
+  import('@/features/superadmin/SuperadminDashboardPage').then((m) => ({
+    default: m.SuperadminDashboardPage,
+  })),
+);
+const OrganizationsDirectoryPage = lazy(() =>
+  import('@/features/superadmin/OrganizationsDirectoryPage').then((m) => ({
+    default: m.OrganizationsDirectoryPage,
+  })),
+);
+const PlatformUsersPage = lazy(() =>
+  import('@/features/superadmin/PlatformUsersPage').then((m) => ({
+    default: m.PlatformUsersPage,
+  })),
+);
+const PlatformRecordingsPage = lazy(() =>
+  import('@/features/superadmin/PlatformRecordingsPage').then((m) => ({
+    default: m.PlatformRecordingsPage,
+  })),
+);
 
 function PageFallback() {
-  return <div className="p-6 text-sm text-slate-500">Loading…</div>;
+  return <div className="p-6 text-sm text-[var(--text-muted)]">Loading…</div>;
 }
 
 export function AppRouter() {
-  const { user, loading } = useAuth();
+  const { user, isSuperadmin, loading } = useAuth();
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-slate-500">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-ground)] text-sm text-[var(--text-muted)]">
         Checking session…
       </div>
     );
@@ -65,7 +88,18 @@ export function AppRouter() {
               <Route path="/roles" element={<RolePermissionsPage />} />
               <Route path="/activity" element={<ActivityPage />} />
               <Route path="/settings" element={<OrganizationSettingsPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="/ai-settings" element={<AiSettingsPage />} />
+
+              {isSuperadmin && (
+                <>
+                  <Route path="/superadmin" element={<SuperadminDashboardPage />} />
+                  <Route path="/superadmin/organizations" element={<OrganizationsDirectoryPage />} />
+                  <Route path="/superadmin/users" element={<PlatformUsersPage />} />
+                  <Route path="/superadmin/recordings" element={<PlatformRecordingsPage />} />
+                </>
+              )}
+
+              <Route path="*" element={<Navigate to={isSuperadmin ? '/superadmin' : '/'} replace />} />
             </Route>
           </Routes>
         </Suspense>

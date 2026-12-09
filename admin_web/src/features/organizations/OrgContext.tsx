@@ -1,142 +1,199 @@
-import {
-  collection,
-  doc,
-  onSnapshot,
-  query,
-  where,
-} from 'firebase/firestore';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { db } from '@/app/firebase';
+import { dataConnect } from '@/app/firebase';
+import {
+  getMyOrgMember,
+  getMyProfile,
+  getOrganization,
+  listMyMemberships,
+  updateMyPreferences,
+} from '@/dataconnect-generated';
 import { useAuth } from '@/features/auth/useAuth';
 import { hasPermission, type OrgRoleKey } from '@/lib/permissions';
+import { notifySql, subscribeSql } from '@/lib/sqlSync';
 import type { MembershipSummary, OrganizationDoc, OrgMemberDoc } from './types';
 import { OrgContext, type OrgContextValue } from './useOrg';
 
-const ACTIVE_ORG_STORAGE_KEY = 'admin_web.activeOrgId';
+function safeParseJson<T>(raw: string | undefined | null, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
 
 export function OrgProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
-  const [membershipsState, setMembershipsState] = useState<{
-    uid: string;
-    items: MembershipSummary[];
-  } | null>(null);
-  const [activeOrgIdState, setActiveOrgIdState] = useState<string | null>(() =>
-    localStorage.getItem(ACTIVE_ORG_STORAGE_KEY),
-  );
-  const [orgState, setOrgState] = useState<{ orgId: string; doc: OrganizationDoc | null } | null>(null);
-  const [memberState, setMemberState] = useState<{ orgId: string; doc: OrgMemberDoc | null } | null>(null);
+  const { user, isSuperadmin } = useAuth();
+  const [memberships, setMemberships] = useState<MembershipSummary[]>([]);
+  const [activeOrgIdState, setActiveOrgIdState] = useState<string | null>(null);
+  const [inspectOrgIdState, setInspectOrgIdState] = useState<string | null>(null);
+  const [organization, setOrganization] = useState<OrganizationDoc | null>(null);
+  const [member, setMember] = useState<OrgMemberDoc | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (!user) return;
-    const uid = user.uid;
-    const q = query(
-      collection(db, 'users', uid, 'memberships'),
-      where('status', '==', 'active'),
-    );
-    return onSnapshot(q, (snap) => {
-      const next = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          orgId: d.id,
-          organizationName: String(data.organizationName ?? d.id),
-          role: (data.role as OrgRoleKey) ?? 'viewer',
-          status: (data.status as 'active' | 'inactive') ?? 'active',
-        };
-      });
-      setMembershipsState({ uid, items: next });
+  const loadMemberships = useCallback(async () => {
+    if (!user) {
+      setMemberships([]);
+      setActiveOrgIdState(null);
+      setLoading(false);
+      return;
+    }
+    try {
+      const [memRes, profRes] = await Promise.all([
+        listMyMemberships(dataConnect),
+        getMyProfile(dataConnect),
+      ]);
+      const next: MembershipSummary[] = memRes.data.organizationMembers.map((m) => ({
+        orgId: m.organization.id,
+        organizationName: m.organization.name,
+        role: (m.role as OrgRoleKey) ?? 'viewer',
+        status: (m.status as 'active' | 'inactive') ?? 'active',
+      }));
+      setMemberships(next);
+      const savedOrgId = profRes.data.userProfile?.activeOrganizationId ?? null;
       setActiveOrgIdState((current) => {
         if (current && next.some((m) => m.orgId === current)) return current;
-        const fallback = next[0]?.orgId ?? null;
-        if (fallback) localStorage.setItem(ACTIVE_ORG_STORAGE_KEY, fallback);
-        return fallback;
+        if (savedOrgId && next.some((m) => m.orgId === savedOrgId)) return savedOrgId;
+        return next[0]?.orgId ?? null;
       });
-    });
+    } catch {
+      setMemberships([]);
+    } finally {
+      setLoading(false);
+    }
   }, [user]);
 
-  const memberships = useMemo(
-    () => (user && membershipsState?.uid === user.uid ? membershipsState.items : []),
-    [user, membershipsState],
-  );
-  const activeOrgId = user ? activeOrgIdState : null;
-  const loading = Boolean(user) && membershipsState?.uid !== user?.uid;
-
   useEffect(() => {
-    if (!user || !activeOrgId) return;
-    const orgId = activeOrgId;
-    const unsubOrg = onSnapshot(doc(db, 'organizations', orgId), (snap) => {
-      if (!snap.exists()) {
-        setOrgState({ orgId, doc: null });
-        return;
-      }
-      const d = snap.data();
-      setOrgState({
-        orgId,
-        doc: {
-          id: snap.id,
-          name: String(d.name ?? ''),
-          slug: d.slug as string | undefined,
-          industry: d.industry as string | undefined,
-          website: d.website as string | undefined,
-          ownerId: String(d.ownerId ?? ''),
-          memberCount: d.memberCount as number | undefined,
-        },
-      });
+    void loadMemberships();
+    return subscribeSql('organizations', () => {
+      void loadMemberships();
     });
+  }, [loadMemberships]);
 
-    const unsubMember = onSnapshot(doc(db, 'organizations', orgId, 'members', user.uid), (snap) => {
-      if (!snap.exists()) {
-        setMemberState({ orgId, doc: null });
-        return;
+  const inspectOrgId = user && isSuperadmin ? inspectOrgIdState : null;
+  const activeOrgId = user ? (inspectOrgId ?? activeOrgIdState) : null;
+  const isInspectingAsSuperadmin = Boolean(
+    isSuperadmin && inspectOrgId && !memberships.some((m) => m.orgId === inspectOrgId),
+  );
+
+  const loadActiveOrg = useCallback(async () => {
+    if (!user || !activeOrgId) {
+      setOrganization(null);
+      setMember(null);
+      return;
+    }
+    try {
+      const [orgRes, memRes] = await Promise.all([
+        getOrganization(dataConnect, { id: activeOrgId }),
+        getMyOrgMember(dataConnect, { organizationId: activeOrgId }),
+      ]);
+      const o = orgRes.data.organization;
+      if (!o) {
+        setOrganization(null);
+      } else {
+        setOrganization({
+          id: o.id,
+          name: o.name,
+          slug: o.slug,
+          plan: o.plan,
+          status: o.status,
+          industry: o.industry,
+          website: o.website,
+          phone: o.phone,
+          address: o.address,
+          description: o.description,
+          ownerId: o.ownerId,
+          memberCount: o.memberCount,
+          usageLimits: { maxMembers: o.maxMembers, maxLeads: o.maxLeads },
+          rolePermissions: safeParseJson<Record<string, string[]>>(o.rolePermissionsJson, {}),
+        });
       }
-      const d = snap.data();
-      setMemberState({
-        orgId,
-        doc: {
-          id: snap.id,
-          userId: String(d.userId ?? snap.id),
-          displayName: String(d.displayName ?? ''),
-          email: String(d.email ?? ''),
-          role: (d.role as OrgRoleKey) ?? 'viewer',
-          status: (d.status as 'active' | 'inactive') ?? 'active',
-          permissions: (d.permissions as string[] | undefined) ?? [],
-          effectivePermissions: (d.effectivePermissions as string[] | undefined) ?? [],
-        },
-      });
-    });
-
-    return () => {
-      unsubOrg();
-      unsubMember();
-    };
+      const m = memRes.data.organizationMember;
+      if (!m) {
+        setMember(null);
+      } else {
+        setMember({
+          id: m.userUid,
+          userId: m.userUid,
+          name: m.name,
+          email: m.email,
+          role: (m.role as OrgRoleKey) ?? 'viewer',
+          status: (m.status as 'active' | 'inactive') ?? 'active',
+          permissions: safeParseJson<string[]>(m.permissionsJson, []),
+          joinedAt: m.joinedAt ? new Date(m.joinedAt) : null,
+        });
+      }
+    } catch {
+      setOrganization(null);
+      setMember(null);
+    }
   }, [user, activeOrgId]);
 
-  const organization = activeOrgId && orgState?.orgId === activeOrgId ? orgState.doc : null;
-  const member = activeOrgId && memberState?.orgId === activeOrgId ? memberState.doc : null;
+  useEffect(() => {
+    void loadActiveOrg();
+    const unsubOrg = subscribeSql('organizations', () => void loadActiveOrg());
+    const unsubTeam = subscribeSql('team', () => void loadActiveOrg());
+    return () => {
+      unsubOrg();
+      unsubTeam();
+    };
+  }, [loadActiveOrg]);
 
-  const setActiveOrgId = (orgId: string) => {
-    localStorage.setItem(ACTIVE_ORG_STORAGE_KEY, orgId);
+  const setActiveOrgId = useCallback((orgId: string) => {
+    setInspectOrgIdState(null);
     setActiveOrgIdState(orgId);
-  };
+    void updateMyPreferences(dataConnect, { activeOrganizationId: orgId })
+      .then(() => notifySql('organizations'))
+      .catch(() => {});
+  }, []);
+
+  const inspectOrg = useCallback((orgId: string) => {
+    setInspectOrgIdState(orgId);
+  }, []);
+
+  const exitInspectOrg = useCallback(() => {
+    setInspectOrgIdState(null);
+  }, []);
 
   const permissions = useMemo<readonly string[]>(() => {
+    if (isSuperadmin && activeOrgId && (!member || isInspectingAsSuperadmin)) {
+      return ['*'];
+    }
     if (!member || member.status !== 'active') return [];
     if (member.role === 'owner' || member.role === 'admin') return ['*'];
-    return member.effectivePermissions?.length ? member.effectivePermissions : (member.permissions ?? []);
-  }, [member]);
+    return member.permissions ?? [];
+  }, [isSuperadmin, activeOrgId, member, isInspectingAsSuperadmin]);
 
   const value = useMemo<OrgContextValue>(
     () => ({
       memberships,
       activeOrgId,
       setActiveOrgId,
+      inspectOrgId,
+      inspectOrg,
+      exitInspectOrg,
+      isInspectingAsSuperadmin,
       organization,
       member,
       permissions,
-      can: (p) => hasPermission(permissions, p),
+      can: (p) => isSuperadmin || hasPermission(permissions, p),
       loading,
     }),
-    [memberships, activeOrgId, organization, member, permissions, loading],
+    [
+      memberships,
+      activeOrgId,
+      setActiveOrgId,
+      inspectOrgId,
+      inspectOrg,
+      exitInspectOrg,
+      isInspectingAsSuperadmin,
+      organization,
+      member,
+      permissions,
+      isSuperadmin,
+      loading,
+    ],
   );
 
   return <OrgContext.Provider value={value}>{children}</OrgContext.Provider>;

@@ -1,0 +1,11 @@
+specVersion: "v1"
+serviceId: "ai-lead-management-fdc"
+location: "us-central1"
+schema:
+  source: "./schema"
+  datasource:
+    postgresql:
+      database: "lead_intel"
+      cloudSql:
+        instanceId: "ai-lead-management-fdc"
+connectorDirs: ["./connector"]

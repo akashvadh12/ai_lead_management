@@ -1,7 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/firebase/app_dependencies.dart';
 import '../core/firebase/firebase_bootstrap.dart';
@@ -14,21 +15,14 @@ import 'theme/app_theme.dart';
 import 'theme/system_bars.dart';
 import 'theme/theme_cubit.dart';
 
-/// Root widget. State management: Cubits (flutter_bloc). Global Cubits:
-/// [ThemeCubit], [SessionCubit] (auth) and [OrganizationCubit] (active org +
-/// permissions). Feature Cubits are created per screen with BlocProvider.
 class App extends StatefulWidget {
   const App({
     super.key,
     required this.status,
-    required this.preferences,
     this.dependencies,
   });
 
   final FirebaseStatus status;
-  final SharedPreferences preferences;
-
-  /// Null when Firebase is not configured.
   final AppDependencies? dependencies;
 
   @override
@@ -36,10 +30,12 @@ class App extends StatefulWidget {
 }
 
 class _AppState extends State<App> {
-  late final ThemeCubit _theme = ThemeCubit(widget.preferences);
+  late final ThemeCubit _theme = ThemeCubit(widget.dependencies?.auth);
   SessionCubit? _session;
   OrganizationCubit? _organization;
   GoRouter? _router;
+  StreamSubscription<SessionState>? _sessionSub;
+  String? _lastSyncedUid;
 
   @override
   void initState() {
@@ -51,14 +47,30 @@ class _AppState extends State<App> {
         repository: deps.organizations,
         authRepository: deps.auth,
         session: _session!,
-        preferences: widget.preferences,
       );
       _router = createRouter(session: _session!, organization: _organization!);
+      _sessionSub = _session!.stream.listen((s) => _syncUserState(s, deps));
+      _syncUserState(_session!.state, deps);
+    }
+  }
+
+  void _syncUserState(SessionState s, AppDependencies deps) {
+    if (s.status == SessionStatus.signedIn && s.uid != null) {
+      _theme.applyFromName(s.profile?.themeMode);
+      if (_lastSyncedUid != s.uid) {
+        _lastSyncedUid = s.uid;
+        unawaited(deps.aiSettings.syncFromSql());
+      }
+    } else if (s.status == SessionStatus.signedOut) {
+      _lastSyncedUid = null;
+      deps.aiSettings.clearCache();
+      _theme.applyFromName('system');
     }
   }
 
   @override
   void dispose() {
+    _sessionSub?.cancel();
     _router?.disposeAll();
     _organization?.close();
     _session?.close();
@@ -73,8 +85,6 @@ class _AppState extends State<App> {
 
     return BlocProvider.value(
       value: _theme,
-      // Theme rebuilds only MaterialApp below — not the RepositoryProvider tree
-      // (recreating that retakes InheritedGoRouter and can assert).
       child: router == null || deps == null
           ? BlocBuilder<ThemeCubit, ThemeMode>(
               builder: (context, themeMode) => MaterialApp(

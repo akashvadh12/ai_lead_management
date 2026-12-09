@@ -1,6 +1,6 @@
 import '../../../core/utils/firestore_utils.dart';
 
-/// `users/{userId}` document.
+/// User profile & preferences stored in Firebase SQL Connect.
 class UserProfile {
   const UserProfile({
     required this.id,
@@ -8,6 +8,7 @@ class UserProfile {
     required this.email,
     this.phone = '',
     this.photoUrl,
+    this.themeMode = 'system',
     this.lastOrganizationId,
     this.createdAt,
     this.updatedAt,
@@ -18,6 +19,7 @@ class UserProfile {
   final String email;
   final String phone;
   final String? photoUrl;
+  final String themeMode;
   final String? lastOrganizationId;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -28,7 +30,8 @@ class UserProfile {
         email: asString(data['email']),
         phone: asString(data['phone']),
         photoUrl: asNullableString(data['photoUrl']),
-        lastOrganizationId: asNullableString(data['lastOrganizationId']),
+        themeMode: asString(data['themeMode'], 'system'),
+        lastOrganizationId: asNullableString(data['activeOrganizationId'] ?? data['lastOrganizationId']),
         createdAt: asDateTime(data['createdAt']),
         updatedAt: asDateTime(data['updatedAt']),
       );

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/permissions/permission_set.dart';
 import '../../authentication/data/auth_repository.dart';
@@ -13,11 +12,6 @@ import '../domain/membership.dart';
 import '../domain/org_member.dart';
 import '../domain/organization.dart';
 
-/// Resolves which organisation is active:
-/// 1. the explicit selection, if the user is still an active member;
-/// 2. otherwise the last organisation stored on the profile;
-/// 3. otherwise the only active membership, if there is exactly one;
-/// 4. otherwise null → the user must pick on the organisation screen.
 String? resolveActiveOrganization({
   required List<Membership> memberships,
   required String? selected,
@@ -56,20 +50,14 @@ class OrganizationState extends Equatable {
   final String? activeOrganizationId;
   final Organization? organization;
   final OrgMember? member;
-
-  /// Whether the member document of the active organisation has been read.
   final bool memberLoaded;
 
-  /// True while we cannot yet tell whether/which organisation is active.
   bool get isResolving =>
       uid != null &&
       (!membershipsLoaded || (activeOrganizationId != null && !memberLoaded));
 
-  /// Effective permissions in the active organisation. UI gating only — the
-  /// backend re-validates every operation.
   PermissionSet get permissions => member?.permissionSet ?? PermissionSet.none;
 
-  /// Throws if used outside an organisation context.
   String get orgId =>
       activeOrganizationId ?? (throw StateError('No active organization'));
 
@@ -123,18 +111,15 @@ class OrganizationState extends Equatable {
   ];
 }
 
-/// Tracks the user's memberships, pending invitations and the active
-/// organisation (with its member document → permissions).
+/// Tracks memberships, pending invitations, and active organization using SQL Connect.
 class OrganizationCubit extends Cubit<OrganizationState> {
   OrganizationCubit({
     required OrganizationRepository repository,
     required AuthRepository authRepository,
     required SessionCubit session,
-    required SharedPreferences preferences,
-  }) : _repository = repository, // ignore: prefer_initializing_formals
-       _authRepository = authRepository, // ignore: prefer_initializing_formals
+  }) : _repository = repository,
+       _authRepository = authRepository,
        _session = session,
-       _prefs = preferences,
        super(const OrganizationState()) {
     _sessionSub = session.stream.listen(_onSession);
     _onSession(session.state);
@@ -143,7 +128,6 @@ class OrganizationCubit extends Cubit<OrganizationState> {
   final OrganizationRepository _repository;
   final AuthRepository _authRepository;
   final SessionCubit _session;
-  final SharedPreferences _prefs;
   StreamSubscription<SessionState>? _sessionSub;
   StreamSubscription<List<Membership>>? _membershipsSub;
   StreamSubscription<List<Invitation>>? _invitationsSub;
@@ -152,19 +136,13 @@ class OrganizationCubit extends Cubit<OrganizationState> {
   String? _invitationsKey;
   String? _lastUsed;
 
-  String _prefKey(String uid) => 'selected_org_$uid';
-
   void _onSession(SessionState session) {
     final uid = session.status == SessionStatus.signedIn ? session.uid : null;
     if (uid != state.uid) {
       _cancelAll();
       _invitationsKey = null;
-      emit(
-        OrganizationState(
-          uid: uid,
-          selectedId: uid == null ? null : _prefs.getString(_prefKey(uid)),
-        ),
-      );
+      _lastUsed = session.profile?.lastOrganizationId;
+      emit(OrganizationState(uid: uid, selectedId: _lastUsed));
       if (uid != null) {
         _membershipsSub = _repository
             .watchMemberships(uid)
@@ -181,7 +159,6 @@ class OrganizationCubit extends Cubit<OrganizationState> {
             );
       }
     }
-    // Invitations need a verified email (enforced by Security Rules too).
     final email = session.email;
     final key = uid != null && session.emailVerified && email != null
         ? '$uid:$email'
@@ -251,26 +228,15 @@ class OrganizationCubit extends Cubit<OrganizationState> {
         );
   }
 
-  /// Switches the active organisation (persisted per user on this device).
   Future<void> select(String? organizationId) async {
     final uid = state.uid;
     if (uid == null) return;
-    if (organizationId == null) {
-      await _prefs.remove(_prefKey(uid));
-    } else {
-      await _prefs.setString(_prefKey(uid), organizationId);
-    }
     _resolve(state.copyWith(selectedId: () => organizationId));
     try {
       await _authRepository.setLastOrganization(uid, organizationId);
-    } catch (_) {
-      // Best effort: the device-local selection drives the UI.
-    }
+    } catch (_) {}
   }
 
-  /// After creating/joining an organisation the membership mirror arrives via a
-  /// snapshot shortly after the function returns. Wait for it (and the member
-  /// document) before navigating so the router does not bounce back.
   Future<void> waitUntilActive(
     String organizationId, {
     Duration timeout = const Duration(seconds: 8),
@@ -280,9 +246,7 @@ class OrganizationCubit extends Cubit<OrganizationState> {
     if (ready(state)) return;
     try {
       await stream.firstWhere(ready).timeout(timeout);
-    } on TimeoutException {
-      // Router will catch up once the snapshot arrives.
-    }
+    } on TimeoutException {}
   }
 
   void retry() {

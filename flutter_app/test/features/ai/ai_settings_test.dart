@@ -1,8 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:lead_intel/features/ai_analysis/data/ai_service.dart';
@@ -16,16 +14,8 @@ import 'package:lead_intel/features/ai_analysis/domain/ai_settings.dart';
 import 'package:lead_intel/features/ai_analysis/domain/transcript.dart';
 import 'package:lead_intel/features/ai_analysis/presentation/ai_settings_cubit.dart';
 
-Directory? _hiveDir;
-int _boxSeq = 0;
-
 Future<AiSettingsRepository> _repo({String envKey = '', MemorySecretStore? secrets}) async {
-  _hiveDir ??= await Directory.systemTemp.createTemp('ai_hive_');
-  Hive.init(_hiveDir!.path);
-  final box = await Hive.openBox('ai_test_${_boxSeq++}');
-  await box.clear();
   return AiSettingsRepository(
-    box: box,
     secrets: secrets ?? MemorySecretStore(),
     environmentKeys: {AiProvider.gemini: envKey},
   );

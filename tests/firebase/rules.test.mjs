@@ -461,6 +461,38 @@ describe('meetings', () => {
     await assertSucceeds(deleteDoc(doc(as('sales'), mPath('d1'))));
     await assertSucceeds(deleteDoc(doc(as('admin'), mPath('d2'))));
   });
+
+  test('meetings accept storage audio metadata and multiple BYOK providers', async () => {
+    const db = as('sales');
+    await assertSucceeds(setDoc(doc(db, mPath('aud1')), meetingData('sales', {
+      provider: 'openai',
+      audioStoragePath: `organizations/${ORG_A}/meetings/aud1/audio.m4a`,
+      audioFileName: 'audio.m4a',
+      audioMimeType: 'audio/mp4',
+      audioBytes: 102400,
+    })));
+    await assertFails(setDoc(doc(db, mPath('aud_bad_prov')), meetingData('sales', { provider: 'unknown-llm' })));
+    await assertFails(setDoc(doc(db, mPath('aud_too_big')), meetingData('sales', { audioBytes: 200 * 1024 * 1024 })));
+  });
+});
+
+describe('superadmin & platformAdmins', () => {
+  const superDb = () => env.authenticatedContext('sa1', { email: 'sa@company.com', email_verified: true, superadmin: true }).firestore();
+
+  test('platformAdmins is server-write-only and readable only by superadmin or self', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'platformAdmins/sa1'), { uid: 'sa1', active: true });
+    });
+    await assertSucceeds(getDoc(doc(superDb(), 'platformAdmins/sa1')));
+    await assertFails(getDoc(doc(as('owner'), 'platformAdmins/sa1')));
+    await assertFails(setDoc(doc(superDb(), 'platformAdmins/sa2'), { uid: 'sa2', active: true }));
+  });
+
+  test('superadmin can read across organizations while normal users remain isolated', async () => {
+    await assertSucceeds(getDoc(doc(superDb(), `organizations/${ORG_B}`)));
+    await assertSucceeds(getDoc(doc(superDb(), leadPath(ORG_B, 'leadB'))));
+    await assertFails(getDoc(doc(as('owner'), `organizations/${ORG_B}`)));
+  });
 });
 
 describe('creating an organization from the client', () => {

@@ -1,0 +1,74 @@
+extend type ActivityLog {
+  """
+  ✨ Implicit foreign key field based on `ActivityLog`.`organization`. It must match the value of `Organization`.`id`. See `@ref` for how to customize it.
+  """
+  organizationId: UUID! @fdc_generated(from: "ActivityLog.organization", purpose: IMPLICIT_REF_FIELD)
+}
+extend type AiAnalysis {
+  """
+  ✨ Implicit foreign key field based on `AiAnalysis`.`lead`. It must match the value of `Lead`.`id`. See `@ref` for how to customize it.
+  """
+  leadId: UUID! @fdc_generated(from: "AiAnalysis.lead", purpose: IMPLICIT_REF_FIELD)
+  """
+  ✨ Implicit foreign key field based on `AiAnalysis`.`organization`. It must match the value of `Organization`.`id`. See `@ref` for how to customize it.
+  """
+  organizationId: UUID! @fdc_generated(from: "AiAnalysis.organization", purpose: IMPLICIT_REF_FIELD)
+  """
+  ✨ Implicit foreign key field based on `AiAnalysis`.`project`. It must match the value of `Project`.`id`. See `@ref` for how to customize it.
+  """
+  projectId: UUID! @fdc_generated(from: "AiAnalysis.project", purpose: IMPLICIT_REF_FIELD)
+}
+extend type Invitation {
+  """
+  ✨ Implicit foreign key field based on `Invitation`.`organization`. It must match the value of `Organization`.`id`. See `@ref` for how to customize it.
+  """
+  organizationId: UUID! @fdc_generated(from: "Invitation.organization", purpose: IMPLICIT_REF_FIELD)
+}
+extend type Lead {
+  """
+  ✨ Implicit foreign key field based on `Lead`.`organization`. It must match the value of `Organization`.`id`. See `@ref` for how to customize it.
+  """
+  organizationId: UUID! @fdc_generated(from: "Lead.organization", purpose: IMPLICIT_REF_FIELD)
+}
+extend type LeadNote {
+  """
+  ✨ Implicit foreign key field based on `LeadNote`.`lead`. It must match the value of `Lead`.`id`. See `@ref` for how to customize it.
+  """
+  leadId: UUID! @fdc_generated(from: "LeadNote.lead", purpose: IMPLICIT_REF_FIELD)
+  """
+  ✨ Implicit foreign key field based on `LeadNote`.`organization`. It must match the value of `Organization`.`id`. See `@ref` for how to customize it.
+  """
+  organizationId: UUID! @fdc_generated(from: "LeadNote.organization", purpose: IMPLICIT_REF_FIELD)
+}
+extend type Meeting {
+  """
+  ✨ Implicit foreign key field based on `Meeting`.`organization`. It must match the value of `Organization`.`id`. See `@ref` for how to customize it.
+  """
+  organizationId: UUID! @fdc_generated(from: "Meeting.organization", purpose: IMPLICIT_REF_FIELD)
+}
+extend type OrganizationMember {
+  """
+  ✨ Implicit foreign key field based on `OrganizationMember`.`organization`. It must match the value of `Organization`.`id`. See `@ref` for how to customize it.
+  """
+  organizationId: UUID! @fdc_generated(from: "OrganizationMember.organization", purpose: IMPLICIT_REF_FIELD)
+  """
+  ✨ Implicit foreign key field based on `OrganizationMember`.`user`. It must match the value of `UserProfile`.`uid`. See `@ref` for how to customize it.
+  """
+  userUid: String! @fdc_generated(from: "OrganizationMember.user", purpose: IMPLICIT_REF_FIELD)
+}
+extend type Project {
+  """
+  ✨ Implicit foreign key field based on `Project`.`lead`. It must match the value of `Lead`.`id`. See `@ref` for how to customize it.
+  """
+  leadId: UUID! @fdc_generated(from: "Project.lead", purpose: IMPLICIT_REF_FIELD)
+  """
+  ✨ Implicit foreign key field based on `Project`.`organization`. It must match the value of `Organization`.`id`. See `@ref` for how to customize it.
+  """
+  organizationId: UUID! @fdc_generated(from: "Project.organization", purpose: IMPLICIT_REF_FIELD)
+}
+extend type UserSecretKey {
+  """
+  ✨ Implicit foreign key field based on `UserSecretKey`.`user`. It must match the value of `UserProfile`.`uid`. See `@ref` for how to customize it.
+  """
+  userUid: String! @fdc_generated(from: "UserSecretKey.user", purpose: IMPLICIT_REF_FIELD)
+}

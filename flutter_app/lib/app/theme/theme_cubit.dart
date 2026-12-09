@@ -1,21 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-/// Persisted light / dark / system theme preference.
+import '../../features/authentication/data/auth_repository.dart';
+
+/// Theme preference persisted per user in Firebase SQL Connect (no SharedPreferences).
 class ThemeCubit extends Cubit<ThemeMode> {
-  ThemeCubit(this._prefs) : super(_read(_prefs));
+  ThemeCubit([this._auth]) : super(ThemeMode.system);
 
-  static const _key = 'theme_mode';
-  final SharedPreferences _prefs;
+  final AuthRepository? _auth;
 
-  static ThemeMode _read(SharedPreferences prefs) {
-    final stored = prefs.getString(_key);
-    return ThemeMode.values.firstWhere((m) => m.name == stored, orElse: () => ThemeMode.system);
+  void applyFromName(String? name) {
+    if (name == null || name.isEmpty) return;
+    final next = ThemeMode.values.firstWhere((m) => m.name == name, orElse: () => ThemeMode.system);
+    if (next != state) emit(next);
   }
 
   Future<void> setMode(ThemeMode mode) async {
     emit(mode);
-    await _prefs.setString(_key, mode.name);
+    final auth = _auth;
+    final uid = auth?.currentUser?.uid;
+    if (auth != null && uid != null) {
+      try {
+        await auth.setThemeMode(uid, mode.name);
+      } catch (_) {}
+    }
   }
 }

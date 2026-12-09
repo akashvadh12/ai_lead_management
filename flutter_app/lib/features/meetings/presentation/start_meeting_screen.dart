@@ -23,9 +23,18 @@ import '../data/meeting_audio_store.dart';
 import '../data/meeting_processor.dart';
 import '../data/meeting_recorder.dart';
 import '../data/meeting_repository.dart';
+import '../data/meeting_storage_service.dart';
 import '../domain/meeting.dart';
 import 'meeting_session_cubit.dart';
 import 'widgets/meeting_ui.dart';
+
+T? _tryRead<T>(BuildContext context) {
+  try {
+    return context.read<T>();
+  } catch (_) {
+    return null;
+  }
+}
 
 /// Type a meeting name, optionally link a project, and start recording.
 /// Uploading an audio file or pasting a transcript are secondary options.
@@ -64,6 +73,7 @@ class StartMeetingScreen extends StatelessWidget {
         repository: c.read<MeetingRepository>(),
         processor: c.read<MeetingProcessor>(),
         audioStore: c.read<MeetingAudioStore>(),
+        storageService: _tryRead<MeetingStorageService>(c),
       ),
       child: _StartMeetingView(
         initialTitle: initialTitle,

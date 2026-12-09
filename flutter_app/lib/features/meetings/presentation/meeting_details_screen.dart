@@ -19,6 +19,7 @@ import '../../ai_analysis/presentation/analysis_details_screen.dart';
 import '../../authentication/presentation/session_cubit.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/meeting_audio_store.dart';
+import '../data/meeting_storage_service.dart';
 import '../export/meeting_export_screen.dart';
 import '../data/meeting_processor.dart';
 import '../data/meeting_repository.dart';
@@ -138,10 +139,26 @@ class _MeetingViewState extends State<_MeetingView> {
   /// "Transcribe with Agent": transcribes the saved audio in [languages].
   /// The first time (no analysis yet) it also analyses the meeting.
   Future<void> _transcribe(List<MeetingLanguage> languages) async {
-    final file = await context.read<MeetingAudioStore>().fileFor(m.id);
+    final store = context.read<MeetingAudioStore>();
+    var file = await store.fileFor(m.id);
+    if (file == null && m.audioStoragePath != null && m.audioStoragePath!.isNotEmpty && mounted) {
+      try {
+        final storage = context.read<MeetingStorageService>();
+        setState(() => _retrying = AiProgress.preparing);
+        final saved = await storage.downloadToLocal(
+          storagePath: m.audioStoragePath!,
+          meetingId: m.id,
+          audioStore: store,
+          fileName: m.audioFileName,
+          durationSeconds: m.durationSeconds,
+        );
+        if (saved != null) file = await store.fileFor(m.id);
+      } catch (_) {}
+    }
     if (!mounted) return;
     if (file == null) {
-      showSnack(context, 'The recording is not on this device any more, so it cannot be transcribed here.', isError: true);
+      setState(() => _retrying = null);
+      showSnack(context, 'The recording is not available on this device or cloud storage.', isError: true);
       return;
     }
     final who = _who();
@@ -288,10 +305,15 @@ class _MeetingViewState extends State<_MeetingView> {
     final who = _who();
     final repo = context.read<MeetingRepository>();
     final audio = context.read<MeetingAudioStore>();
+    MeetingStorageService? storage;
+    try {
+      storage = context.read<MeetingStorageService>();
+    } catch (_) {}
     final router = GoRouter.of(context);
     final deleted = await runGuarded(context, () async {
       await repo.delete(who.orgId, m.id);
       await audio.forget(m.id);
+      await storage?.deleteByPath(m.audioStoragePath);
     }, successMessage: 'Meeting deleted');
     if (deleted) router.canPop() ? router.pop() : router.go(AppRoutes.meetings);
   }
@@ -435,7 +457,13 @@ class _MeetingViewState extends State<_MeetingView> {
               ]),
             )
           else if (audioFlow) ...[
-            MeetingAudioPlayer(meetingId: m.id, defaultName: m.title),
+            MeetingAudioPlayer(
+              meetingId: m.id,
+              defaultName: m.title,
+              audioStoragePath: m.audioStoragePath,
+              audioFileName: m.audioFileName,
+              durationSeconds: m.durationSeconds,
+            ),
             const SizedBox(height: 16),
             if (!m.isAudioOnly) ...[
               InfoBanner(

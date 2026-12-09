@@ -7,14 +7,26 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../app/theme/app_palette.dart';
 import '../../../../shared/widgets/common.dart';
 import '../../data/meeting_audio_store.dart';
+import '../../data/meeting_storage_service.dart';
 import 'meeting_ui.dart';
 
-/// Plays the recording kept on this device: waveform you can tap or drag to
+/// Plays the recording kept on this device (or downloads it from Firebase
+/// Storage if synced from another device): waveform you can tap or drag to
 /// seek, play/pause, elapsed time, and a rename button.
 class MeetingAudioPlayer extends StatefulWidget {
-  const MeetingAudioPlayer({super.key, required this.meetingId, required this.defaultName});
+  const MeetingAudioPlayer({
+    super.key,
+    required this.meetingId,
+    required this.defaultName,
+    this.audioStoragePath,
+    this.audioFileName,
+    this.durationSeconds = 0,
+  });
   final String meetingId;
   final String defaultName;
+  final String? audioStoragePath;
+  final String? audioFileName;
+  final int durationSeconds;
 
   @override
   State<MeetingAudioPlayer> createState() => _MeetingAudioPlayerState();
@@ -36,7 +48,23 @@ class _MeetingAudioPlayerState extends State<MeetingAudioPlayer> {
   }
 
   Future<void> _load() async {
-    final info = await context.read<MeetingAudioStore>().infoFor(widget.meetingId);
+    final store = context.read<MeetingAudioStore>();
+    MeetingStorageService? storage;
+    try {
+      storage = context.read<MeetingStorageService>();
+    } catch (_) {}
+    var info = await store.infoFor(widget.meetingId);
+    if (info == null && widget.audioStoragePath != null && widget.audioStoragePath!.isNotEmpty && storage != null) {
+      try {
+        info = await storage.downloadToLocal(
+          storagePath: widget.audioStoragePath!,
+          meetingId: widget.meetingId,
+          audioStore: store,
+          fileName: widget.audioFileName,
+          durationSeconds: widget.durationSeconds,
+        );
+      } catch (_) {}
+    }
     if (!mounted) return;
     if (info == null) {
       setState(() {

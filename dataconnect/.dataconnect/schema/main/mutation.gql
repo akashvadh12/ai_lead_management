@@ -1,0 +1,1316 @@
+extend type Mutation {
+  """
+  ✨ Insert a single `ActivityLog` into the table and return its key. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  activityLog_insert(
+    """
+    Data object to insert into the table.
+    """
+    data: ActivityLog_Data!
+  ): ActivityLog_KeyOutput! @fdc_generated(from: "ActivityLog", purpose: INSERT_SINGLE)
+  """
+  ✨ Insert a single `AiAnalysis` into the table and return its key. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  aiAnalysis_insert(
+    """
+    Data object to insert into the table.
+    """
+    data: AiAnalysis_Data!
+  ): AiAnalysis_KeyOutput! @fdc_generated(from: "AiAnalysis", purpose: INSERT_SINGLE)
+  """
+  ✨ Insert a single `Invitation` into the table and return its key. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  invitation_insert(
+    """
+    Data object to insert into the table.
+    """
+    data: Invitation_Data!
+  ): Invitation_KeyOutput! @fdc_generated(from: "Invitation", purpose: INSERT_SINGLE)
+  """
+  ✨ Insert a single `Lead` into the table and return its key. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  lead_insert(
+    """
+    Data object to insert into the table.
+    """
+    data: Lead_Data!
+  ): Lead_KeyOutput! @fdc_generated(from: "Lead", purpose: INSERT_SINGLE)
+  """
+  ✨ Insert a single `LeadNote` into the table and return its key. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  leadNote_insert(
+    """
+    Data object to insert into the table.
+    """
+    data: LeadNote_Data!
+  ): LeadNote_KeyOutput! @fdc_generated(from: "LeadNote", purpose: INSERT_SINGLE)
+  """
+  ✨ Insert a single `Meeting` into the table and return its key. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  meeting_insert(
+    """
+    Data object to insert into the table.
+    """
+    data: Meeting_Data!
+  ): Meeting_KeyOutput! @fdc_generated(from: "Meeting", purpose: INSERT_SINGLE)
+  """
+  ✨ Insert a single `Organization` into the table and return its key. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  organization_insert(
+    """
+    Data object to insert into the table.
+    """
+    data: Organization_Data!
+  ): Organization_KeyOutput! @fdc_generated(from: "Organization", purpose: INSERT_SINGLE)
+  """
+  ✨ Insert a single `OrganizationMember` into the table and return its key. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  organizationMember_insert(
+    """
+    Data object to insert into the table.
+    """
+    data: OrganizationMember_Data!
+  ): OrganizationMember_KeyOutput! @fdc_generated(from: "OrganizationMember", purpose: INSERT_SINGLE)
+  """
+  ✨ Insert a single `PlatformAdmin` into the table and return its key. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  platformAdmin_insert(
+    """
+    Data object to insert into the table.
+    """
+    data: PlatformAdmin_Data!
+  ): PlatformAdmin_KeyOutput! @fdc_generated(from: "PlatformAdmin", purpose: INSERT_SINGLE)
+  """
+  ✨ Insert a single `Project` into the table and return its key. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  project_insert(
+    """
+    Data object to insert into the table.
+    """
+    data: Project_Data!
+  ): Project_KeyOutput! @fdc_generated(from: "Project", purpose: INSERT_SINGLE)
+  """
+  ✨ Insert a single `UserProfile` into the table and return its key. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  userProfile_insert(
+    """
+    Data object to insert into the table.
+    """
+    data: UserProfile_Data!
+  ): UserProfile_KeyOutput! @fdc_generated(from: "UserProfile", purpose: INSERT_SINGLE)
+  """
+  ✨ Insert a single `UserSecretKey` into the table and return its key. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  userSecretKey_insert(
+    """
+    Data object to insert into the table.
+    """
+    data: UserSecretKey_Data!
+  ): UserSecretKey_KeyOutput! @fdc_generated(from: "UserSecretKey", purpose: INSERT_SINGLE)
+  """
+  ✨ Insert `ActivityLog` objects into the table and return their keys. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  activityLog_insertMany(
+    """
+    List of data objects to insert into the table.
+    """
+    data: [ActivityLog_Data!]!
+  ): [ActivityLog_KeyOutput!]! @fdc_generated(from: "ActivityLog", purpose: INSERT_MULTIPLE)
+  """
+  ✨ Insert `AiAnalysis` objects into the table and return their keys. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  aiAnalysis_insertMany(
+    """
+    List of data objects to insert into the table.
+    """
+    data: [AiAnalysis_Data!]!
+  ): [AiAnalysis_KeyOutput!]! @fdc_generated(from: "AiAnalysis", purpose: INSERT_MULTIPLE)
+  """
+  ✨ Insert `Invitation` objects into the table and return their keys. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  invitation_insertMany(
+    """
+    List of data objects to insert into the table.
+    """
+    data: [Invitation_Data!]!
+  ): [Invitation_KeyOutput!]! @fdc_generated(from: "Invitation", purpose: INSERT_MULTIPLE)
+  """
+  ✨ Insert `Lead` objects into the table and return their keys. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  lead_insertMany(
+    """
+    List of data objects to insert into the table.
+    """
+    data: [Lead_Data!]!
+  ): [Lead_KeyOutput!]! @fdc_generated(from: "Lead", purpose: INSERT_MULTIPLE)
+  """
+  ✨ Insert `LeadNote` objects into the table and return their keys. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  leadNote_insertMany(
+    """
+    List of data objects to insert into the table.
+    """
+    data: [LeadNote_Data!]!
+  ): [LeadNote_KeyOutput!]! @fdc_generated(from: "LeadNote", purpose: INSERT_MULTIPLE)
+  """
+  ✨ Insert `Meeting` objects into the table and return their keys. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  meeting_insertMany(
+    """
+    List of data objects to insert into the table.
+    """
+    data: [Meeting_Data!]!
+  ): [Meeting_KeyOutput!]! @fdc_generated(from: "Meeting", purpose: INSERT_MULTIPLE)
+  """
+  ✨ Insert `Organization` objects into the table and return their keys. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  organization_insertMany(
+    """
+    List of data objects to insert into the table.
+    """
+    data: [Organization_Data!]!
+  ): [Organization_KeyOutput!]! @fdc_generated(from: "Organization", purpose: INSERT_MULTIPLE)
+  """
+  ✨ Insert `OrganizationMember` objects into the table and return their keys. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  organizationMember_insertMany(
+    """
+    List of data objects to insert into the table.
+    """
+    data: [OrganizationMember_Data!]!
+  ): [OrganizationMember_KeyOutput!]! @fdc_generated(from: "OrganizationMember", purpose: INSERT_MULTIPLE)
+  """
+  ✨ Insert `PlatformAdmin` objects into the table and return their keys. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  platformAdmin_insertMany(
+    """
+    List of data objects to insert into the table.
+    """
+    data: [PlatformAdmin_Data!]!
+  ): [PlatformAdmin_KeyOutput!]! @fdc_generated(from: "PlatformAdmin", purpose: INSERT_MULTIPLE)
+  """
+  ✨ Insert `Project` objects into the table and return their keys. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  project_insertMany(
+    """
+    List of data objects to insert into the table.
+    """
+    data: [Project_Data!]!
+  ): [Project_KeyOutput!]! @fdc_generated(from: "Project", purpose: INSERT_MULTIPLE)
+  """
+  ✨ Insert `UserProfile` objects into the table and return their keys. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  userProfile_insertMany(
+    """
+    List of data objects to insert into the table.
+    """
+    data: [UserProfile_Data!]!
+  ): [UserProfile_KeyOutput!]! @fdc_generated(from: "UserProfile", purpose: INSERT_MULTIPLE)
+  """
+  ✨ Insert `UserSecretKey` objects into the table and return their keys. Columns not specified in `data` will receive defaults (e.g. `null`).
+  """
+  userSecretKey_insertMany(
+    """
+    List of data objects to insert into the table.
+    """
+    data: [UserSecretKey_Data!]!
+  ): [UserSecretKey_KeyOutput!]! @fdc_generated(from: "UserSecretKey", purpose: INSERT_MULTIPLE)
+  """
+  ✨ Insert or update a single `ActivityLog` into the table, based on the primary key. Returns the key of the newly inserted or existing updated `ActivityLog`.
+  """
+  activityLog_upsert(
+    """
+    Data object to insert or update if it already exists.
+    """
+    data: ActivityLog_Data!
+  ): ActivityLog_KeyOutput! @fdc_generated(from: "ActivityLog", purpose: UPSERT_SINGLE)
+  """
+  ✨ Insert or update a single `AiAnalysis` into the table, based on the primary key. Returns the key of the newly inserted or existing updated `AiAnalysis`.
+  """
+  aiAnalysis_upsert(
+    """
+    Data object to insert or update if it already exists.
+    """
+    data: AiAnalysis_Data!
+  ): AiAnalysis_KeyOutput! @fdc_generated(from: "AiAnalysis", purpose: UPSERT_SINGLE)
+  """
+  ✨ Insert or update a single `Invitation` into the table, based on the primary key. Returns the key of the newly inserted or existing updated `Invitation`.
+  """
+  invitation_upsert(
+    """
+    Data object to insert or update if it already exists.
+    """
+    data: Invitation_Data!
+  ): Invitation_KeyOutput! @fdc_generated(from: "Invitation", purpose: UPSERT_SINGLE)
+  """
+  ✨ Insert or update a single `Lead` into the table, based on the primary key. Returns the key of the newly inserted or existing updated `Lead`.
+  """
+  lead_upsert(
+    """
+    Data object to insert or update if it already exists.
+    """
+    data: Lead_Data!
+  ): Lead_KeyOutput! @fdc_generated(from: "Lead", purpose: UPSERT_SINGLE)
+  """
+  ✨ Insert or update a single `LeadNote` into the table, based on the primary key. Returns the key of the newly inserted or existing updated `LeadNote`.
+  """
+  leadNote_upsert(
+    """
+    Data object to insert or update if it already exists.
+    """
+    data: LeadNote_Data!
+  ): LeadNote_KeyOutput! @fdc_generated(from: "LeadNote", purpose: UPSERT_SINGLE)
+  """
+  ✨ Insert or update a single `Meeting` into the table, based on the primary key. Returns the key of the newly inserted or existing updated `Meeting`.
+  """
+  meeting_upsert(
+    """
+    Data object to insert or update if it already exists.
+    """
+    data: Meeting_Data!
+  ): Meeting_KeyOutput! @fdc_generated(from: "Meeting", purpose: UPSERT_SINGLE)
+  """
+  ✨ Insert or update a single `Organization` into the table, based on the primary key. Returns the key of the newly inserted or existing updated `Organization`.
+  """
+  organization_upsert(
+    """
+    Data object to insert or update if it already exists.
+    """
+    data: Organization_Data!
+  ): Organization_KeyOutput! @fdc_generated(from: "Organization", purpose: UPSERT_SINGLE)
+  """
+  ✨ Insert or update a single `OrganizationMember` into the table, based on the primary key. Returns the key of the newly inserted or existing updated `OrganizationMember`.
+  """
+  organizationMember_upsert(
+    """
+    Data object to insert or update if it already exists.
+    """
+    data: OrganizationMember_Data!
+  ): OrganizationMember_KeyOutput! @fdc_generated(from: "OrganizationMember", purpose: UPSERT_SINGLE)
+  """
+  ✨ Insert or update a single `PlatformAdmin` into the table, based on the primary key. Returns the key of the newly inserted or existing updated `PlatformAdmin`.
+  """
+  platformAdmin_upsert(
+    """
+    Data object to insert or update if it already exists.
+    """
+    data: PlatformAdmin_Data!
+  ): PlatformAdmin_KeyOutput! @fdc_generated(from: "PlatformAdmin", purpose: UPSERT_SINGLE)
+  """
+  ✨ Insert or update a single `Project` into the table, based on the primary key. Returns the key of the newly inserted or existing updated `Project`.
+  """
+  project_upsert(
+    """
+    Data object to insert or update if it already exists.
+    """
+    data: Project_Data!
+  ): Project_KeyOutput! @fdc_generated(from: "Project", purpose: UPSERT_SINGLE)
+  """
+  ✨ Insert or update a single `UserProfile` into the table, based on the primary key. Returns the key of the newly inserted or existing updated `UserProfile`.
+  """
+  userProfile_upsert(
+    """
+    Data object to insert or update if it already exists.
+    """
+    data: UserProfile_Data!
+  ): UserProfile_KeyOutput! @fdc_generated(from: "UserProfile", purpose: UPSERT_SINGLE)
+  """
+  ✨ Insert or update a single `UserSecretKey` into the table, based on the primary key. Returns the key of the newly inserted or existing updated `UserSecretKey`.
+  """
+  userSecretKey_upsert(
+    """
+    Data object to insert or update if it already exists.
+    """
+    data: UserSecretKey_Data!
+  ): UserSecretKey_KeyOutput! @fdc_generated(from: "UserSecretKey", purpose: UPSERT_SINGLE)
+  """
+  ✨ Insert or update `ActivityLog` objects into the table, based on the primary key. Returns the key of the newly inserted or existing updated `ActivityLog`.
+  """
+  activityLog_upsertMany(
+    """
+    List of data objects to insert or update if it already exists.
+    """
+    data: [ActivityLog_Data!]!
+  ): [ActivityLog_KeyOutput!]! @fdc_generated(from: "ActivityLog", purpose: UPSERT_MULTIPLE)
+  """
+  ✨ Insert or update `AiAnalysis` objects into the table, based on the primary key. Returns the key of the newly inserted or existing updated `AiAnalysis`.
+  """
+  aiAnalysis_upsertMany(
+    """
+    List of data objects to insert or update if it already exists.
+    """
+    data: [AiAnalysis_Data!]!
+  ): [AiAnalysis_KeyOutput!]! @fdc_generated(from: "AiAnalysis", purpose: UPSERT_MULTIPLE)
+  """
+  ✨ Insert or update `Invitation` objects into the table, based on the primary key. Returns the key of the newly inserted or existing updated `Invitation`.
+  """
+  invitation_upsertMany(
+    """
+    List of data objects to insert or update if it already exists.
+    """
+    data: [Invitation_Data!]!
+  ): [Invitation_KeyOutput!]! @fdc_generated(from: "Invitation", purpose: UPSERT_MULTIPLE)
+  """
+  ✨ Insert or update `Lead` objects into the table, based on the primary key. Returns the key of the newly inserted or existing updated `Lead`.
+  """
+  lead_upsertMany(
+    """
+    List of data objects to insert or update if it already exists.
+    """
+    data: [Lead_Data!]!
+  ): [Lead_KeyOutput!]! @fdc_generated(from: "Lead", purpose: UPSERT_MULTIPLE)
+  """
+  ✨ Insert or update `LeadNote` objects into the table, based on the primary key. Returns the key of the newly inserted or existing updated `LeadNote`.
+  """
+  leadNote_upsertMany(
+    """
+    List of data objects to insert or update if it already exists.
+    """
+    data: [LeadNote_Data!]!
+  ): [LeadNote_KeyOutput!]! @fdc_generated(from: "LeadNote", purpose: UPSERT_MULTIPLE)
+  """
+  ✨ Insert or update `Meeting` objects into the table, based on the primary key. Returns the key of the newly inserted or existing updated `Meeting`.
+  """
+  meeting_upsertMany(
+    """
+    List of data objects to insert or update if it already exists.
+    """
+    data: [Meeting_Data!]!
+  ): [Meeting_KeyOutput!]! @fdc_generated(from: "Meeting", purpose: UPSERT_MULTIPLE)
+  """
+  ✨ Insert or update `Organization` objects into the table, based on the primary key. Returns the key of the newly inserted or existing updated `Organization`.
+  """
+  organization_upsertMany(
+    """
+    List of data objects to insert or update if it already exists.
+    """
+    data: [Organization_Data!]!
+  ): [Organization_KeyOutput!]! @fdc_generated(from: "Organization", purpose: UPSERT_MULTIPLE)
+  """
+  ✨ Insert or update `OrganizationMember` objects into the table, based on the primary key. Returns the key of the newly inserted or existing updated `OrganizationMember`.
+  """
+  organizationMember_upsertMany(
+    """
+    List of data objects to insert or update if it already exists.
+    """
+    data: [OrganizationMember_Data!]!
+  ): [OrganizationMember_KeyOutput!]! @fdc_generated(from: "OrganizationMember", purpose: UPSERT_MULTIPLE)
+  """
+  ✨ Insert or update `PlatformAdmin` objects into the table, based on the primary key. Returns the key of the newly inserted or existing updated `PlatformAdmin`.
+  """
+  platformAdmin_upsertMany(
+    """
+    List of data objects to insert or update if it already exists.
+    """
+    data: [PlatformAdmin_Data!]!
+  ): [PlatformAdmin_KeyOutput!]! @fdc_generated(from: "PlatformAdmin", purpose: UPSERT_MULTIPLE)
+  """
+  ✨ Insert or update `Project` objects into the table, based on the primary key. Returns the key of the newly inserted or existing updated `Project`.
+  """
+  project_upsertMany(
+    """
+    List of data objects to insert or update if it already exists.
+    """
+    data: [Project_Data!]!
+  ): [Project_KeyOutput!]! @fdc_generated(from: "Project", purpose: UPSERT_MULTIPLE)
+  """
+  ✨ Insert or update `UserProfile` objects into the table, based on the primary key. Returns the key of the newly inserted or existing updated `UserProfile`.
+  """
+  userProfile_upsertMany(
+    """
+    List of data objects to insert or update if it already exists.
+    """
+    data: [UserProfile_Data!]!
+  ): [UserProfile_KeyOutput!]! @fdc_generated(from: "UserProfile", purpose: UPSERT_MULTIPLE)
+  """
+  ✨ Insert or update `UserSecretKey` objects into the table, based on the primary key. Returns the key of the newly inserted or existing updated `UserSecretKey`.
+  """
+  userSecretKey_upsertMany(
+    """
+    List of data objects to insert or update if it already exists.
+    """
+    data: [UserSecretKey_Data!]!
+  ): [UserSecretKey_KeyOutput!]! @fdc_generated(from: "UserSecretKey", purpose: UPSERT_MULTIPLE)
+  """
+  ✨ Update a single `ActivityLog` based on `id`, `key` or `first`, setting columns specified in `data`. Returns the key of the updated `ActivityLog` or `null` if not found.
+  """
+  activityLog_update(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: ActivityLog_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: ActivityLog_FirstRow
+
+    """
+    Data object containing fields to be updated.
+    """
+    data: ActivityLog_Data!
+  ): ActivityLog_KeyOutput @fdc_generated(from: "ActivityLog", purpose: UPDATE_SINGLE)
+  """
+  ✨ Update a single `AiAnalysis` based on `id`, `key` or `first`, setting columns specified in `data`. Returns the key of the updated `AiAnalysis` or `null` if not found.
+  """
+  aiAnalysis_update(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: AiAnalysis_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: AiAnalysis_FirstRow
+
+    """
+    Data object containing fields to be updated.
+    """
+    data: AiAnalysis_Data!
+  ): AiAnalysis_KeyOutput @fdc_generated(from: "AiAnalysis", purpose: UPDATE_SINGLE)
+  """
+  ✨ Update a single `Invitation` based on `id`, `key` or `first`, setting columns specified in `data`. Returns the key of the updated `Invitation` or `null` if not found.
+  """
+  invitation_update(
+    """
+    The unique ID of the object.
+    """
+    id: String
+
+    """
+    ✨ `_expr` server value variant of `id` (The unique ID of the object.)
+    """
+    id_expr: String_Expr
+
+    """
+    The key used to identify the object.
+    """
+    key: Invitation_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Invitation_FirstRow
+
+    """
+    Data object containing fields to be updated.
+    """
+    data: Invitation_Data!
+  ): Invitation_KeyOutput @fdc_generated(from: "Invitation", purpose: UPDATE_SINGLE)
+  """
+  ✨ Update a single `Lead` based on `id`, `key` or `first`, setting columns specified in `data`. Returns the key of the updated `Lead` or `null` if not found.
+  """
+  lead_update(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: Lead_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Lead_FirstRow
+
+    """
+    Data object containing fields to be updated.
+    """
+    data: Lead_Data!
+  ): Lead_KeyOutput @fdc_generated(from: "Lead", purpose: UPDATE_SINGLE)
+  """
+  ✨ Update a single `LeadNote` based on `id`, `key` or `first`, setting columns specified in `data`. Returns the key of the updated `LeadNote` or `null` if not found.
+  """
+  leadNote_update(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: LeadNote_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: LeadNote_FirstRow
+
+    """
+    Data object containing fields to be updated.
+    """
+    data: LeadNote_Data!
+  ): LeadNote_KeyOutput @fdc_generated(from: "LeadNote", purpose: UPDATE_SINGLE)
+  """
+  ✨ Update a single `Meeting` based on `id`, `key` or `first`, setting columns specified in `data`. Returns the key of the updated `Meeting` or `null` if not found.
+  """
+  meeting_update(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: Meeting_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Meeting_FirstRow
+
+    """
+    Data object containing fields to be updated.
+    """
+    data: Meeting_Data!
+  ): Meeting_KeyOutput @fdc_generated(from: "Meeting", purpose: UPDATE_SINGLE)
+  """
+  ✨ Update a single `Organization` based on `id`, `key` or `first`, setting columns specified in `data`. Returns the key of the updated `Organization` or `null` if not found.
+  """
+  organization_update(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: Organization_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Organization_FirstRow
+
+    """
+    Data object containing fields to be updated.
+    """
+    data: Organization_Data!
+  ): Organization_KeyOutput @fdc_generated(from: "Organization", purpose: UPDATE_SINGLE)
+  """
+  ✨ Update a single `OrganizationMember` based on `id`, `key` or `first`, setting columns specified in `data`. Returns the key of the updated `OrganizationMember` or `null` if not found.
+  """
+  organizationMember_update(
+    """
+    The key used to identify the object.
+    """
+    key: OrganizationMember_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: OrganizationMember_FirstRow
+
+    """
+    Data object containing fields to be updated.
+    """
+    data: OrganizationMember_Data!
+  ): OrganizationMember_KeyOutput @fdc_generated(from: "OrganizationMember", purpose: UPDATE_SINGLE)
+  """
+  ✨ Update a single `PlatformAdmin` based on `id`, `key` or `first`, setting columns specified in `data`. Returns the key of the updated `PlatformAdmin` or `null` if not found.
+  """
+  platformAdmin_update(
+    """
+    The key used to identify the object.
+    """
+    key: PlatformAdmin_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: PlatformAdmin_FirstRow
+
+    """
+    Data object containing fields to be updated.
+    """
+    data: PlatformAdmin_Data!
+  ): PlatformAdmin_KeyOutput @fdc_generated(from: "PlatformAdmin", purpose: UPDATE_SINGLE)
+  """
+  ✨ Update a single `Project` based on `id`, `key` or `first`, setting columns specified in `data`. Returns the key of the updated `Project` or `null` if not found.
+  """
+  project_update(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: Project_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Project_FirstRow
+
+    """
+    Data object containing fields to be updated.
+    """
+    data: Project_Data!
+  ): Project_KeyOutput @fdc_generated(from: "Project", purpose: UPDATE_SINGLE)
+  """
+  ✨ Update a single `UserProfile` based on `id`, `key` or `first`, setting columns specified in `data`. Returns the key of the updated `UserProfile` or `null` if not found.
+  """
+  userProfile_update(
+    """
+    The key used to identify the object.
+    """
+    key: UserProfile_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: UserProfile_FirstRow
+
+    """
+    Data object containing fields to be updated.
+    """
+    data: UserProfile_Data!
+  ): UserProfile_KeyOutput @fdc_generated(from: "UserProfile", purpose: UPDATE_SINGLE)
+  """
+  ✨ Update a single `UserSecretKey` based on `id`, `key` or `first`, setting columns specified in `data`. Returns the key of the updated `UserSecretKey` or `null` if not found.
+  """
+  userSecretKey_update(
+    """
+    The key used to identify the object.
+    """
+    key: UserSecretKey_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: UserSecretKey_FirstRow
+
+    """
+    Data object containing fields to be updated.
+    """
+    data: UserSecretKey_Data!
+  ): UserSecretKey_KeyOutput @fdc_generated(from: "UserSecretKey", purpose: UPDATE_SINGLE)
+  """
+  ✨ Update `ActivityLog` objects matching `where` conditions (or `all`, if true) according to `data`. Returns the number of rows updated.
+  """
+  activityLog_updateMany(
+    """
+    Filter condition to specify which rows to update.
+    """
+    where: ActivityLog_Filter
+
+    """
+    Set to true to update all rows.
+    """
+    all: Boolean = false
+
+    """
+    Data object containing fields to update.
+    """
+    data: ActivityLog_Data!
+  ): Int! @fdc_generated(from: "ActivityLog", purpose: UPDATE_MULTIPLE)
+  """
+  ✨ Update `AiAnalysis` objects matching `where` conditions (or `all`, if true) according to `data`. Returns the number of rows updated.
+  """
+  aiAnalysis_updateMany(
+    """
+    Filter condition to specify which rows to update.
+    """
+    where: AiAnalysis_Filter
+
+    """
+    Set to true to update all rows.
+    """
+    all: Boolean = false
+
+    """
+    Data object containing fields to update.
+    """
+    data: AiAnalysis_Data!
+  ): Int! @fdc_generated(from: "AiAnalysis", purpose: UPDATE_MULTIPLE)
+  """
+  ✨ Update `Invitation` objects matching `where` conditions (or `all`, if true) according to `data`. Returns the number of rows updated.
+  """
+  invitation_updateMany(
+    """
+    Filter condition to specify which rows to update.
+    """
+    where: Invitation_Filter
+
+    """
+    Set to true to update all rows.
+    """
+    all: Boolean = false
+
+    """
+    Data object containing fields to update.
+    """
+    data: Invitation_Data!
+  ): Int! @fdc_generated(from: "Invitation", purpose: UPDATE_MULTIPLE)
+  """
+  ✨ Update `Lead` objects matching `where` conditions (or `all`, if true) according to `data`. Returns the number of rows updated.
+  """
+  lead_updateMany(
+    """
+    Filter condition to specify which rows to update.
+    """
+    where: Lead_Filter
+
+    """
+    Set to true to update all rows.
+    """
+    all: Boolean = false
+
+    """
+    Data object containing fields to update.
+    """
+    data: Lead_Data!
+  ): Int! @fdc_generated(from: "Lead", purpose: UPDATE_MULTIPLE)
+  """
+  ✨ Update `LeadNote` objects matching `where` conditions (or `all`, if true) according to `data`. Returns the number of rows updated.
+  """
+  leadNote_updateMany(
+    """
+    Filter condition to specify which rows to update.
+    """
+    where: LeadNote_Filter
+
+    """
+    Set to true to update all rows.
+    """
+    all: Boolean = false
+
+    """
+    Data object containing fields to update.
+    """
+    data: LeadNote_Data!
+  ): Int! @fdc_generated(from: "LeadNote", purpose: UPDATE_MULTIPLE)
+  """
+  ✨ Update `Meeting` objects matching `where` conditions (or `all`, if true) according to `data`. Returns the number of rows updated.
+  """
+  meeting_updateMany(
+    """
+    Filter condition to specify which rows to update.
+    """
+    where: Meeting_Filter
+
+    """
+    Set to true to update all rows.
+    """
+    all: Boolean = false
+
+    """
+    Data object containing fields to update.
+    """
+    data: Meeting_Data!
+  ): Int! @fdc_generated(from: "Meeting", purpose: UPDATE_MULTIPLE)
+  """
+  ✨ Update `Organization` objects matching `where` conditions (or `all`, if true) according to `data`. Returns the number of rows updated.
+  """
+  organization_updateMany(
+    """
+    Filter condition to specify which rows to update.
+    """
+    where: Organization_Filter
+
+    """
+    Set to true to update all rows.
+    """
+    all: Boolean = false
+
+    """
+    Data object containing fields to update.
+    """
+    data: Organization_Data!
+  ): Int! @fdc_generated(from: "Organization", purpose: UPDATE_MULTIPLE)
+  """
+  ✨ Update `OrganizationMember` objects matching `where` conditions (or `all`, if true) according to `data`. Returns the number of rows updated.
+  """
+  organizationMember_updateMany(
+    """
+    Filter condition to specify which rows to update.
+    """
+    where: OrganizationMember_Filter
+
+    """
+    Set to true to update all rows.
+    """
+    all: Boolean = false
+
+    """
+    Data object containing fields to update.
+    """
+    data: OrganizationMember_Data!
+  ): Int! @fdc_generated(from: "OrganizationMember", purpose: UPDATE_MULTIPLE)
+  """
+  ✨ Update `PlatformAdmin` objects matching `where` conditions (or `all`, if true) according to `data`. Returns the number of rows updated.
+  """
+  platformAdmin_updateMany(
+    """
+    Filter condition to specify which rows to update.
+    """
+    where: PlatformAdmin_Filter
+
+    """
+    Set to true to update all rows.
+    """
+    all: Boolean = false
+
+    """
+    Data object containing fields to update.
+    """
+    data: PlatformAdmin_Data!
+  ): Int! @fdc_generated(from: "PlatformAdmin", purpose: UPDATE_MULTIPLE)
+  """
+  ✨ Update `Project` objects matching `where` conditions (or `all`, if true) according to `data`. Returns the number of rows updated.
+  """
+  project_updateMany(
+    """
+    Filter condition to specify which rows to update.
+    """
+    where: Project_Filter
+
+    """
+    Set to true to update all rows.
+    """
+    all: Boolean = false
+
+    """
+    Data object containing fields to update.
+    """
+    data: Project_Data!
+  ): Int! @fdc_generated(from: "Project", purpose: UPDATE_MULTIPLE)
+  """
+  ✨ Update `UserProfile` objects matching `where` conditions (or `all`, if true) according to `data`. Returns the number of rows updated.
+  """
+  userProfile_updateMany(
+    """
+    Filter condition to specify which rows to update.
+    """
+    where: UserProfile_Filter
+
+    """
+    Set to true to update all rows.
+    """
+    all: Boolean = false
+
+    """
+    Data object containing fields to update.
+    """
+    data: UserProfile_Data!
+  ): Int! @fdc_generated(from: "UserProfile", purpose: UPDATE_MULTIPLE)
+  """
+  ✨ Update `UserSecretKey` objects matching `where` conditions (or `all`, if true) according to `data`. Returns the number of rows updated.
+  """
+  userSecretKey_updateMany(
+    """
+    Filter condition to specify which rows to update.
+    """
+    where: UserSecretKey_Filter
+
+    """
+    Set to true to update all rows.
+    """
+    all: Boolean = false
+
+    """
+    Data object containing fields to update.
+    """
+    data: UserSecretKey_Data!
+  ): Int! @fdc_generated(from: "UserSecretKey", purpose: UPDATE_MULTIPLE)
+  """
+  ✨ Delete a single `ActivityLog` based on `id`, `key` or `first` and return its key (or `null` if not found).
+  """
+  activityLog_delete(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: ActivityLog_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: ActivityLog_FirstRow
+  ): ActivityLog_KeyOutput @fdc_generated(from: "ActivityLog", purpose: DELETE_SINGLE)
+  """
+  ✨ Delete a single `AiAnalysis` based on `id`, `key` or `first` and return its key (or `null` if not found).
+  """
+  aiAnalysis_delete(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: AiAnalysis_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: AiAnalysis_FirstRow
+  ): AiAnalysis_KeyOutput @fdc_generated(from: "AiAnalysis", purpose: DELETE_SINGLE)
+  """
+  ✨ Delete a single `Invitation` based on `id`, `key` or `first` and return its key (or `null` if not found).
+  """
+  invitation_delete(
+    """
+    The unique ID of the object.
+    """
+    id: String
+
+    """
+    ✨ `_expr` server value variant of `id` (The unique ID of the object.)
+    """
+    id_expr: String_Expr
+
+    """
+    The key used to identify the object.
+    """
+    key: Invitation_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Invitation_FirstRow
+  ): Invitation_KeyOutput @fdc_generated(from: "Invitation", purpose: DELETE_SINGLE)
+  """
+  ✨ Delete a single `Lead` based on `id`, `key` or `first` and return its key (or `null` if not found).
+  """
+  lead_delete(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: Lead_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Lead_FirstRow
+  ): Lead_KeyOutput @fdc_generated(from: "Lead", purpose: DELETE_SINGLE)
+  """
+  ✨ Delete a single `LeadNote` based on `id`, `key` or `first` and return its key (or `null` if not found).
+  """
+  leadNote_delete(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: LeadNote_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: LeadNote_FirstRow
+  ): LeadNote_KeyOutput @fdc_generated(from: "LeadNote", purpose: DELETE_SINGLE)
+  """
+  ✨ Delete a single `Meeting` based on `id`, `key` or `first` and return its key (or `null` if not found).
+  """
+  meeting_delete(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: Meeting_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Meeting_FirstRow
+  ): Meeting_KeyOutput @fdc_generated(from: "Meeting", purpose: DELETE_SINGLE)
+  """
+  ✨ Delete a single `Organization` based on `id`, `key` or `first` and return its key (or `null` if not found).
+  """
+  organization_delete(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: Organization_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Organization_FirstRow
+  ): Organization_KeyOutput @fdc_generated(from: "Organization", purpose: DELETE_SINGLE)
+  """
+  ✨ Delete a single `OrganizationMember` based on `id`, `key` or `first` and return its key (or `null` if not found).
+  """
+  organizationMember_delete(
+    """
+    The key used to identify the object.
+    """
+    key: OrganizationMember_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: OrganizationMember_FirstRow
+  ): OrganizationMember_KeyOutput @fdc_generated(from: "OrganizationMember", purpose: DELETE_SINGLE)
+  """
+  ✨ Delete a single `PlatformAdmin` based on `id`, `key` or `first` and return its key (or `null` if not found).
+  """
+  platformAdmin_delete(
+    """
+    The key used to identify the object.
+    """
+    key: PlatformAdmin_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: PlatformAdmin_FirstRow
+  ): PlatformAdmin_KeyOutput @fdc_generated(from: "PlatformAdmin", purpose: DELETE_SINGLE)
+  """
+  ✨ Delete a single `Project` based on `id`, `key` or `first` and return its key (or `null` if not found).
+  """
+  project_delete(
+    """
+    The unique ID of the object.
+    """
+    id: UUID
+
+    """
+    The key used to identify the object.
+    """
+    key: Project_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: Project_FirstRow
+  ): Project_KeyOutput @fdc_generated(from: "Project", purpose: DELETE_SINGLE)
+  """
+  ✨ Delete a single `UserProfile` based on `id`, `key` or `first` and return its key (or `null` if not found).
+  """
+  userProfile_delete(
+    """
+    The key used to identify the object.
+    """
+    key: UserProfile_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: UserProfile_FirstRow
+  ): UserProfile_KeyOutput @fdc_generated(from: "UserProfile", purpose: DELETE_SINGLE)
+  """
+  ✨ Delete a single `UserSecretKey` based on `id`, `key` or `first` and return its key (or `null` if not found).
+  """
+  userSecretKey_delete(
+    """
+    The key used to identify the object.
+    """
+    key: UserSecretKey_Key
+
+    """
+    Fetch the first row based on the filters and ordering.
+    """
+    first: UserSecretKey_FirstRow
+  ): UserSecretKey_KeyOutput @fdc_generated(from: "UserSecretKey", purpose: DELETE_SINGLE)
+  """
+  ✨ Delete `ActivityLog` objects matching `where` conditions (or `all`, if true). Returns the number of rows deleted.
+  """
+  activityLog_deleteMany(
+    """
+    Filter condition to specify which rows to delete.
+    """
+    where: ActivityLog_Filter
+
+    """
+    Set to true to delete all rows.
+    """
+    all: Boolean = false
+  ): Int! @fdc_generated(from: "ActivityLog", purpose: DELETE_MULTIPLE)
+  """
+  ✨ Delete `AiAnalysis` objects matching `where` conditions (or `all`, if true). Returns the number of rows deleted.
+  """
+  aiAnalysis_deleteMany(
+    """
+    Filter condition to specify which rows to delete.
+    """
+    where: AiAnalysis_Filter
+
+    """
+    Set to true to delete all rows.
+    """
+    all: Boolean = false
+  ): Int! @fdc_generated(from: "AiAnalysis", purpose: DELETE_MULTIPLE)
+  """
+  ✨ Delete `Invitation` objects matching `where` conditions (or `all`, if true). Returns the number of rows deleted.
+  """
+  invitation_deleteMany(
+    """
+    Filter condition to specify which rows to delete.
+    """
+    where: Invitation_Filter
+
+    """
+    Set to true to delete all rows.
+    """
+    all: Boolean = false
+  ): Int! @fdc_generated(from: "Invitation", purpose: DELETE_MULTIPLE)
+  """
+  ✨ Delete `Lead` objects matching `where` conditions (or `all`, if true). Returns the number of rows deleted.
+  """
+  lead_deleteMany(
+    """
+    Filter condition to specify which rows to delete.
+    """
+    where: Lead_Filter
+
+    """
+    Set to true to delete all rows.
+    """
+    all: Boolean = false
+  ): Int! @fdc_generated(from: "Lead", purpose: DELETE_MULTIPLE)
+  """
+  ✨ Delete `LeadNote` objects matching `where` conditions (or `all`, if true). Returns the number of rows deleted.
+  """
+  leadNote_deleteMany(
+    """
+    Filter condition to specify which rows to delete.
+    """
+    where: LeadNote_Filter
+
+    """
+    Set to true to delete all rows.
+    """
+    all: Boolean = false
+  ): Int! @fdc_generated(from: "LeadNote", purpose: DELETE_MULTIPLE)
+  """
+  ✨ Delete `Meeting` objects matching `where` conditions (or `all`, if true). Returns the number of rows deleted.
+  """
+  meeting_deleteMany(
+    """
+    Filter condition to specify which rows to delete.
+    """
+    where: Meeting_Filter
+
+    """
+    Set to true to delete all rows.
+    """
+    all: Boolean = false
+  ): Int! @fdc_generated(from: "Meeting", purpose: DELETE_MULTIPLE)
+  """
+  ✨ Delete `Organization` objects matching `where` conditions (or `all`, if true). Returns the number of rows deleted.
+  """
+  organization_deleteMany(
+    """
+    Filter condition to specify which rows to delete.
+    """
+    where: Organization_Filter
+
+    """
+    Set to true to delete all rows.
+    """
+    all: Boolean = false
+  ): Int! @fdc_generated(from: "Organization", purpose: DELETE_MULTIPLE)
+  """
+  ✨ Delete `OrganizationMember` objects matching `where` conditions (or `all`, if true). Returns the number of rows deleted.
+  """
+  organizationMember_deleteMany(
+    """
+    Filter condition to specify which rows to delete.
+    """
+    where: OrganizationMember_Filter
+
+    """
+    Set to true to delete all rows.
+    """
+    all: Boolean = false
+  ): Int! @fdc_generated(from: "OrganizationMember", purpose: DELETE_MULTIPLE)
+  """
+  ✨ Delete `PlatformAdmin` objects matching `where` conditions (or `all`, if true). Returns the number of rows deleted.
+  """
+  platformAdmin_deleteMany(
+    """
+    Filter condition to specify which rows to delete.
+    """
+    where: PlatformAdmin_Filter
+
+    """
+    Set to true to delete all rows.
+    """
+    all: Boolean = false
+  ): Int! @fdc_generated(from: "PlatformAdmin", purpose: DELETE_MULTIPLE)
+  """
+  ✨ Delete `Project` objects matching `where` conditions (or `all`, if true). Returns the number of rows deleted.
+  """
+  project_deleteMany(
+    """
+    Filter condition to specify which rows to delete.
+    """
+    where: Project_Filter
+
+    """
+    Set to true to delete all rows.
+    """
+    all: Boolean = false
+  ): Int! @fdc_generated(from: "Project", purpose: DELETE_MULTIPLE)
+  """
+  ✨ Delete `UserProfile` objects matching `where` conditions (or `all`, if true). Returns the number of rows deleted.
+  """
+  userProfile_deleteMany(
+    """
+    Filter condition to specify which rows to delete.
+    """
+    where: UserProfile_Filter
+
+    """
+    Set to true to delete all rows.
+    """
+    all: Boolean = false
+  ): Int! @fdc_generated(from: "UserProfile", purpose: DELETE_MULTIPLE)
+  """
+  ✨ Delete `UserSecretKey` objects matching `where` conditions (or `all`, if true). Returns the number of rows deleted.
+  """
+  userSecretKey_deleteMany(
+    """
+    Filter condition to specify which rows to delete.
+    """
+    where: UserSecretKey_Filter
+
+    """
+    Set to true to delete all rows.
+    """
+    all: Boolean = false
+  ): Int! @fdc_generated(from: "UserSecretKey", purpose: DELETE_MULTIPLE)
+}

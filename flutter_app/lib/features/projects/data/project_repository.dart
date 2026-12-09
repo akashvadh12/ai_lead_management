@@ -1,40 +1,90 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:convert';
 
-import '../../../app/app_config.dart';
 import '../../../core/firebase/callable_client.dart';
-import '../../../core/firebase/firestore_cascade.dart';
+import '../../../core/utils/firestore_utils.dart';
+import '../../../generated/dataconnect/default.dart';
 import '../domain/project.dart';
 
-/// Project persistence. Projects live under their lead; organisation-wide
-/// lists use a collection-group query filtered by `organizationId` (rules
-/// verify membership from that field).
+/// Project persistence backed by Firebase SQL Connect + Cloud Functions.
 class ProjectRepository {
-  ProjectRepository(this._db, this._callable, {bool? useCloudFunctions})
-      : _useFunctions = useCloudFunctions ?? AppConfig.cloudFunctionsEnabled;
+  ProjectRepository(this._callable, [DefaultConnector? connector]) : _connector = connector;
 
-  final FirebaseFirestore _db;
   final CallableClient _callable;
-  final bool _useFunctions;
+  final DefaultConnector? _connector;
 
-  CollectionReference<Map<String, dynamic>> _projects(String orgId, String leadId) =>
-      _db.collection('organizations').doc(orgId).collection('leads').doc(leadId).collection('projects');
+  DefaultConnector get _dc => _connector ?? DefaultConnector.instance;
 
-  /// Organisation-wide project query. Members without `projects.view` can only
-  /// list projects they are assigned to, so the query must be constrained the
-  /// same way the Security Rules are.
-  Query<Map<String, dynamic>> buildOrgQuery({
-    required String orgId,
-    required String uid,
-    required bool canViewAll,
-    ProjectStatus? status,
-    required int limit,
-  }) {
-    Query<Map<String, dynamic>> query =
-        _db.collectionGroup('projects').where('organizationId', isEqualTo: orgId);
-    if (!canViewAll) query = query.where('assignedTeam', arrayContains: uid);
-    if (status != null) query = query.where('status', isEqualTo: status.key);
-    return query.orderBy('updatedAt', descending: true).limit(limit);
-  }
+  Project _fromOrgRow(ListOrgProjectsProjects r) => Project(
+        id: r.id,
+        organizationId: r.organizationId,
+        leadId: r.leadId,
+        leadName: r.leadName,
+        name: r.name,
+        description: r.description,
+        category: ProjectCategory.fromKey(r.category),
+        status: ProjectStatus.fromKey(r.status),
+        objectives: r.objectives,
+        scope: r.scope,
+        deliverables: r.deliverables,
+        budget: r.budget,
+        currency: r.currency,
+        timeline: r.timeline,
+        technologies: decodeStringList(r.technologiesJson),
+        assignedTeam: decodeStringList(r.assignedTeamJson),
+        overview: r.overview,
+        overviewVersion: r.overviewVersion,
+        createdBy: r.createdBy,
+        createdAt: r.createdAt.toDateTime(),
+        updatedAt: r.updatedAt.toDateTime(),
+      );
+
+  Project _fromLeadRow(ListLeadProjectsProjects r) => Project(
+        id: r.id,
+        organizationId: r.organizationId,
+        leadId: r.leadId,
+        leadName: r.leadName,
+        name: r.name,
+        description: r.description,
+        category: ProjectCategory.fromKey(r.category),
+        status: ProjectStatus.fromKey(r.status),
+        objectives: r.objectives,
+        scope: r.scope,
+        deliverables: r.deliverables,
+        budget: r.budget,
+        currency: r.currency,
+        timeline: r.timeline,
+        technologies: decodeStringList(r.technologiesJson),
+        assignedTeam: decodeStringList(r.assignedTeamJson),
+        overview: r.overview,
+        overviewVersion: r.overviewVersion,
+        createdBy: r.createdBy,
+        createdAt: r.createdAt.toDateTime(),
+        updatedAt: r.updatedAt.toDateTime(),
+      );
+
+  Project _fromSingle(GetProjectProject r) => Project(
+        id: r.id,
+        organizationId: r.organizationId,
+        leadId: r.leadId,
+        leadName: r.leadName,
+        name: r.name,
+        description: r.description,
+        category: ProjectCategory.fromKey(r.category),
+        status: ProjectStatus.fromKey(r.status),
+        objectives: r.objectives,
+        scope: r.scope,
+        deliverables: r.deliverables,
+        budget: r.budget,
+        currency: r.currency,
+        timeline: r.timeline,
+        technologies: decodeStringList(r.technologiesJson),
+        assignedTeam: decodeStringList(r.assignedTeamJson),
+        overview: r.overview,
+        overviewVersion: r.overviewVersion,
+        createdBy: r.createdBy,
+        createdAt: r.createdAt.toDateTime(),
+        updatedAt: r.updatedAt.toDateTime(),
+      );
 
   Stream<List<Project>> watchOrgProjects({
     required String orgId,
@@ -43,28 +93,38 @@ class ProjectRepository {
     ProjectStatus? status,
     required int limit,
   }) =>
-      buildOrgQuery(orgId: orgId, uid: uid, canViewAll: canViewAll, status: status, limit: limit)
-          .snapshots()
-          .map((s) => s.docs.map((d) => Project.fromMap(d.id, d.data())).toList());
+      watchSql<List<Project>>(() async {
+        final res = await _dc.listOrgProjects(organizationId: orgId).execute();
+        return res.data.projects
+            .map(_fromOrgRow)
+            .where((p) => canViewAll || p.assignedTeam.contains(uid))
+            .where((p) => status == null || p.status == status)
+            .take(limit)
+            .toList();
+      }, const ['projects']);
 
   Stream<List<Project>> watchLeadProjects({
     required String orgId,
     required String leadId,
     required String uid,
     required bool canViewAll,
-  }) {
-    Query<Map<String, dynamic>> query = _projects(orgId, leadId);
-    if (!canViewAll) query = query.where('assignedTeam', arrayContains: uid);
-    return query
-        .orderBy('createdAt', descending: true)
-        .snapshots()
-        .map((s) => s.docs.map((d) => Project.fromMap(d.id, d.data())).toList());
-  }
+  }) =>
+      watchSql<List<Project>>(() async {
+        final res = await _dc.listLeadProjects(leadId: leadId).execute();
+        return res.data.projects
+            .map(_fromLeadRow)
+            .where((p) => p.organizationId == orgId)
+            .where((p) => canViewAll || p.assignedTeam.contains(uid))
+            .toList();
+      }, const ['projects']);
 
-  Stream<Project?> watchProject(String orgId, String leadId, String projectId) => _projects(orgId, leadId)
-      .doc(projectId)
-      .snapshots()
-      .map((s) => s.exists ? Project.fromMap(s.id, s.data()!) : null);
+  Stream<Project?> watchProject(String orgId, String leadId, String projectId) =>
+      watchSql<Project?>(() async {
+        final res = await _dc.getProject(id: projectId).execute();
+        final row = res.data.project;
+        if (row == null || row.organizationId != orgId) return null;
+        return _fromSingle(row);
+      }, const ['projects']);
 
   Future<String> createProject({
     required String orgId,
@@ -73,21 +133,26 @@ class ProjectRepository {
     required String uid,
     required ProjectInput input,
   }) async {
-    final ref = _projects(orgId, leadId).doc();
-    await ref.set({
-      ...input.toMap(),
-      'organizationId': orgId,
-      'leadId': leadId,
-      'leadName': leadName,
-      'assignedTeam': <String>[],
-      'overview': '',
-      'overviewVersion': 0,
-      'createdBy': uid,
-      'createdAt': FieldValue.serverTimestamp(),
-      'updatedBy': uid,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-    return ref.id;
+    final res = await _dc
+        .createProject(
+          organizationId: orgId,
+          leadId: leadId,
+          leadName: leadName,
+          name: input.name.trim(),
+          description: input.description.trim(),
+          category: input.category.key,
+          status: input.status.key,
+          objectives: input.objectives.trim(),
+          scope: input.scope.trim(),
+          deliverables: input.deliverables.trim(),
+          currency: input.currency,
+          timeline: input.timeline.trim(),
+          technologiesJson: jsonEncode(input.technologies),
+        )
+        .budget(input.budget?.toDouble())
+        .execute();
+    SqlSyncBus.instance.notify('projects');
+    return res.data.project_insert.id;
   }
 
   Future<void> updateProject({
@@ -96,12 +161,22 @@ class ProjectRepository {
     required String projectId,
     required String uid,
     required ProjectInput input,
-  }) =>
-      _projects(orgId, leadId).doc(projectId).update({
-        ...input.toMap(),
-        'updatedBy': uid,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+  }) async {
+    final builder = _dc.updateProject(id: projectId)
+      ..name(input.name.trim())
+      ..description(input.description.trim())
+      ..category(input.category.key)
+      ..status(input.status.key)
+      ..objectives(input.objectives.trim())
+      ..scope(input.scope.trim())
+      ..deliverables(input.deliverables.trim())
+      ..budget(input.budget?.toDouble())
+      ..currency(input.currency)
+      ..timeline(input.timeline.trim())
+      ..technologiesJson(jsonEncode(input.technologies));
+    await builder.execute();
+    SqlSyncBus.instance.notify('projects');
+  }
 
   Future<void> setTeam({
     required String orgId,
@@ -109,23 +184,17 @@ class ProjectRepository {
     required String projectId,
     required String uid,
     required List<String> memberIds,
-  }) =>
-      _projects(orgId, leadId).doc(projectId).update({
-        'assignedTeam': memberIds.toSet().toList(),
-        'updatedBy': uid,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+  }) async {
+    final builder = _dc.updateProject(id: projectId)
+      ..assignedTeamJson(jsonEncode(memberIds.toSet().toList()));
+    await builder.execute();
+    SqlSyncBus.instance.notify('projects');
+  }
 
-  /// Deletes the project and its AI analyses: via the `deleteProject`
-  /// function when Cloud Functions are deployed, otherwise client-side
-  /// (analyses first, then the project, as the rules expect).
   Future<void> deleteProject({required String orgId, required String leadId, required String projectId}) async {
-    if (_useFunctions) {
-      await _callable.call('deleteProject', {'organizationId': orgId, 'leadId': leadId, 'projectId': projectId});
-      return;
-    }
-    final project = _projects(orgId, leadId).doc(projectId);
-    final analyses = await project.collection('aiAnalyses').get();
-    await deleteInBatches(_db, [...analyses.docs.map((d) => d.reference), project]);
+    await _callable.call('deleteProject', {'organizationId': orgId, 'leadId': leadId, 'projectId': projectId});
+    SqlSyncBus.instance.notify('projects');
+    SqlSyncBus.instance.notify('analyses');
+    SqlSyncBus.instance.notify('activity');
   }
 }

@@ -1,8 +1,10 @@
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
-import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
+import { connectDataConnectEmulator, getDataConnect } from 'firebase/data-connect';
 import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
+import { connectStorageEmulator, getStorage } from 'firebase/storage';
 
+import { connectorConfig } from '@/dataconnect-generated';
 import { AppConfig } from './config';
 
 const firebaseConfig = {
@@ -11,21 +13,25 @@ const firebaseConfig = {
   projectId:
     import.meta.env.VITE_FIREBASE_PROJECT_ID ||
     (AppConfig.useEmulator ? 'demo-lead-intel' : 'ai-lead-management-14396'),
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'ai-lead-management-14396.firebasestorage.app',
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ||
+    (AppConfig.useEmulator ? 'demo-lead-intel.appspot.com' : 'ai-lead-management-14396.firebasestorage.app'),
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '919373959224',
   appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:919373959224:web:e7f415d87e83c83a7756cd',
 };
 
 export const firebaseApp = initializeApp(firebaseConfig);
 export const auth = getAuth(firebaseApp);
-export const db = getFirestore(firebaseApp);
+export const dataConnect = getDataConnect(firebaseApp, connectorConfig);
 export const functions = getFunctions(firebaseApp, AppConfig.functionsRegion);
+export const storage = getStorage(firebaseApp);
 
 if (AppConfig.useEmulator) {
   const host = AppConfig.emulatorHost;
   connectAuthEmulator(auth, `http://${host}:${AppConfig.emulatorPorts.auth}`, {
     disableWarnings: true,
   });
-  connectFirestoreEmulator(db, host, AppConfig.emulatorPorts.firestore);
+  connectDataConnectEmulator(dataConnect, host, AppConfig.emulatorPorts.dataConnect);
   connectFunctionsEmulator(functions, host, AppConfig.emulatorPorts.functions);
+  connectStorageEmulator(storage, host, AppConfig.emulatorPorts.storage);
 }
