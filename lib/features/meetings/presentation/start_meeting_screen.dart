@@ -588,6 +588,7 @@ class _RecordingView extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
+                      flex: 2,
                       child: OutlinedButton.icon(
                         onPressed: onPause,
                         style: OutlinedButton.styleFrom(
@@ -601,6 +602,7 @@ class _RecordingView extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
+                      flex: 3,
                       child: DecoratedBox(
                         decoration: const BoxDecoration(
                           gradient: AppPalette.actionGradient,

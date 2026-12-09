@@ -11,13 +11,19 @@ import '../features/organizations/presentation/organization_cubit.dart';
 import 'app_config.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
+import 'theme/system_bars.dart';
 import 'theme/theme_cubit.dart';
 
 /// Root widget. State management: Cubits (flutter_bloc). Global Cubits:
 /// [ThemeCubit], [SessionCubit] (auth) and [OrganizationCubit] (active org +
 /// permissions). Feature Cubits are created per screen with BlocProvider.
 class App extends StatefulWidget {
-  const App({super.key, required this.status, required this.preferences, this.dependencies});
+  const App({
+    super.key,
+    required this.status,
+    required this.preferences,
+    this.dependencies,
+  });
 
   final FirebaseStatus status;
   final SharedPreferences preferences;
@@ -77,6 +83,8 @@ class _AppState extends State<App> {
                 theme: AppTheme.light(),
                 darkTheme: AppTheme.dark(),
                 themeMode: themeMode,
+                builder: (context, child) =>
+                    AppSystemBars(child: child ?? const SizedBox.shrink()),
                 home: SetupRequiredScreen(error: widget.status.error),
               ),
             )
@@ -95,12 +103,15 @@ class _AppState extends State<App> {
                     themeMode: themeMode,
                     routerConfig: router,
                     builder: (context, child) {
-                      if (!widget.status.usingEmulator || child == null) return child ?? const SizedBox.shrink();
+                      final app = AppSystemBars(
+                        child: child ?? const SizedBox.shrink(),
+                      );
+                      if (!widget.status.usingEmulator) return app;
                       return Banner(
                         message: 'EMULATOR',
                         location: BannerLocation.topEnd,
                         color: Colors.deepOrange,
-                        child: child,
+                        child: app,
                       );
                     },
                   ),

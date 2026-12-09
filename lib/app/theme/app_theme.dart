@@ -115,6 +115,8 @@ class AppTheme {
     final md = BorderRadius.circular(radiusMd);
     final cardColor = scheme.surfaceContainerLow;
     final inputFill = isDark ? scheme.surfaceContainer : Colors.white;
+    // One colour for the page, the app bar and the system bars.
+    final bodyColor = isDark ? scheme.surface : const Color(0xFFEDEDF5);
 
     OutlineInputBorder border(Color color, [double width = 1]) =>
         OutlineInputBorder(borderRadius: sm, borderSide: BorderSide(color: color, width: width));
@@ -125,7 +127,7 @@ class AppTheme {
       colorScheme: scheme,
       textTheme: text,
       // Soft neumorph reads best on a slightly inset canvas.
-      scaffoldBackgroundColor: isDark ? scheme.surface : const Color(0xFFEDEDF5),
+      scaffoldBackgroundColor: bodyColor,
       canvasColor: scheme.surface,
       splashFactory: InkSparkle.splashFactory,
       visualDensity: VisualDensity.standard,
@@ -134,7 +136,7 @@ class AppTheme {
         centerTitle: false,
         elevation: 0,
         scrolledUnderElevation: 0,
-        backgroundColor: scheme.surface,
+        backgroundColor: bodyColor,
         surfaceTintColor: Colors.transparent,
         foregroundColor: scheme.onSurface,
         titleTextStyle: text.titleLarge?.copyWith(fontSize: 20),
