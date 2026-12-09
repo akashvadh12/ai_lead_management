@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_stage.dart';
+import '../../../app/theme/neo.dart';
 import '../../../core/state/view_state.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../leads/data/lead_repository.dart';
 import '../../leads/domain/lead.dart';
@@ -141,7 +142,8 @@ class _ProjectFormState extends State<_ProjectForm> {
 
   @override
   Widget build(BuildContext context) {
-    const gap = SizedBox(height: 16);
+    final theme = Theme.of(context);
+    const gap = SizedBox(height: 14);
     return Scaffold(
       appBar: AppBar(title: Text(_isEdit ? 'Edit project' : 'New project')),
       body: Form(
@@ -150,17 +152,65 @@ class _ProjectFormState extends State<_ProjectForm> {
           child: ListView(
             padding: scrollPadding(context, const EdgeInsets.all(16)),
             children: [
-              InfoRow(icon: Icons.person_outline, label: 'Lead', value: widget.leadName),
-              gap,
-              TextFormField(
-                controller: _name,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(labelText: 'Project name *', helperText: 'e.g. Hospital Website'),
-                validator: (v) => Validators.required(v, field: 'Project name') ?? Validators.maxLength(v, 200),
+              NeoCard(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Icon(Icons.person_outline, color: theme.colorScheme.primary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Lead', style: theme.textTheme.labelSmall),
+                          Text(widget.leadName, style: theme.textTheme.titleSmall),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              gap,
-              _multiline(_description, 'Description', 5000),
-              gap,
+              const SizedBox(height: 16),
+              NeoCard(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('Project', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 4),
+                    Text('Name and a short description are enough to start.', style: theme.textTheme.bodySmall),
+                    gap,
+                    TextFormField(
+                      controller: _name,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        labelText: 'Project name *',
+                        hintText: 'e.g. Hospital Website',
+                        prefixIcon: Icon(Icons.folder_outlined),
+                      ),
+                      validator: (v) => Validators.required(v, field: 'Project name') ?? Validators.maxLength(v, 200),
+                    ),
+                    gap,
+                    TextFormField(
+                      controller: _description,
+                      minLines: 3,
+                      maxLines: 6,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        labelText: 'Description',
+                        hintText: 'What is this project about?',
+                        alignLabelWithHint: true,
+                        prefixIcon: Padding(
+                          padding: EdgeInsets.only(bottom: 48),
+                          child: Icon(Icons.notes_outlined),
+                        ),
+                      ),
+                      validator: (v) => Validators.maxLength(v, 5000),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
               _MoreDetails(
                 initiallyExpanded: _isEdit,
                 children: [
@@ -245,24 +295,25 @@ class _ProjectFormState extends State<_ProjectForm> {
       );
 }
 
-/// Optional fields, collapsed by default so the form stays short.
 class _MoreDetails extends StatelessWidget {
   const _MoreDetails({required this.children, this.initiallyExpanded = false});
   final List<Widget> children;
   final bool initiallyExpanded;
 
   @override
-  Widget build(BuildContext context) => Card(
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        child: ExpansionTile(
-          initiallyExpanded: initiallyExpanded,
-          maintainState: true,
-          leading: const Icon(Icons.tune_rounded),
-          title: const Text('More details'),
-          subtitle: const Text('Category, status, scope, budget, timeline…'),
-          childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          children: children,
+  Widget build(BuildContext context) => NeoCard(
+        padding: EdgeInsets.zero,
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            initiallyExpanded: initiallyExpanded,
+            maintainState: true,
+            leading: const Icon(Icons.tune_rounded),
+            title: const Text('More details'),
+            subtitle: const Text('Category, status, scope, budget, timeline…'),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            children: children,
+          ),
         ),
       );
 }

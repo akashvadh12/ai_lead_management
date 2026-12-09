@@ -125,8 +125,6 @@ class _LeadDetailsView extends StatelessWidget {
               lead: lead,
               onOpenProfile: () => _showProfileSheet(context),
             ),
-            const SizedBox(height: 8),
-            _ContactActions(lead: lead),
             const SizedBox(height: 20),
             _ProjectsSection(lead: lead),
             const SizedBox(height: 16),
@@ -314,6 +312,8 @@ class _LeadProfileSheet extends StatelessWidget {
             if (lead.archived) const StatusChip(label: 'Archived', color: AppPalette.slate),
           ]),
           const SizedBox(height: 16),
+          _ContactActions(lead: lead),
+          const SizedBox(height: 16),
           SectionCard(
             title: 'Client information',
             child: Column(children: [
@@ -433,17 +433,10 @@ class _ProjectsSection extends StatelessWidget {
             data: (projects) => projects.isEmpty
                 ? NeoCard(
                     padding: const EdgeInsets.all(20),
-                    child: EmptyState(
+                    child: const EmptyState(
                       icon: Icons.folder_open,
                       title: 'No projects yet',
-                      message: 'A lead can have multiple projects, e.g. a website and a mobile app.',
-                      action: canCreate && !lead.archived
-                          ? FilledButton.icon(
-                              onPressed: () => context.push(AppRoutes.newProject(lead.id)),
-                              icon: const Icon(Icons.add),
-                              label: const Text('Create project'),
-                            )
-                          : null,
+                      message: 'Use New above to add a project for this lead.',
                     ),
                   )
                 : Column(children: [

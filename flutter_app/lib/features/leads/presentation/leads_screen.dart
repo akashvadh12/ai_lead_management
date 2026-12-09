@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_stage.dart';
+import '../../../app/theme/neo.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/state_views.dart';
@@ -74,7 +75,7 @@ class _LeadsViewState extends State<_LeadsView> {
       ),
       floatingActionButton: canCreate
           ? FloatingActionButton.extended(
-              onPressed: () => context.go('${AppRoutes.leads}/new'),
+              onPressed: () => context.push('${AppRoutes.leads}/new'),
               icon: const Icon(Icons.add),
               label: const Text('New lead'),
             )
@@ -259,8 +260,15 @@ class _ActiveFilters extends StatelessWidget {
     );
   }
 
-  Widget _chip(String label, VoidCallback onRemove) =>
-      Padding(padding: const EdgeInsets.only(right: 8), child: InputChip(label: Text(label), onDeleted: onRemove));
+  Widget _chip(String label, VoidCallback onRemove) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: InputChip(
+          avatar: const Icon(Icons.filter_alt_outlined, size: 16),
+          label: Text(label),
+          onDeleted: onRemove,
+          visualDensity: VisualDensity.compact,
+        ),
+      );
 }
 
 class _FilterSheet extends StatefulWidget {
@@ -278,51 +286,83 @@ class _FilterSheetState extends State<_FilterSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Filter leads', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 16),
-            Text('Status', style: theme.textTheme.titleSmall),
-            Wrap(spacing: 8, children: [
-              for (final s in LeadStatus.values)
-                ChoiceChip(
-                  label: Text(s.label),
-                  selected: _filter.status == s,
-                  onSelected: (on) => setState(() => _filter = _filter.copyWith(status: () => on ? s : null)),
-                ),
-            ]),
-            const SizedBox(height: 16),
-            Text('Priority', style: theme.textTheme.titleSmall),
-            Wrap(spacing: 8, children: [
-              for (final p in LeadPriority.values)
-                ChoiceChip(
-                  label: Text(p.label),
-                  selected: _filter.priority == p,
-                  onSelected: (on) => setState(() => _filter = _filter.copyWith(priority: () => on ? p : null)),
-                ),
-            ]),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<String?>(
-              initialValue: _filter.assignedTo,
-              decoration: const InputDecoration(labelText: 'Assigned to'),
-              items: [
-                const DropdownMenuItem<String?>(value: null, child: Text('Anyone')),
-                for (final m in widget.members) DropdownMenuItem<String?>(value: m.$1, child: Text(m.$2)),
+            Row(
+              children: [
+                Icon(Icons.tune_rounded, color: scheme.primary),
+                const SizedBox(width: 10),
+                Expanded(child: Text('Filter leads', style: theme.textTheme.titleLarge)),
               ],
-              onChanged: (v) => setState(() => _filter = _filter.copyWith(assignedTo: () => v)),
+            ),
+            const SizedBox(height: 8),
+            Text('Narrow the list by status, priority or assignee.', style: theme.textTheme.bodySmall),
+            const SizedBox(height: 20),
+            _FilterBlock(
+              title: 'Status',
+              icon: Icons.flag_outlined,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final s in LeadStatus.values)
+                    FilterChip(
+                      avatar: Icon(Icons.circle, size: 10, color: scheme.primary),
+                      label: Text(s.label),
+                      selected: _filter.status == s,
+                      showCheckmark: false,
+                      onSelected: (on) => setState(() => _filter = _filter.copyWith(status: () => on ? s : null)),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            _FilterBlock(
+              title: 'Priority',
+              icon: Icons.priority_high_rounded,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final p in LeadPriority.values)
+                    FilterChip(
+                      label: Text(p.label),
+                      selected: _filter.priority == p,
+                      showCheckmark: false,
+                      onSelected: (on) => setState(() => _filter = _filter.copyWith(priority: () => on ? p : null)),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            _FilterBlock(
+              title: 'Assignee',
+              icon: Icons.person_outline,
+              child: DropdownButtonFormField<String?>(
+                initialValue: _filter.assignedTo,
+                decoration: const InputDecoration(hintText: 'Anyone', isDense: true),
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('Anyone')),
+                  for (final m in widget.members) DropdownMenuItem<String?>(value: m.$1, child: Text(m.$2)),
+                ],
+                onChanged: (v) => setState(() => _filter = _filter.copyWith(assignedTo: () => v)),
+              ),
             ),
             const SizedBox(height: 8),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Show archived leads'),
+              secondary: Icon(Icons.archive_outlined, color: scheme.onSurfaceVariant),
+              title: const Text('Show archived'),
+              subtitle: const Text('Include leads that were archived'),
               value: _filter.archived,
               onChanged: (v) => setState(() => _filter = _filter.copyWith(archived: v)),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             Row(
               children: [
                 Expanded(
@@ -333,12 +373,45 @@ class _FilterSheetState extends State<_FilterSheet> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: FilledButton(onPressed: () => Navigator.of(context).pop(_filter), child: const Text('Apply')),
+                  child: FilledButton.icon(
+                    onPressed: () => Navigator.of(context).pop(_filter),
+                    icon: const Icon(Icons.check),
+                    label: const Text('Apply'),
+                  ),
                 ),
               ],
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _FilterBlock extends StatelessWidget {
+  const _FilterBlock({required this.title, required this.icon, required this.child});
+  final String title;
+  final IconData icon;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return NeoCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: theme.colorScheme.primary),
+              const SizedBox(width: 8),
+              Text(title, style: theme.textTheme.titleSmall),
+            ],
+          ),
+          const SizedBox(height: 10),
+          child,
+        ],
       ),
     );
   }

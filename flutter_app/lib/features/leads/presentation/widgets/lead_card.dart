@@ -9,6 +9,7 @@ import '../../../../shared/widgets/common.dart';
 import '../../domain/lead.dart';
 import 'lead_ui.dart';
 
+/// Compact lead row for the list.
 class LeadCard extends StatelessWidget {
   const LeadCard({super.key, required this.lead});
   final Lead lead;
@@ -21,29 +22,24 @@ class LeadCard extends StatelessWidget {
       if (lead.contactPerson.isNotEmpty) lead.contactPerson,
     ].join(' · ');
     return NeoCard(
-      onTap: () => context.go(AppRoutes.lead(lead.id)),
-      padding: const EdgeInsets.all(14),
+      onTap: () => context.push(AppRoutes.lead(lead.id)),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Row(
         children: [
-          NameAvatar(name: lead.name),
-          const SizedBox(width: 12),
+          NameAvatar(name: lead.name, radius: 18),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(lead.name, style: theme.textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(
+                  lead.name,
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 if (subtitle.isNotEmpty)
                   Text(subtitle, style: theme.textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    StatusChip(label: lead.status.label, color: leadStatusColor(lead.status)),
-                    StatusChip(label: lead.priority.label, color: leadPriorityColor(lead.priority)),
-                    if (lead.archived) const StatusChip(label: 'Archived', color: AppPalette.slate),
-                  ],
-                ),
               ],
             ),
           ),
@@ -51,11 +47,14 @@ class LeadCard extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(Formatters.relative(lead.updatedAt), style: theme.textTheme.labelSmall),
-              if (lead.assignedToName != null) ...[
-                const SizedBox(height: 6),
-                Text(lead.assignedToName!, style: theme.textTheme.labelSmall),
-              ],
+              StatusChip(label: lead.status.label, color: leadStatusColor(lead.status)),
+              const SizedBox(height: 4),
+              Text(
+                Formatters.relative(lead.updatedAt),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: lead.archived ? AppPalette.slate : theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
             ],
           ),
         ],
