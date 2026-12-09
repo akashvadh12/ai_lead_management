@@ -85,8 +85,19 @@ class _DetailsView extends StatelessWidget {
           ]),
         ),
         body: TabBarView(children: [
-          _InsightsTab(record: record),
-          _TranscriptTab(transcript: record.transcript),
+          MeetingInsightsView(
+            analysis: record.analysis,
+            transcript: record.transcript,
+            meta: [
+              Formatters.dateTime(record.createdAt),
+              record.sourceType.label,
+              if (record.sourceFileName.isNotEmpty) record.sourceFileName,
+              record.language.label,
+              if (record.transcriptionModel != null) 'Transcribed with ${record.transcriptionModel}',
+              'Analysed with ${record.analysisModel}',
+            ].join(' · '),
+          ),
+          TranscriptView(transcript: record.transcript),
         ]),
       ),
     );
@@ -113,15 +124,22 @@ class _DetailsView extends StatelessWidget {
   }
 }
 
-class _InsightsTab extends StatelessWidget {
-  const _InsightsTab({required this.record});
-  final AiAnalysisRecord record;
+/// Meeting intelligence (summary, requirements, sentiment, …). Shared by
+/// project AI analyses and meetings.
+class MeetingInsightsView extends StatelessWidget {
+  const MeetingInsightsView({super.key, required this.analysis, required this.transcript, this.meta = '', this.header});
+  final MeetingAnalysis analysis;
+  final Transcript transcript;
+  final String meta;
+
+  /// Optional widget shown above the summary (e.g. the meeting's link card).
+  final Widget? header;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final a = record.analysis;
-    final voice = record.transcript.voice;
+    final a = analysis;
+    final voice = transcript.voice;
 
     Widget section(String title, List<String> items) => items.isEmpty
         ? const SizedBox.shrink()
@@ -134,23 +152,14 @@ class _InsightsTab extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (header != null) ...[header!, const SizedBox(height: 16)],
           SectionCard(
             title: 'Summary',
             trailing: StatusChip(label: sentimentLabel(a.sentiment.overall), color: sentimentColor(a.sentiment.overall)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (a.summary.isNotEmpty) SelectableText(a.summary),
               const SizedBox(height: 8),
-              Text(
-                [
-                  Formatters.dateTime(record.createdAt),
-                  record.sourceType.label,
-                  if (record.sourceFileName.isNotEmpty) record.sourceFileName,
-                  record.language.label,
-                  if (record.transcriptionModel != null) 'Transcribed with ${record.transcriptionModel}',
-                  'Analysed with ${record.analysisModel}',
-                ].join(' · '),
-                style: theme.textTheme.bodySmall,
-              ),
+              if (meta.isNotEmpty) Text(meta, style: theme.textTheme.bodySmall),
             ]),
           ),
           const SizedBox(height: 16),
@@ -287,8 +296,9 @@ class _RequirementTile extends StatelessWidget {
   }
 }
 
-class _TranscriptTab extends StatelessWidget {
-  const _TranscriptTab({required this.transcript});
+/// Timestamped, speaker-labelled transcript (or plain text).
+class TranscriptView extends StatelessWidget {
+  const TranscriptView({super.key, required this.transcript});
   final Transcript transcript;
 
   @override

@@ -17,10 +17,12 @@ class AppRoutes {
   static const leads = '/leads';
   static const projects = '/projects';
   static const profile = '/profile';
+  static const meetings = '/meetings';
 
   static String lead(String leadId) => '/leads/$leadId';
   static String editLead(String leadId) => '/leads/$leadId/edit';
   static String newProject(String leadId) => '/leads/$leadId/projects/new';
+  static String newProjectInProjects(String leadId) => '/projects/new/$leadId';
   static String project(String leadId, String projectId) => '/projects/$leadId/$projectId';
   static String editProject(String leadId, String projectId) => '/projects/$leadId/$projectId/edit';
   static const organizationSettings = '/profile/organization';
@@ -29,7 +31,17 @@ class AppRoutes {
   static const roles = '/profile/roles';
   static const activity = '/profile/activity';
   static const aiSettings = '/profile/ai';
-  static String newAiAnalysis(String leadId, String projectId) => '/projects/$leadId/$projectId/ai/new';
+  static String newAiAnalysis(String leadId, String projectId) => startMeeting(leadId: leadId, projectId: projectId);
+
+  /// Full-screen "start a meeting" flow (outside the tab shell).
+  static String startMeeting({String? title, String? leadId, String? projectId, bool autostart = false}) =>
+      Uri(path: '/meeting/new', queryParameters: {
+        if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+        'leadId': ?leadId,
+        'projectId': ?projectId,
+        if (autostart) 'autostart': '1',
+      }).toString();
+  static String meeting(String meetingId) => '/meeting/$meetingId';
   static String aiAnalysis(String leadId, String projectId, String analysisId) =>
       '/projects/$leadId/$projectId/ai/$analysisId';
 

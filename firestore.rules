@@ -181,6 +181,57 @@ service cloud.firestore {
       }
 
       // ---------- leads ----------
+      // ---------- meetings (recorded / uploaded / pasted, analysed on-device) ----------
+      // The author always sees their meetings; meetings.view + projects.view
+      // sees all. A linked project must be readable by the writer.
+      match /meetings/{meetingId} {
+        function linkOk(d) {
+          return (d.projectId == null && (d.leadId == null || can(orgId, 'leads.view')))
+            || (d.leadId is string && d.projectId is string
+                && exists(/databases/$(database)/documents/organizations/$(orgId)/leads/$(d.leadId)/projects/$(d.projectId))
+                && canReadProject(orgId, get(/databases/$(database)/documents/organizations/$(orgId)/leads/$(d.leadId)/projects/$(d.projectId)).data));
+        }
+        function validMeeting(d) {
+          return d.keys().hasOnly(['organizationId', 'title', 'status', 'source', 'language', 'durationSeconds',
+                   'leadId', 'leadName', 'projectId', 'projectName', 'analysisId', 'summary', 'errorMessage',
+                   'transcript', 'analysis', 'provider', 'transcriptionModel', 'analysisModel',
+                   'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedAt'])
+            && d.keys().hasAll(['organizationId', 'title', 'status', 'source', 'language', 'createdBy', 'createdAt',
+                   'updatedBy', 'updatedAt'])
+            && d.organizationId == orgId
+            && nonEmpty(d.title, 200)
+            && d.status in ['processing', 'completed', 'failed']
+            && d.source in ['recording', 'audio', 'text']
+            && d.language in ['auto', 'en', 'hi', 'hinglish']
+            && d.get('durationSeconds', 0) is int && d.get('durationSeconds', 0) >= 0 && d.get('durationSeconds', 0) <= 86400
+            && optStr(d.get('leadId', null), 128) && str(d.get('leadName', ''), 200)
+            && optStr(d.get('projectId', null), 128) && str(d.get('projectName', ''), 200)
+            && optStr(d.get('analysisId', null), 128)
+            && str(d.get('summary', ''), 4000) && str(d.get('errorMessage', ''), 1000)
+            && (d.get('transcript', null) == null
+                || (d.transcript is map && str(d.transcript.get('fullText', ''), 300000)
+                    && d.transcript.get('segments', []) is list && d.transcript.get('segments', []).size() <= 1500))
+            && (d.get('analysis', null) == null || d.analysis is map)
+            && d.get('provider', 'gemini') in ['gemini']
+            && optStr(d.get('transcriptionModel', null), 100) && optStr(d.get('analysisModel', null), 100)
+            && str(d.get('createdByName', ''), 200);
+        }
+        function isAuthor() { return isMember(orgId) && resource.data.createdBy == uid(); }
+
+        allow read: if isAuthor()
+          || (can(orgId, 'meetings.view') && can(orgId, 'projects.view'));
+        allow create: if can(orgId, 'meetings.record')
+          && validMeeting(incoming()) && linkOk(incoming())
+          && incoming().status == 'processing'
+          && incoming().createdBy == uid() && incoming().createdAt == request.time && stamped();
+        allow update: if (isAuthor() || can(orgId, 'projects.manage'))
+          && validMeeting(incoming())
+          && unchanged(['organizationId', 'source', 'createdBy', 'createdByName', 'createdAt'])
+          && (!changed('leadId') && !changed('projectId') || linkOk(incoming()))
+          && stamped();
+        allow delete: if isAuthor() || can(orgId, 'projects.manage');
+      }
+
       match /leads/{leadId} {
         function validLead(d) {
           return d.keys().hasOnly(['organizationId', 'name', 'companyName', 'contactPerson', 'email', 'phone',
@@ -326,8 +377,8 @@ service cloud.firestore {
               && (resource.data.createdBy == uid() || can(orgId, 'projects.manage') || can(orgId, 'projects.delete'));
           }
 
-          // Phase 2+ data (meetings, recordings, transcripts, requirements, …):
-          // readable by members who can read the project, written by functions only.
+          // Other project data (recordings, requirements, …): readable by
+          // members who can read the project, written by Cloud Functions only.
           match /{subcollection}/{document=**} {
             allow read: if canReadProject(orgId,
               get(/databases/$(database)/documents/organizations/$(orgId)/leads/$(leadId)/projects/$(projectId)).data);

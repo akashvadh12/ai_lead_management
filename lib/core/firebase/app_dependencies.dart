@@ -13,6 +13,9 @@ import '../../features/ai_analysis/data/ai_settings_repository.dart';
 import '../../features/authentication/data/auth_repository.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
 import '../../features/leads/data/lead_repository.dart';
+import '../../features/meetings/data/meeting_audio_store.dart';
+import '../../features/meetings/data/meeting_processor.dart';
+import '../../features/meetings/data/meeting_repository.dart';
 import '../../features/organizations/data/organization_repository.dart';
 import '../../features/projects/data/project_repository.dart';
 import '../../features/team/data/team_repository.dart';
@@ -32,6 +35,8 @@ class AppDependencies {
     required this.aiSettings,
     required this.ai,
     required this.aiAnalyses,
+    required this.meetings,
+    required this.meetingAudio,
   });
 
   factory AppDependencies.firebase(SharedPreferences preferences) {
@@ -41,6 +46,9 @@ class AppDependencies {
       FirebaseFunctions.instanceFor(region: AppConfig.functionsRegion),
     );
     final aiSettings = AiSettingsRepository(preferences: preferences);
+    final ai = AiService(settings: aiSettings);
+    final aiAnalyses = AiAnalysisRepository(db);
+    final meetings = MeetingRepository(db);
     return AppDependencies(
       auth: AuthRepository(auth, db),
       organizations: OrganizationRepository(db, callable, auth),
@@ -50,8 +58,10 @@ class AppDependencies {
       activity: ActivityRepository(db),
       dashboard: DashboardRepository(db),
       aiSettings: aiSettings,
-      ai: AiService(settings: aiSettings),
-      aiAnalyses: AiAnalysisRepository(db),
+      ai: ai,
+      aiAnalyses: aiAnalyses,
+      meetings: meetings,
+      meetingAudio: MeetingAudioStore(preferences),
     );
   }
 
@@ -65,6 +75,11 @@ class AppDependencies {
   final AiSettingsRepository aiSettings;
   final AiService ai;
   final AiAnalysisRepository aiAnalyses;
+  final MeetingRepository meetings;
+  final MeetingAudioStore meetingAudio;
+
+  MeetingProcessor get meetingProcessor =>
+      MeetingProcessor(ai: ai, meetings: meetings, analyses: aiAnalyses);
 
   Widget provide({required Widget child}) => MultiRepositoryProvider(
     providers: [
@@ -78,6 +93,9 @@ class AppDependencies {
       RepositoryProvider.value(value: aiSettings),
       RepositoryProvider.value(value: ai),
       RepositoryProvider.value(value: aiAnalyses),
+      RepositoryProvider.value(value: meetings),
+      RepositoryProvider.value(value: meetingAudio),
+      RepositoryProvider(create: (_) => meetingProcessor),
     ],
     child: child,
   );

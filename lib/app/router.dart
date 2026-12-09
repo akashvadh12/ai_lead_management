@@ -8,7 +8,6 @@ import 'package:go_router/go_router.dart';
 import '../features/activity/presentation/activity_screen.dart';
 import '../features/ai_analysis/presentation/ai_settings_screen.dart';
 import '../features/ai_analysis/presentation/analysis_details_screen.dart';
-import '../features/ai_analysis/presentation/new_analysis_screen.dart';
 import '../features/authentication/presentation/session_cubit.dart';
 import '../features/authentication/presentation/forgot_password_screen.dart';
 import '../features/authentication/presentation/login_screen.dart';
@@ -19,6 +18,9 @@ import '../features/dashboard/presentation/dashboard_screen.dart';
 import '../features/leads/presentation/lead_details_screen.dart';
 import '../features/leads/presentation/lead_form_screen.dart';
 import '../features/leads/presentation/leads_screen.dart';
+import '../features/meetings/presentation/meeting_details_screen.dart';
+import '../features/meetings/presentation/meetings_screen.dart';
+import '../features/meetings/presentation/start_meeting_screen.dart';
 import '../features/organizations/presentation/create_organization_screen.dart';
 import '../features/organizations/presentation/organization_cubit.dart';
 import '../features/organizations/presentation/organization_select_screen.dart';
@@ -79,6 +81,23 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
         builder: (_, _) => const OrganizationSelectScreen(),
         routes: [GoRoute(path: 'new', builder: (_, _) => const CreateOrganizationScreen())],
       ),
+      // Full-screen meeting flow (no bottom bar). Must precede '/meeting/:id'.
+      GoRoute(
+        path: '/meeting/new',
+        builder: (_, state) {
+          final q = state.uri.queryParameters;
+          return StartMeetingScreen(
+            initialTitle: q['title'] ?? '',
+            leadId: q['leadId'],
+            projectId: q['projectId'],
+            autostart: q['autostart'] == '1',
+          );
+        },
+      ),
+      GoRoute(
+        path: '/meeting/:meetingId',
+        builder: (_, state) => MeetingDetailsScreen(meetingId: state.pathParameters['meetingId']!),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) {
           final orgId = context.select<OrganizationCubit, String?>((c) => c.state.activeOrganizationId);
@@ -87,6 +106,9 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
         branches: [
           StatefulShellBranch(routes: [
             GoRoute(path: AppRoutes.home, builder: (_, _) => const DashboardScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: AppRoutes.meetings, builder: (_, _) => const MeetingsScreen()),
           ]),
           StatefulShellBranch(routes: [
             GoRoute(
@@ -117,6 +139,10 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
               builder: (_, _) => const ProjectsScreen(),
               routes: [
                 GoRoute(
+                  path: 'new/:leadId',
+                  builder: (_, state) => ProjectFormScreen(leadId: state.pathParameters['leadId']!),
+                ),
+                GoRoute(
                   path: ':leadId/:projectId',
                   builder: (_, state) => ProjectDetailsScreen(
                     leadId: state.pathParameters['leadId']!,
@@ -128,13 +154,6 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
                       builder: (_, state) => ProjectFormScreen(
                         leadId: state.pathParameters['leadId']!,
                         projectId: state.pathParameters['projectId'],
-                      ),
-                    ),
-                    GoRoute(
-                      path: 'ai/new',
-                      builder: (_, state) => NewAnalysisScreen(
-                        leadId: state.pathParameters['leadId']!,
-                        projectId: state.pathParameters['projectId']!,
                       ),
                     ),
                     GoRoute(

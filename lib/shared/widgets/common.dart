@@ -349,27 +349,34 @@ class ContentWidth extends StatelessWidget {
 
 /// Calm, inline notice (info / warning) used for plan limitations and hints.
 class InfoBanner extends StatelessWidget {
-  const InfoBanner({super.key, required this.message, this.icon = Icons.info_outline, this.title, this.action});
+  const InfoBanner({super.key, required this.message, this.icon = Icons.info_outline, this.title, this.action, this.color});
   final String message;
   final IconData icon;
   final String? title;
   final Widget? action;
 
+  /// Accent colour (defaults to the primary colour); e.g. the error colour
+  /// for failures.
+  final Color? color;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final accent = color ?? scheme.primary;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: scheme.primaryContainer.withValues(alpha: 0.45),
+        color: color == null
+            ? scheme.primaryContainer.withValues(alpha: 0.45)
+            : accent.withValues(alpha: theme.brightness == Brightness.dark ? 0.16 : 0.08),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: scheme.primary.withValues(alpha: 0.18)),
+        border: Border.all(color: accent.withValues(alpha: 0.22)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: scheme.primary),
+          Icon(icon, size: 20, color: accent),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

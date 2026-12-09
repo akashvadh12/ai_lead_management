@@ -379,6 +379,76 @@ describe('AI analyses', () => {
   });
 });
 
+describe('meetings', () => {
+  const mPath = (id) => `organizations/${ORG_A}/meetings/${id}`;
+  const meetingData = (uid, overrides = {}) => ({
+    organizationId: ORG_A, title: 'Kickoff with ABC', status: 'processing', source: 'recording', language: 'auto',
+    durationSeconds: 125, leadId: null, leadName: '', projectId: null, projectName: '', analysisId: null,
+    summary: '', errorMessage: '', transcript: null, analysis: null, provider: 'gemini',
+    transcriptionModel: null, analysisModel: null, createdBy: uid, createdByName: uid,
+    createdAt: serverTimestamp(), updatedBy: uid, updatedAt: serverTimestamp(), ...overrides,
+  });
+  const seed = (id, uid, overrides = {}) => env.withSecurityRulesDisabled((ctx) =>
+    setDoc(doc(ctx.firestore(), mPath(id)), { ...meetingData(uid, overrides), createdAt: new Date(), updatedAt: new Date() }));
+
+  test('meetings.record can start a meeting by name; viewers and developers cannot', async () => {
+    await assertSucceeds(setDoc(doc(as('sales'), mPath('a')), meetingData('sales')));
+    await assertFails(setDoc(doc(as('viewer'), mPath('b')), meetingData('viewer')));
+    await assertFails(setDoc(doc(as('dev'), mPath('c')), meetingData('dev')));
+    await assertFails(setDoc(doc(as('bOwner'), mPath('d')), meetingData('bOwner')));
+  });
+
+  test('create validation: author, status, tenant, title and extra fields', async () => {
+    const db = as('sales');
+    await assertFails(setDoc(doc(db, mPath('x1')), meetingData('owner')));
+    await assertFails(setDoc(doc(db, mPath('x2')), meetingData('sales', { status: 'completed' })));
+    await assertFails(setDoc(doc(db, mPath('x3')), meetingData('sales', { organizationId: ORG_B })));
+    await assertFails(setDoc(doc(db, mPath('x4')), meetingData('sales', { title: '' })));
+    await assertFails(setDoc(doc(db, mPath('x5')), meetingData('sales', { hacked: true })));
+    await assertFails(setDoc(doc(db, mPath('x6')), meetingData('sales', { durationSeconds: -1 })));
+  });
+
+  test('linking a project requires being able to read it', async () => {
+    const link = { leadId: 'lead1', leadName: 'ABC Hospital', projectId: 'p1', projectName: 'Hospital Website' };
+    await assertSucceeds(setDoc(doc(as('sales'), mPath('l1')), meetingData('sales', link)));
+    await assertFails(setDoc(doc(as('sales'), mPath('l2')), meetingData('sales', { ...link, projectId: 'missing' })));
+  });
+
+  test('authors see their meetings; meetings.view + projects.view see all', async () => {
+    await seed('own', 'sales');
+    await seed('other', 'owner');
+    await assertSucceeds(getDoc(doc(as('sales'), mPath('own'))));
+    await assertSucceeds(getDoc(doc(as('viewer'), mPath('other'))));
+    await assertFails(getDoc(doc(as('dev'), mPath('other'))));
+    await assertSucceeds(getDocs(query(collection(as('dev'), `organizations/${ORG_A}/meetings`),
+      where('createdBy', '==', 'dev'), orderBy('createdAt', 'desc'), limit(50))));
+    await assertFails(getDocs(collection(as('dev'), `organizations/${ORG_A}/meetings`)));
+    await assertFails(getDoc(doc(as('bOwner'), mPath('other'))));
+  });
+
+  test('author saves results; immutable fields stay; others cannot edit', async () => {
+    await seed('m', 'sales');
+    const db = as('sales');
+    await assertSucceeds(updateDoc(doc(db, mPath('m')), {
+      status: 'completed', summary: 'Wants a website', transcript: { fullText: 'Hello', segments: [] },
+      analysis: { summary: 'Wants a website' }, analysisModel: 'gemini-2.5-flash',
+      updatedBy: 'sales', updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(db, mPath('m')), { createdBy: 'owner', updatedBy: 'sales', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db, mPath('m')), { status: 'done', updatedBy: 'sales', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(as('viewer'), mPath('m')), { title: 'x', updatedBy: 'viewer', updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(as('admin'), mPath('m')), { title: 'Renamed', updatedBy: 'admin', updatedAt: serverTimestamp() }));
+  });
+
+  test('author or projects.manage can delete', async () => {
+    await seed('d1', 'sales');
+    await seed('d2', 'sales');
+    await assertFails(deleteDoc(doc(as('viewer'), mPath('d1'))));
+    await assertSucceeds(deleteDoc(doc(as('sales'), mPath('d1'))));
+    await assertSucceeds(deleteDoc(doc(as('admin'), mPath('d2'))));
+  });
+});
+
 describe('creating an organization from the client', () => {
   const NEW = 'newOrg1';
   const founder = (extra = {}) => env.authenticatedContext('founder', { email: 'founder@x.com', email_verified: true, ...extra }).firestore();

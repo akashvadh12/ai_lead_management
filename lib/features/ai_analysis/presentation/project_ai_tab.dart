@@ -15,8 +15,8 @@ import '../domain/ai_analysis_record.dart';
 import 'ai_cubits.dart';
 import 'widgets/ai_ui.dart';
 
-/// "AI" tab on project details: saved transcripts/analyses and the entry
-/// point for a new analysis (audio upload or pasted transcript).
+/// "Meetings" tab on project details: analysed meetings saved to this
+/// project, and the entry point to start a new meeting for it.
 class ProjectAiTab extends StatelessWidget {
   const ProjectAiTab({super.key, required this.project});
   final Project project;
@@ -34,17 +34,17 @@ class ProjectAiTab extends StatelessWidget {
           data: (items) {
             final newButton = FilledButton.icon(
               onPressed: () => context.push(AppRoutes.newAiAnalysis(project.leadId, project.id)),
-              icon: const Icon(Icons.auto_awesome),
-              label: const Text('New AI analysis'),
+              icon: const Icon(Icons.mic),
+              label: const Text('Start meeting'),
             );
             if (items.isEmpty) {
               return EmptyState(
-                icon: Icons.auto_awesome_outlined,
-                title: 'No AI analyses yet',
+                icon: Icons.graphic_eq,
+                title: 'No meetings yet',
                 message: canRun
-                    ? 'Upload a meeting recording or paste a transcript. AI generates the transcript, '
-                        'voice analysis, requirements, decisions and action items.'
-                    : 'Analyses created by your team will appear here.',
+                    ? 'Record a meeting with this client, or upload a recording. AI writes the transcript, '
+                        'requirements, decisions and action items.'
+                    : 'Meetings analysed by your team will appear here.',
                 action: canRun ? newButton : null,
               );
             }
