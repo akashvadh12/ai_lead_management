@@ -5,6 +5,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
 import 'package:lead_intel/app/app_config.dart';
 import 'package:lead_intel/features/ai_analysis/data/ai_prompts.dart';
 import 'package:lead_intel/features/ai_analysis/data/ai_service.dart';
@@ -13,7 +14,6 @@ import 'package:lead_intel/features/ai_analysis/data/gemini_client.dart';
 import 'package:lead_intel/features/ai_analysis/domain/ai_analysis_record.dart';
 import 'package:lead_intel/features/ai_analysis/domain/ai_settings.dart';
 import 'package:lead_intel/features/ai_analysis/domain/transcript.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 const _run = bool.fromEnvironment('RUN_LIVE_AI');
 const _audioPath = String.fromEnvironment('LIVE_AI_AUDIO');
@@ -24,15 +24,17 @@ void main() {
   final gemini = GeminiClient();
 
   setUpAll(() async {
-    SharedPreferences.setMockInitialValues({});
-    final repo = AiSettingsRepository(preferences: await SharedPreferences.getInstance(), secrets: MemorySecretStore());
+    final dir = await Directory.systemTemp.createTemp('live_ai_hive_');
+    Hive.init(dir.path);
+    final box = await Hive.openBox('live_ai_settings');
+    final repo = AiSettingsRepository(box: box, secrets: MemorySecretStore());
     service = AiService(settings: repo, gemini: gemini);
   });
 
   test('connection + models', () async {
     final status = await service.testConnection();
     // ignore: avoid_print
-    print(status);
+    print(status.message);
     final models = AiService.usableModels(await service.listModels());
     // ignore: avoid_print
     print('Usable models: ${models.map((m) => m.id).join(', ')}');
