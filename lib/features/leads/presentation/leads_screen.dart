@@ -151,7 +151,22 @@ class _LeadsViewState extends State<_LeadsView> {
                             ),
                           );
                         }
-                        return Padding(padding: const EdgeInsets.only(bottom: 8), child: LeadCard(lead: leads[i]));
+                        final lead = leads[i];
+                        final canDelete =
+                            context.read<OrganizationCubit>().state.permissions.can(AppPermission.leadsDelete);
+                        final card = LeadCard(lead: lead);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: canDelete
+                              ? Dismissible(
+                                  key: ValueKey('lead-${lead.id}'),
+                                  direction: DismissDirection.endToStart,
+                                  confirmDismiss: (_) => _confirmDeleteLead(context, lead),
+                                  background: _SwipeDeleteBackground(),
+                                  child: card,
+                                )
+                              : card,
+                        );
                       },
                     ),
                   );
@@ -164,6 +179,24 @@ class _LeadsViewState extends State<_LeadsView> {
     );
   }
 
+  Future<bool> _confirmDeleteLead(BuildContext context, Lead lead) async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Delete ${lead.name}?',
+      message: 'This permanently deletes the lead, its notes and all of its projects. This cannot be undone.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    );
+    if (!ok || !context.mounted) return false;
+    final orgId = context.read<OrganizationCubit>().state.orgId;
+    final deleted = await runGuarded(
+      context,
+      () => context.read<LeadRepository>().deleteLead(orgId: orgId, leadId: lead.id),
+      successMessage: 'Lead deleted',
+    );
+    return deleted;
+  }
+
   Future<void> _openFilters(BuildContext context, LeadFilter current) async {
     final cubit = context.read<LeadListCubit>();
     final members = context.read<MembersCubit>().activeMembers;
@@ -174,6 +207,22 @@ class _LeadsViewState extends State<_LeadsView> {
       builder: (_) => _FilterSheet(initial: current, members: [for (final m in members) (m.userId, m.displayName)]),
     );
     if (result != null) cubit.setFilter(result.copyWith(query: cubit.state.filter.query));
+  }
+}
+
+class _SwipeDeleteBackground extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      alignment: Alignment.centerRight,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      decoration: BoxDecoration(
+        color: scheme.error,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Icon(Icons.delete_outline, color: scheme.onError),
+    );
   }
 }
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme/app_palette.dart';
+import '../../app/theme/neo.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/utils/formatters.dart';
 
@@ -86,29 +87,27 @@ class SectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: padding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (title != null || trailing != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Row(
-                  children: [
-                    if (icon != null) ...[
-                      Icon(icon, size: 18, color: theme.colorScheme.primary),
-                      const SizedBox(width: 8),
-                    ],
-                    if (title != null) Expanded(child: Text(title!, style: theme.textTheme.titleMedium)),
-                    ?trailing,
+    return NeoCard(
+      padding: padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (title != null || trailing != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                children: [
+                  if (icon != null) ...[
+                    Icon(icon, size: 18, color: theme.colorScheme.primary),
+                    const SizedBox(width: 8),
                   ],
-                ),
+                  if (title != null) Expanded(child: Text(title!, style: theme.textTheme.titleMedium)),
+                  ?trailing,
+                ],
               ),
-            child,
-          ],
-        ),
+            ),
+          child,
+        ],
       ),
     );
   }

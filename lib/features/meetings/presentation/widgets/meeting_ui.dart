@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/app_stage.dart';
 import '../../../../app/theme/app_palette.dart';
+import '../../../../app/theme/neo.dart';
 import '../../../../core/permissions/app_permissions.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../shared/widgets/common.dart';
@@ -67,51 +68,46 @@ class MeetingTile extends StatelessWidget {
       Formatters.relative(m.createdAt),
       if (m.durationSeconds > 0) formatDuration(Duration(seconds: m.durationSeconds)),
     ].join(' · ');
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => context.push(AppRoutes.meeting(m.id)),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              IconBadge(icon: meetingSourceIcon(m.source), color: AppPalette.brand),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return NeoCard(
+      onTap: () => context.push(AppRoutes.meeting(m.id)),
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          IconBadge(icon: meetingSourceIcon(m.source), color: AppPalette.brand),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(m.title,
-                              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis),
-                        ),
-                        const SizedBox(width: 8),
-                        MeetingStatusChip(meeting: m),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(details, style: theme.textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    if (m.summary.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(m.summary, style: theme.textTheme.bodyMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    ] else if (m.status == MeetingStatus.failed && m.errorMessage.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(m.errorMessage,
-                          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
-                          maxLines: 2,
+                    Expanded(
+                      child: Text(m.title,
+                          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis),
-                    ],
+                    ),
+                    const SizedBox(width: 8),
+                    MeetingStatusChip(meeting: m),
                   ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 2),
+                Text(details, style: theme.textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (m.summary.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(m.summary, style: theme.textTheme.bodyMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
+                ] else if (m.status == MeetingStatus.failed && m.errorMessage.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(m.errorMessage,
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis),
+                ],
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/app_config.dart';
 import '../../../app/app_stage.dart';
 import '../../../app/theme/app_palette.dart';
+import '../../../app/theme/neo.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../core/utils/formatters.dart';
@@ -84,7 +85,6 @@ class _LeadDetailsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final orgState = context.watch<OrganizationCubit>().state;
     final p = orgState.permissions;
-    final theme = Theme.of(context);
     final actions = <_LeadAction>[
       if (p.can(AppPermission.leadsUpdate)) _LeadAction.edit,
       if (p.can(AppPermission.leadsAssign) && !lead.archived) _LeadAction.assign,
@@ -94,7 +94,7 @@ class _LeadDetailsView extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(lead.name, overflow: TextOverflow.ellipsis),
+        title: const Text('Lead'),
         actions: [
           if (actions.isNotEmpty)
             PopupMenuButton<_LeadAction>(
@@ -118,62 +118,15 @@ class _LeadDetailsView extends StatelessWidget {
       body: ContentWidth(
         maxWidth: 820,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
-            Row(
-              children: [
-                NameAvatar(name: lead.name, radius: 28),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(lead.name, style: theme.textTheme.titleLarge),
-                      if (lead.companyName.isNotEmpty) Text(lead.companyName, style: theme.textTheme.bodyMedium),
-                      const SizedBox(height: 6),
-                      Wrap(spacing: 6, runSpacing: 4, children: [
-                        StatusChip(label: lead.status.label, color: leadStatusColor(lead.status)),
-                        StatusChip(label: '${lead.priority.label} priority', color: leadPriorityColor(lead.priority)),
-                        if (lead.archived) const StatusChip(label: 'Archived', color: AppPalette.slate),
-                      ]),
-                    ],
-                  ),
-                ),
-              ],
+            _LeadProfileHeader(
+              lead: lead,
+              onOpenProfile: () => _showProfileSheet(context),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
             _ContactActions(lead: lead),
-            const SizedBox(height: 16),
-            SectionCard(
-              title: 'Client information',
-              child: Column(children: [
-                InfoRow(icon: Icons.person_outline, label: 'Contact person', value: lead.contactPerson),
-                InfoRow(icon: Icons.mail_outline, label: 'Email', value: lead.email),
-                InfoRow(icon: Icons.phone_outlined, label: 'Phone', value: lead.phone),
-                InfoRow(icon: Icons.chat_outlined, label: 'WhatsApp', value: lead.whatsapp),
-                InfoRow(icon: Icons.campaign_outlined, label: 'Source', value: lead.source.label),
-                InfoRow(icon: Icons.assignment_ind_outlined, label: 'Assigned to', value: lead.assignedToName ?? 'Unassigned'),
-                InfoRow(icon: Icons.schedule, label: 'Last contacted', value: Formatters.dateTime(lead.lastContactedAt)),
-                InfoRow(icon: Icons.event_outlined, label: 'Created', value: Formatters.dateTime(lead.createdAt)),
-                InfoRow(icon: Icons.update, label: 'Updated', value: Formatters.dateTime(lead.updatedAt)),
-                if (lead.tags.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Wrap(spacing: 6, runSpacing: 6, children: [
-                        for (final t in lead.tags) Chip(label: Text(t), visualDensity: VisualDensity.compact),
-                      ]),
-                    ),
-                  ),
-                if (lead.description.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Align(alignment: Alignment.centerLeft, child: Text(lead.description)),
-                  ),
-              ]),
-            ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             _ProjectsSection(lead: lead),
             const SizedBox(height: 16),
             _NotesSection(lead: lead),
@@ -183,6 +136,21 @@ class _LeadDetailsView extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  void _showProfileSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        minChildSize: 0.4,
+        maxChildSize: 0.95,
+        builder: (_, scroll) => _LeadProfileSheet(lead: lead, scrollController: scroll),
       ),
     );
   }
@@ -256,6 +224,124 @@ class _LeadDetailsView extends StatelessWidget {
   }
 }
 
+/// Compact header — tap opens full profile sheet.
+class _LeadProfileHeader extends StatelessWidget {
+  const _LeadProfileHeader({required this.lead, required this.onOpenProfile});
+  final Lead lead;
+  final VoidCallback onOpenProfile;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final subtitle = [
+      if (lead.companyName.isNotEmpty) lead.companyName,
+      if (lead.contactPerson.isNotEmpty) lead.contactPerson,
+    ].join(' · ');
+    return NeoCard(
+      onTap: onOpenProfile,
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          NameAvatar(name: lead.name, radius: 28),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(lead.name, style: theme.textTheme.titleLarge, maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (subtitle.isNotEmpty)
+                  Text(subtitle, style: theme.textTheme.bodyMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 8),
+                Wrap(spacing: 6, runSpacing: 4, children: [
+                  StatusChip(label: lead.status.label, color: leadStatusColor(lead.status)),
+                  StatusChip(label: '${lead.priority.label} priority', color: leadPriorityColor(lead.priority)),
+                  if (lead.archived) const StatusChip(label: 'Archived', color: AppPalette.slate),
+                ]),
+                const SizedBox(height: 6),
+                Text(
+                  'Tap for full profile',
+                  style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.primary),
+                ),
+              ],
+            ),
+          ),
+          Icon(Icons.chevron_right_rounded, color: theme.colorScheme.onSurfaceVariant),
+        ],
+      ),
+    );
+  }
+}
+
+class _LeadProfileSheet extends StatelessWidget {
+  const _LeadProfileSheet({required this.lead, required this.scrollController});
+  final Lead lead;
+  final ScrollController scrollController;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: ListView(
+        controller: scrollController,
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        children: [
+          Row(
+            children: [
+              NameAvatar(name: lead.name, radius: 32),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(lead.name, style: theme.textTheme.headlineSmall),
+                    if (lead.companyName.isNotEmpty) Text(lead.companyName, style: theme.textTheme.bodyLarge),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            StatusChip(label: lead.status.label, color: leadStatusColor(lead.status)),
+            StatusChip(label: '${lead.priority.label} priority', color: leadPriorityColor(lead.priority)),
+            if (lead.archived) const StatusChip(label: 'Archived', color: AppPalette.slate),
+          ]),
+          const SizedBox(height: 16),
+          SectionCard(
+            title: 'Client information',
+            child: Column(children: [
+              InfoRow(icon: Icons.person_outline, label: 'Contact person', value: lead.contactPerson),
+              InfoRow(icon: Icons.mail_outline, label: 'Email', value: lead.email),
+              InfoRow(icon: Icons.phone_outlined, label: 'Phone', value: lead.phone),
+              InfoRow(icon: Icons.chat_outlined, label: 'WhatsApp', value: lead.whatsapp),
+              InfoRow(icon: Icons.campaign_outlined, label: 'Source', value: lead.source.label),
+              InfoRow(icon: Icons.assignment_ind_outlined, label: 'Assigned to', value: lead.assignedToName ?? 'Unassigned'),
+              InfoRow(icon: Icons.schedule, label: 'Last contacted', value: Formatters.dateTime(lead.lastContactedAt)),
+              InfoRow(icon: Icons.event_outlined, label: 'Created', value: Formatters.dateTime(lead.createdAt)),
+              InfoRow(icon: Icons.update, label: 'Updated', value: Formatters.dateTime(lead.updatedAt)),
+              if (lead.tags.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(spacing: 6, runSpacing: 6, children: [
+                      for (final t in lead.tags) Chip(label: Text(t), visualDensity: VisualDensity.compact),
+                    ]),
+                  ),
+                ),
+              if (lead.description.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Align(alignment: Alignment.centerLeft, child: Text(lead.description)),
+                ),
+            ]),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ContactActions extends StatelessWidget {
   const _ContactActions({required this.lead});
   final Lead lead;
@@ -311,32 +397,58 @@ class _ProjectsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final canCreate = context.select<OrganizationCubit, bool>((c) => c.state.permissions.can(AppPermission.projectsCreate));
-    return SectionCard(
-      title: 'Projects',
-      trailing: canCreate && !lead.archived
-          ? TextButton.icon(
-              onPressed: () => context.push(AppRoutes.newProject(lead.id)),
-              icon: const Icon(Icons.add),
-              label: const Text('New project'),
-            )
-          : null,
-      child: BlocBuilder<LeadProjectsCubit, ViewState<List<Project>>>(
-        builder: (context, state) => ViewStateView<List<Project>>(
-          state: state,
-          onRetry: context.read<LeadProjectsCubit>().retry,
-          data: (projects) => projects.isEmpty
-              ? const EmptyState(
-                  icon: Icons.folder_open,
-                  title: 'No projects yet',
-                  message: 'A lead can have multiple projects, e.g. a website and a mobile app.',
-                )
-              : Column(children: [
-                  for (final project in projects)
-                    Padding(padding: const EdgeInsets.only(bottom: 8), child: ProjectCard(project: project, showLead: false)),
-                ]),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('Projects', style: theme.textTheme.titleMedium)),
+            if (canCreate && !lead.archived)
+              FilledButton.tonalIcon(
+                onPressed: () => context.push(AppRoutes.newProject(lead.id)),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('New'),
+              ),
+          ],
         ),
-      ),
+        const SizedBox(height: 4),
+        Text(
+          'Tap a project for overview, meetings and summary.',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 12),
+        BlocBuilder<LeadProjectsCubit, ViewState<List<Project>>>(
+          builder: (context, state) => ViewStateView<List<Project>>(
+            state: state,
+            onRetry: context.read<LeadProjectsCubit>().retry,
+            data: (projects) => projects.isEmpty
+                ? NeoCard(
+                    padding: const EdgeInsets.all(20),
+                    child: EmptyState(
+                      icon: Icons.folder_open,
+                      title: 'No projects yet',
+                      message: 'A lead can have multiple projects, e.g. a website and a mobile app.',
+                      action: canCreate && !lead.archived
+                          ? FilledButton.icon(
+                              onPressed: () => context.push(AppRoutes.newProject(lead.id)),
+                              icon: const Icon(Icons.add),
+                              label: const Text('Create project'),
+                            )
+                          : null,
+                    ),
+                  )
+                : Column(children: [
+                    for (final project in projects)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: ProjectCard(project: project, showLead: false),
+                      ),
+                  ]),
+          ),
+        ),
+      ],
     );
   }
 }
