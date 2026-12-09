@@ -1,14 +1,93 @@
 import 'package:equatable/equatable.dart';
 
-/// AI providers the app can talk to. Only Gemini is implemented; the enum,
-/// settings and service interfaces are shaped so another provider can be
-/// added without touching the screens.
+/// AI providers the app can talk to.
 enum AiProvider {
-  gemini('gemini', 'Google Gemini');
+  openai(
+    'openai',
+    'OpenAI',
+    defaultModel: 'gpt-4o-mini',
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    keyHelpUrl: 'https://platform.openai.com/api-keys',
+    fallbackModels: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'o3-mini'],
+  ),
+  gemini(
+    'gemini',
+    'Google Gemini',
+    defaultModel: 'gemini-2.5-flash',
+    defaultBaseUrl: '',
+    keyHelpUrl: 'https://aistudio.google.com/apikey',
+    fallbackModels: [
+      'gemini-2.5-flash',
+      'gemini-2.5-pro',
+      'gemini-2.5-flash-lite',
+      'gemini-flash-latest',
+      'gemini-pro-latest',
+    ],
+  ),
+  anthropic(
+    'anthropic',
+    'Anthropic (Claude)',
+    defaultModel: 'claude-sonnet-4-20250514',
+    defaultBaseUrl: 'https://api.anthropic.com',
+    keyHelpUrl: 'https://console.anthropic.com/settings/keys',
+    fallbackModels: [
+      'claude-sonnet-4-20250514',
+      'claude-3-5-haiku-latest',
+      'claude-3-5-sonnet-latest',
+      'claude-3-opus-latest',
+    ],
+  ),
+  groq(
+    'groq',
+    'Groq',
+    defaultModel: 'llama-3.3-70b-versatile',
+    defaultBaseUrl: 'https://api.groq.com/openai/v1',
+    keyHelpUrl: 'https://console.groq.com/keys',
+    fallbackModels: [
+      'llama-3.3-70b-versatile',
+      'llama-3.1-8b-instant',
+      'openai/gpt-oss-20b',
+      'qwen/qwen3-32b',
+    ],
+  ),
+  grok(
+    'grok',
+    'Grok (xAI)',
+    defaultModel: 'grok-2-latest',
+    defaultBaseUrl: 'https://api.x.ai/v1',
+    keyHelpUrl: 'https://console.x.ai/',
+    fallbackModels: ['grok-2-latest', 'grok-2', 'grok-beta'],
+  ),
+  custom(
+    'custom',
+    'Custom (OpenAI-compatible)',
+    defaultModel: 'gpt-4o-mini',
+    defaultBaseUrl: '',
+    keyHelpUrl: '',
+    fallbackModels: ['gpt-4o-mini', 'llama3.2', 'qwen2.5'],
+  );
 
-  const AiProvider(this.key, this.label);
+  const AiProvider(
+    this.key,
+    this.label, {
+    required this.defaultModel,
+    required this.defaultBaseUrl,
+    required this.keyHelpUrl,
+    required this.fallbackModels,
+  });
+
   final String key;
   final String label;
+  final String defaultModel;
+  final String defaultBaseUrl;
+  final String keyHelpUrl;
+  final List<String> fallbackModels;
+
+  /// OpenAI-compatible chat/completions HTTP API.
+  bool get usesOpenAiCompat => this == openai || this == groq || this == grok || this == custom;
+
+  /// Audio → transcript uses Gemini multimodal only.
+  bool get supportsAudioTranscription => this == gemini;
 
   static AiProvider fromKey(String? key) =>
       AiProvider.values.firstWhere((p) => p.key == key, orElse: () => AiProvider.gemini);
@@ -33,7 +112,9 @@ enum AiKeySource {
 class ActiveAiKey extends Equatable {
   const ActiveAiKey({required this.key, required this.source});
 
-  const ActiveAiKey.none() : key = '', source = AiKeySource.none;
+  const ActiveAiKey.none()
+      : key = '',
+        source = AiKeySource.none;
 
   final String key;
   final AiKeySource source;
@@ -59,34 +140,39 @@ String maskApiKey(String key) {
 class AiSettings extends Equatable {
   const AiSettings({
     this.provider = AiProvider.gemini,
-    this.transcriptionModel = defaultModel,
-    this.analysisModel = defaultModel,
+    this.transcriptionModel = '',
+    this.analysisModel = '',
+    this.customBaseUrl = '',
   });
 
-  /// Stable, multimodal (audio) and structured-output capable.
+  /// Stable Gemini multimodal default (STT always Gemini).
   static const String defaultModel = 'gemini-2.5-flash';
 
-  /// Shown when the models list cannot be fetched.
-  static const List<String> fallbackModels = [
-    'gemini-2.5-flash',
-    'gemini-2.5-pro',
-    'gemini-2.5-flash-lite',
-    'gemini-flash-latest',
-    'gemini-pro-latest',
-  ];
+  /// Shown when the models list cannot be fetched (Gemini-oriented legacy alias).
+  static List<String> get fallbackModels => AiProvider.gemini.fallbackModels;
 
   final AiProvider provider;
   final String transcriptionModel;
   final String analysisModel;
 
-  AiSettings copyWith({AiProvider? provider, String? transcriptionModel, String? analysisModel}) => AiSettings(
+  /// Required when [provider] is [AiProvider.custom] (OpenAI-compatible base).
+  final String customBaseUrl;
+
+  AiSettings copyWith({
+    AiProvider? provider,
+    String? transcriptionModel,
+    String? analysisModel,
+    String? customBaseUrl,
+  }) =>
+      AiSettings(
         provider: provider ?? this.provider,
         transcriptionModel: transcriptionModel ?? this.transcriptionModel,
         analysisModel: analysisModel ?? this.analysisModel,
+        customBaseUrl: customBaseUrl ?? this.customBaseUrl,
       );
 
   @override
-  List<Object?> get props => [provider, transcriptionModel, analysisModel];
+  List<Object?> get props => [provider, transcriptionModel, analysisModel, customBaseUrl];
 }
 
 /// A model offered by the provider's list-models endpoint.

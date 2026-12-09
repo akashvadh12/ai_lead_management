@@ -1,4 +1,5 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:hive/hive.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/app_config.dart';
@@ -34,41 +35,67 @@ class MemorySecretStore implements SecretStore {
   Future<void> delete(String key) async => values.remove(key);
 }
 
-/// AI preferences are device-local: models/provider in SharedPreferences, the
-/// user's own API key in secure storage. Nothing is written to Firestore, so
-/// one member's key is never visible to the rest of the organisation.
+/// AI preferences are device-local: models/provider/baseUrl in Hive, the
+/// user's own API key in secure storage. Nothing is written to Firestore.
 ///
 /// Key precedence: the user's own key > the default key from `.env`.
 class AiSettingsRepository {
   AiSettingsRepository({
-    required SharedPreferences preferences,
+    required Box box,
     SecretStore? secrets,
     Map<AiProvider, String>? environmentKeys,
-  })  : _prefs = preferences,
+  })  : _box = box,
         _secrets = secrets ?? SecureSecretStore(),
         _envKeys = environmentKeys ?? {AiProvider.gemini: AppConfig.geminiApiKey};
 
-  final SharedPreferences _prefs;
+  static const boxName = 'ai_settings';
+
+  static const _providerKey = 'ai.provider';
+  static const _customBaseUrlKey = 'ai.custom.baseUrl';
+  static const _migratedKey = 'ai.migratedFromPrefs';
+
+  final Box _box;
   final SecretStore _secrets;
   final Map<AiProvider, String> _envKeys;
 
-  static const _providerPref = 'ai.provider';
-  static String _modelPref(AiProvider p, String use) => 'ai.${p.key}.model.$use';
+  static String _modelKey(AiProvider p, String use) => 'ai.${p.key}.model.$use';
   static String _keyName(AiProvider p) => 'ai.${p.key}.apiKey';
 
+  static Future<Box> openBox() => Hive.openBox(boxName);
+
+  /// One-shot copy of legacy SharedPreferences AI keys into Hive.
+  Future<void> migrateFromSharedPreferences(SharedPreferences prefs) async {
+    if (_box.get(_migratedKey) == true) return;
+    final provider = prefs.getString(_providerKey);
+    if (provider != null) await _box.put(_providerKey, provider);
+    for (final p in AiProvider.values) {
+      for (final use in ['transcription', 'analysis']) {
+        final v = prefs.getString(_modelKey(p, use));
+        if (v != null) await _box.put(_modelKey(p, use), v);
+      }
+    }
+    await _box.put(_migratedKey, true);
+  }
+
   AiSettings loadSettings() {
-    final provider = AiProvider.fromKey(_prefs.getString(_providerPref));
+    final provider = AiProvider.fromKey(_box.get(_providerKey) as String?);
+    // STT is Gemini-only — always read the Gemini transcription model slot.
+    // Empty until a key loads live models (no baked-in default forced here).
+    final transcriptionRaw = (_box.get(_modelKey(AiProvider.gemini, 'transcription')) as String?)?.trim() ?? '';
+    final analysisRaw = (_box.get(_modelKey(provider, 'analysis')) as String?)?.trim() ?? '';
     return AiSettings(
       provider: provider,
-      transcriptionModel: _prefs.getString(_modelPref(provider, 'transcription')) ?? AiSettings.defaultModel,
-      analysisModel: _prefs.getString(_modelPref(provider, 'analysis')) ?? AiSettings.defaultModel,
+      transcriptionModel: transcriptionRaw,
+      analysisModel: analysisRaw,
+      customBaseUrl: (_box.get(_customBaseUrlKey) as String?)?.trim() ?? '',
     );
   }
 
   Future<void> saveSettings(AiSettings settings) async {
-    await _prefs.setString(_providerPref, settings.provider.key);
-    await _prefs.setString(_modelPref(settings.provider, 'transcription'), settings.transcriptionModel.trim());
-    await _prefs.setString(_modelPref(settings.provider, 'analysis'), settings.analysisModel.trim());
+    await _box.put(_providerKey, settings.provider.key);
+    await _box.put(_modelKey(AiProvider.gemini, 'transcription'), settings.transcriptionModel.trim());
+    await _box.put(_modelKey(settings.provider, 'analysis'), settings.analysisModel.trim());
+    await _box.put(_customBaseUrlKey, settings.customBaseUrl.trim());
   }
 
   String environmentKey(AiProvider provider) => (_envKeys[provider] ?? '').trim();
@@ -85,6 +112,12 @@ class AiSettingsRepository {
   }
 
   Future<void> removeUserKey(AiProvider provider) => _secrets.delete(_keyName(provider));
+
+  /// Resolved base URL for OpenAI-compat / Anthropic calls.
+  String resolvedBaseUrl(AiSettings settings) {
+    if (settings.provider == AiProvider.custom) return settings.customBaseUrl.trim();
+    return settings.provider.defaultBaseUrl;
+  }
 
   /// The key the AI layer should use right now.
   Future<ActiveAiKey> activeKey(AiProvider provider) async {

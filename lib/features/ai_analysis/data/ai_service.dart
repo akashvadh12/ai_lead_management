@@ -8,7 +8,9 @@ import '../domain/meeting_analysis.dart';
 import '../domain/transcript.dart';
 import 'ai_prompts.dart';
 import 'ai_settings_repository.dart';
+import 'anthropic_client.dart';
 import 'gemini_client.dart';
+import 'openai_compat_client.dart';
 
 /// An audio file picked by the user.
 class AudioInput {
@@ -44,10 +46,19 @@ class ProjectAiContext {
 /// provider, key (user key > `.env` default) and models from
 /// [AiSettingsRepository] on every call, so Settings changes apply at once.
 class AiService {
-  AiService({required this._settings, GeminiClient? gemini}) : _gemini = gemini ?? GeminiClient();
+  AiService({
+    required this._settings,
+    GeminiClient? gemini,
+    OpenAiCompatClient? openAiCompat,
+    AnthropicClient? anthropic,
+  })  : _gemini = gemini ?? GeminiClient(),
+        _compat = openAiCompat ?? OpenAiCompatClient(),
+        _anthropic = anthropic ?? AnthropicClient();
 
   final AiSettingsRepository _settings;
   final GeminiClient _gemini;
+  final OpenAiCompatClient _compat;
+  final AnthropicClient _anthropic;
 
   /// Inline request limit is 20 MB including base64 overhead; larger audio
   /// goes through the Files API.
@@ -71,7 +82,7 @@ class AiService {
     'webm': 'audio/webm',
   };
 
-  /// Tried in order when the selected model is overloaded (HTTP 503).
+  /// Tried in order when the selected Gemini model is overloaded (HTTP 503).
   static const List<String> overloadFallbackModels = [
     'gemini-flash-latest',
     'gemini-2.5-flash-lite',
@@ -111,40 +122,51 @@ class AiService {
     return AudioInput(bytes: bytes, fileName: fileName, mimeType: mime);
   }
 
-  /// Models from the provider that are useful for transcription/analysis
-  /// (drops image, TTS, embedding and similar special-purpose models).
-  static List<AiModelInfo> usableModels(List<AiModelInfo> models) {
-    const excluded = [
-      'tts',
-      'image',
-      'embedding',
-      'robotics',
-      'computer-use',
-      'live',
-      'native-audio',
-      'aqa',
-      'nano-banana',
-    ];
-    final list = models.where((m) => m.id.startsWith('gemini') && !excluded.any((e) => m.id.contains(e))).toList()
+  /// Models useful for chat/analysis for the given provider.
+  static List<AiModelInfo> usableModels(List<AiModelInfo> models, {AiProvider provider = AiProvider.gemini}) {
+    if (provider == AiProvider.gemini) {
+      const excluded = [
+        'tts',
+        'image',
+        'embedding',
+        'robotics',
+        'computer-use',
+        'live',
+        'native-audio',
+        'aqa',
+        'nano-banana',
+      ];
+      final list = models.where((m) => m.id.startsWith('gemini') && !excluded.any((e) => m.id.contains(e))).toList()
+        ..sort((a, b) => a.id.compareTo(b.id));
+      return list;
+    }
+    const excluded = ['embed', 'whisper', 'tts', 'dall-e', 'moderation', 'realtime'];
+    final list = models.where((m) => !excluded.any((e) => m.id.toLowerCase().contains(e))).toList()
       ..sort((a, b) => a.id.compareTo(b.id));
     return list;
   }
 
-  Future<({AiSettings settings, ActiveAiKey key})> _resolve() async {
+  Future<({AiSettings settings, ActiveAiKey key})> _resolve({AiProvider? provider}) async {
     final settings = _settings.loadSettings();
-    final key = await _settings.activeKey(settings.provider);
-    if (!key.isConfigured) {
+    final p = provider ?? settings.provider;
+    if (p == AiProvider.custom && _settings.resolvedBaseUrl(settings).isEmpty) {
       throw const AiException(
+        AiErrorKind.badRequest,
+        'Custom provider needs a Base URL in Settings → AI management.',
+      );
+    }
+    final key = await _settings.activeKey(p);
+    if (!key.isConfigured) {
+      throw AiException(
         AiErrorKind.missingKey,
-        'No AI API key is configured. Add your key in Settings → AI management, or add GEMINI_API_KEY to .env.',
+        'No ${p.label} API key is configured. Add your key in Settings → AI management.',
       );
     }
     return (settings: settings, key: key);
   }
 
-  /// Runs [call] with [model]; when the provider reports it as overloaded
-  /// (after the client's own retries), tries [overloadFallbackModels].
-  Future<GeminiResponse> _withFallback(
+  /// Runs [call] with [model]; when Gemini reports overloaded, tries fallbacks.
+  Future<GeminiResponse> _withGeminiFallback(
     String model,
     Future<GeminiResponse> Function(String model) call,
     void Function(String model) onUsed,
@@ -164,44 +186,244 @@ class AiService {
     throw lastError!;
   }
 
-  /// Lists models with [apiKey], or with the active key when omitted.
-  Future<List<AiModelInfo>> listModels({String? apiKey}) async {
-    final key = apiKey ?? (await _resolve()).key.key;
-    return _gemini.listModels(key);
+  String _jsonHint(Map<String, dynamic> schema) =>
+      'Respond with a single JSON object only (no markdown fences) matching this schema: ${jsonEncode(schema)}';
+
+  Future<String> _completeText({
+    required AiSettings settings,
+    required ActiveAiKey key,
+    required String model,
+    String? system,
+    required String user,
+    bool jsonObject = false,
+    Map<String, dynamic>? responseSchema,
+    double? temperature,
+    int? maxOutputTokens,
+    Duration timeout = const Duration(minutes: 5),
+    void Function(String model)? onUsed,
+  }) async {
+    final provider = settings.provider;
+    onUsed?.call(model);
+
+    if (provider == AiProvider.gemini) {
+      final res = await _withGeminiFallback(
+        model,
+        (m) => _gemini.generateContent(
+          apiKey: key.key,
+          model: m,
+          systemInstruction: system,
+          parts: [
+            {'text': user},
+          ],
+          responseSchema: responseSchema,
+          temperature: temperature,
+          maxOutputTokens: maxOutputTokens,
+          timeout: timeout,
+        ),
+        (m) => onUsed?.call(m),
+      );
+      return res.text;
+    }
+
+    if (provider == AiProvider.anthropic) {
+      final sys = [
+        if (system != null && system.isNotEmpty) system,
+        if (responseSchema != null) _jsonHint(responseSchema),
+      ].join('\n\n');
+      final res = await _anthropic.createMessage(
+        apiKey: key.key,
+        model: model,
+        system: sys.isEmpty ? null : sys,
+        user: user,
+        temperature: temperature,
+        maxTokens: maxOutputTokens ?? 8192,
+        timeout: timeout,
+      );
+      return res.text;
+    }
+
+    final baseUrl = _settings.resolvedBaseUrl(settings);
+    final sys = [
+      if (system != null && system.isNotEmpty) system,
+      if (responseSchema != null && !jsonObject) _jsonHint(responseSchema),
+    ].join('\n\n');
+    final res = await _compat.chatCompletions(
+      apiKey: key.key,
+      baseUrl: baseUrl,
+      model: model,
+      system: sys.isEmpty ? null : sys,
+      user: user,
+      jsonObject: jsonObject || responseSchema != null,
+      temperature: temperature,
+      maxTokens: maxOutputTokens,
+      timeout: timeout,
+    );
+    return res.text;
   }
 
-  /// Verifies a key (the active one when [apiKey] is null) by listing models
-  /// and running a one-word prompt on [model]. Returns a short status line.
-  Future<String> testConnection({String? apiKey, String? model}) async {
-    final resolved = apiKey == null ? await _resolve() : null;
-    final key = apiKey ?? resolved!.key.key;
-    final modelId = model ?? resolved?.settings.analysisModel ?? AiSettings.defaultModel;
-    final models = usableModels(await _gemini.listModels(key));
-    try {
+  /// Lists models with [apiKey], or with the active key when omitted.
+  Future<List<AiModelInfo>> listModels({String? apiKey, AiProvider? provider}) async {
+    final settings = _settings.loadSettings();
+    final p = provider ?? settings.provider;
+    if (p == AiProvider.anthropic) return _anthropic.curatedModels();
+
+    final key = apiKey ?? (await _resolve(provider: p)).key.key;
+    if (p == AiProvider.gemini) return _gemini.listModels(key);
+
+    final baseUrl = p == AiProvider.custom
+        ? settings.customBaseUrl.trim()
+        : p.defaultBaseUrl;
+    if (baseUrl.isEmpty) {
+      throw const AiException(AiErrorKind.badRequest, 'Custom provider needs a Base URL.');
+    }
+    return _compat.listModels(apiKey: key, baseUrl: baseUrl);
+  }
+
+  /// Picks a model id from a live [models] list: preferred → provider default → first.
+  static String pickModelId(List<AiModelInfo> models, AiProvider provider, {String? preferred}) {
+    if (models.isEmpty) return provider.defaultModel;
+    final ids = {for (final m in models) m.id};
+    if (preferred != null && preferred.isNotEmpty && ids.contains(preferred)) return preferred;
+    if (ids.contains(provider.defaultModel)) return provider.defaultModel;
+    return models.first.id;
+  }
+
+  /// Order to try for a soft ping after [listModels]: preferred → default → rest.
+  static List<String> pingCandidateIds(List<AiModelInfo> models, AiProvider provider, {String? preferred}) {
+    final seen = <String>{};
+    final out = <String>[];
+    void add(String? id) {
+      if (id == null || id.isEmpty || !seen.add(id)) return;
+      if (models.any((m) => m.id == id)) out.add(id);
+    }
+
+    add(preferred);
+    add(provider.defaultModel);
+    for (final m in models) {
+      add(m.id);
+    }
+    return out;
+  }
+
+  /// Soft generate ping for one model id (no overload fallback list — those can 404).
+  Future<void> _pingModel({
+    required AiSettings settings,
+    required ActiveAiKey key,
+    required String model,
+  }) async {
+    final provider = settings.provider;
+    if (provider == AiProvider.gemini) {
       await _gemini.generateContent(
-        apiKey: key,
-        model: modelId,
+        apiKey: key.key,
+        model: model,
         parts: [
           {'text': AiPrompts.pingUser},
         ],
-        maxOutputTokens: 1024,
+        maxOutputTokens: 64,
         timeout: const Duration(seconds: 60),
       );
-    } on AiException catch (e) {
-      // Thinking models may use the whole small budget; the call still worked.
-      if (e.kind != AiErrorKind.responseTooLong) rethrow;
+      return;
     }
-    return 'Connected. $modelId responded; ${models.length} models available.';
+    if (provider == AiProvider.anthropic) {
+      await _anthropic.createMessage(
+        apiKey: key.key,
+        model: model,
+        user: AiPrompts.pingUser,
+        maxTokens: 64,
+        timeout: const Duration(seconds: 60),
+      );
+      return;
+    }
+    await _compat.chatCompletions(
+      apiKey: key.key,
+      baseUrl: _settings.resolvedBaseUrl(settings),
+      model: model,
+      user: AiPrompts.pingUser,
+      maxTokens: 64,
+      timeout: const Duration(seconds: 60),
+    );
+  }
+
+  /// Verifies a key by listing models for that key (auth check), then soft-pings
+  /// models from that live list only. Never uses a stale Settings model id.
+  ///
+  /// If every ping 404s but [listModels] succeeded, the key is still accepted —
+  /// list success already proves the key; the first live id is stored for the UI.
+  Future<({String message, String modelId, List<AiModelInfo> models})> testConnection({
+    String? apiKey,
+    String? model,
+  }) async {
+    final settings = _settings.loadSettings();
+    final resolved = apiKey == null ? await _resolve() : null;
+    final key = ActiveAiKey(key: apiKey ?? resolved!.key.key, source: resolved?.key.source ?? AiKeySource.user);
+    if (settings.provider == AiProvider.custom && settings.customBaseUrl.trim().isEmpty) {
+      throw const AiException(AiErrorKind.badRequest, 'Enter a Base URL for the custom provider first.');
+    }
+
+    final models = usableModels(
+      await listModels(apiKey: key.key, provider: settings.provider),
+      provider: settings.provider,
+    );
+    if (models.isEmpty) {
+      throw const AiException(
+        AiErrorKind.invalidResponse,
+        'No usable models returned for this API key. Check the key and provider.',
+      );
+    }
+
+    final candidates = pingCandidateIds(models, settings.provider, preferred: model);
+    String? worked;
+    AiException? lastModelError;
+    for (final candidate in candidates) {
+      try {
+        await _pingModel(settings: settings, key: key, model: candidate);
+        worked = candidate;
+        break;
+      } on AiException catch (e) {
+        // Thinking / length edge cases still mean the model accepted the key.
+        if (e.kind == AiErrorKind.responseTooLong) {
+          worked = candidate;
+          break;
+        }
+        // Try next live model — do not fail verify on a single 404.
+        if (e.kind == AiErrorKind.modelNotFound || e.kind == AiErrorKind.badRequest) {
+          lastModelError = e;
+          continue;
+        }
+        rethrow;
+      }
+    }
+
+    // Anthropic has no real list-models: a failed ping means the key/model is bad.
+    if (worked == null && settings.provider == AiProvider.anthropic) {
+      throw lastModelError ??
+          const AiException(AiErrorKind.invalidKey, 'Could not verify this Anthropic API key.');
+    }
+
+    final modelId = worked ?? pickModelId(models, settings.provider, preferred: model);
+    final pingNote = worked != null ? '$worked responded' : 'key listed ${models.length} models (ping skipped/failed)';
+    return (
+      message: 'Connected. $pingNote; ${models.length} models available.',
+      modelId: modelId,
+      models: models,
+    );
   }
 
   /// Transcribes [audio] with timestamps and speaker labels, plus voice cues.
+  /// Always uses Gemini (multimodal), regardless of the active analysis provider.
   Future<Transcript> transcribeAudio(
     AudioInput audio, {
     MeetingLanguage language = MeetingLanguage.auto,
     void Function(AiProgress progress)? onProgress,
   }) async {
-    final r = await _resolve();
-    final key = r.key.key;
+    final settings = _settings.loadSettings();
+    final geminiKey = await _settings.activeKey(AiProvider.gemini);
+    if (!geminiKey.isConfigured) {
+      throw const AiException(
+        AiErrorKind.missingKey,
+        'Transcription needs a Gemini API key. Add one in Settings → AI management (provider: Google Gemini).',
+      );
+    }
     GeminiFile? uploaded;
     try {
       Map<String, dynamic> audioPart;
@@ -212,13 +434,13 @@ class AiService {
       } else {
         onProgress?.call(AiProgress.uploading);
         uploaded = await _gemini.uploadFile(
-          apiKey: key,
+          apiKey: geminiKey.key,
           bytes: audio.bytes,
           mimeType: audio.mimeType,
           displayName: audio.fileName,
         );
         onProgress?.call(AiProgress.processing);
-        uploaded = await _gemini.waitUntilActive(key, uploaded);
+        uploaded = await _gemini.waitUntilActive(geminiKey.key, uploaded);
         audioPart = {
           'fileData': {
             'mimeType': uploaded.mimeType.isEmpty ? audio.mimeType : uploaded.mimeType,
@@ -227,10 +449,13 @@ class AiService {
         };
       }
       onProgress?.call(AiProgress.transcribing);
-      final res = await _withFallback(
-        r.settings.transcriptionModel,
+      final transcriptionModel = settings.transcriptionModel.trim().isEmpty
+          ? AiProvider.gemini.defaultModel
+          : settings.transcriptionModel;
+      final res = await _withGeminiFallback(
+        transcriptionModel,
         (model) => _gemini.generateContent(
-          apiKey: key,
+          apiKey: geminiKey.key,
           model: model,
           systemInstruction: AiPrompts.transcriptionSystem(language),
           parts: [
@@ -250,7 +475,7 @@ class AiService {
       }
       return transcript;
     } finally {
-      if (uploaded != null) await _gemini.deleteFile(key, uploaded.name);
+      if (uploaded != null) await _gemini.deleteFile(geminiKey.key, uploaded.name);
     }
   }
 
@@ -264,32 +489,30 @@ class AiService {
       throw const AiException(AiErrorKind.badRequest, 'The transcript is empty.');
     }
     final r = await _resolve();
-    final res = await _withFallback(
-      r.settings.analysisModel,
-      (model) => _gemini.generateContent(
-        apiKey: r.key.key,
-        model: model,
-        systemInstruction: AiPrompts.analysisSystem,
-        parts: [
-          {
-            'text': AiPrompts.analysisUser(
-              transcript: transcript.toPromptText(),
-              language: language,
-              projectName: context.name,
-              projectDescription: context.description,
-              leadName: context.leadName,
-              existingOverview: context.overview,
-            ),
-          },
-        ],
-        responseSchema: AiPrompts.analysisSchema,
-        temperature: 0.2,
-        maxOutputTokens: 32768,
-        timeout: const Duration(minutes: 5),
+    final model = r.settings.analysisModel.trim().isEmpty
+        ? r.settings.provider.defaultModel
+        : r.settings.analysisModel;
+    final text = await _completeText(
+      settings: r.settings,
+      key: r.key,
+      model: model,
+      system: AiPrompts.analysisSystem,
+      user: AiPrompts.analysisUser(
+        transcript: transcript.toPromptText(),
+        language: language,
+        projectName: context.name,
+        projectDescription: context.description,
+        leadName: context.leadName,
+        existingOverview: context.overview,
       ),
-      (m) => lastAnalysisModel = m,
+      responseSchema: AiPrompts.analysisSchema,
+      jsonObject: true,
+      temperature: 0.2,
+      maxOutputTokens: 32768,
+      timeout: const Duration(minutes: 5),
+      onUsed: (m) => lastAnalysisModel = m,
     );
-    final analysis = MeetingAnalysis.fromMap(decodeModelJson(res.text));
+    final analysis = MeetingAnalysis.fromMap(decodeModelJson(text));
     if (analysis.summary.isEmpty && analysis.keyPoints.isEmpty && analysis.requirements.isEmpty) {
       throw const AiException(
         AiErrorKind.invalidResponse,
@@ -327,22 +550,20 @@ class AiService {
       payload.removeAt(0);
       analysesJson = jsonEncode(payload);
     }
-    final res = await _withFallback(
-      r.settings.analysisModel,
-      (model) => _gemini.generateContent(
-        apiKey: r.key.key,
-        model: model,
-        systemInstruction: AiPrompts.overviewSystem,
-        parts: [
-          {'text': AiPrompts.overviewUser(projectJson: jsonEncode(project), analysesJson: analysesJson)},
-        ],
-        temperature: 0.2,
-        maxOutputTokens: 16384,
-        timeout: const Duration(minutes: 5),
-      ),
-      (_) {},
+    final overviewModel = r.settings.analysisModel.trim().isEmpty
+        ? r.settings.provider.defaultModel
+        : r.settings.analysisModel;
+    final text = await _completeText(
+      settings: r.settings,
+      key: r.key,
+      model: overviewModel,
+      system: AiPrompts.overviewSystem,
+      user: AiPrompts.overviewUser(projectJson: jsonEncode(project), analysesJson: analysesJson),
+      temperature: 0.2,
+      maxOutputTokens: 16384,
+      timeout: const Duration(minutes: 5),
     );
-    final text = res.text.replaceAll(RegExp(r'\*\*|^#+\s*', multiLine: true), '').trim();
-    return text.length > 20000 ? text.substring(0, 20000) : text;
+    final cleaned = text.replaceAll(RegExp(r'\*\*|^#+\s*', multiLine: true), '').trim();
+    return cleaned.length > 20000 ? cleaned.substring(0, 20000) : cleaned;
   }
 }

@@ -62,48 +62,51 @@ class _AppState extends State<App> {
 
   @override
   Widget build(BuildContext context) {
+    final deps = widget.dependencies;
+    final router = _router;
+
     return BlocProvider.value(
       value: _theme,
-      child: BlocBuilder<ThemeCubit, ThemeMode>(
-        builder: (context, themeMode) {
-          final deps = widget.dependencies;
-          if (_router == null || deps == null) {
-            return MaterialApp(
-              title: AppConfig.appName,
-              debugShowCheckedModeBanner: false,
-              theme: AppTheme.light(),
-              darkTheme: AppTheme.dark(),
-              themeMode: themeMode,
-              home: SetupRequiredScreen(error: widget.status.error),
-            );
-          }
-          return deps.provide(
-            child: MultiBlocProvider(
-              providers: [
-                BlocProvider.value(value: _session!),
-                BlocProvider.value(value: _organization!),
-              ],
-              child: MaterialApp.router(
+      // Theme rebuilds only MaterialApp below — not the RepositoryProvider tree
+      // (recreating that retakes InheritedGoRouter and can assert).
+      child: router == null || deps == null
+          ? BlocBuilder<ThemeCubit, ThemeMode>(
+              builder: (context, themeMode) => MaterialApp(
                 title: AppConfig.appName,
                 debugShowCheckedModeBanner: false,
                 theme: AppTheme.light(),
                 darkTheme: AppTheme.dark(),
                 themeMode: themeMode,
-                routerConfig: _router,
-                builder: (context, child) {
-                  if (!widget.status.usingEmulator || child == null) return child ?? const SizedBox.shrink();
-                  return Banner(
-                    message: 'EMULATOR',
-                    location: BannerLocation.topEnd,
-                    color: Colors.deepOrange,
-                    child: child,
-                  );
-                },
+                home: SetupRequiredScreen(error: widget.status.error),
+              ),
+            )
+          : deps.provide(
+              child: MultiBlocProvider(
+                providers: [
+                  BlocProvider.value(value: _session!),
+                  BlocProvider.value(value: _organization!),
+                ],
+                child: BlocBuilder<ThemeCubit, ThemeMode>(
+                  builder: (context, themeMode) => MaterialApp.router(
+                    title: AppConfig.appName,
+                    debugShowCheckedModeBanner: false,
+                    theme: AppTheme.light(),
+                    darkTheme: AppTheme.dark(),
+                    themeMode: themeMode,
+                    routerConfig: router,
+                    builder: (context, child) {
+                      if (!widget.status.usingEmulator || child == null) return child ?? const SizedBox.shrink();
+                      return Banner(
+                        message: 'EMULATOR',
+                        location: BannerLocation.topEnd,
+                        color: Colors.deepOrange,
+                        child: child,
+                      );
+                    },
+                  ),
+                ),
               ),
             ),
-          );
-        },
-      ),
     );
   }
 }
