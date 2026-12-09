@@ -85,6 +85,49 @@ export interface AdminDeleteUserSecretKeyVariables {
   provider: string;
 }
 
+export interface AdminFindMeetingJobByKeyData {
+  meetingProcessingJobs: ({
+    id: UUIDString;
+    organizationId: UUIDString;
+    meetingId: UUIDString;
+    idempotencyKey: string;
+    status: string;
+    attempts: number;
+    errorMessage: string;
+    triggeredBy: string;
+    startedAt?: TimestampString | null;
+    completedAt?: TimestampString | null;
+    createdAt: TimestampString;
+    updatedAt: TimestampString;
+  } & MeetingProcessingJob_Key)[];
+}
+
+export interface AdminFindMeetingJobByKeyVariables {
+  meetingId: UUIDString;
+  idempotencyKey: string;
+}
+
+export interface AdminGetMeetingJobData {
+  meetingProcessingJob?: {
+    id: UUIDString;
+    organizationId: UUIDString;
+    meetingId: UUIDString;
+    idempotencyKey: string;
+    status: string;
+    attempts: number;
+    errorMessage: string;
+    triggeredBy: string;
+    startedAt?: TimestampString | null;
+    completedAt?: TimestampString | null;
+    createdAt: TimestampString;
+    updatedAt: TimestampString;
+  } & MeetingProcessingJob_Key;
+}
+
+export interface AdminGetMeetingJobVariables {
+  id: UUIDString;
+}
+
 export interface AdminInsertActivityLogData {
   activityLog_insert: ActivityLog_Key;
 }
@@ -101,6 +144,80 @@ export interface AdminInsertActivityLogVariables {
   summary: string;
 }
 
+export interface AdminInsertMeetingJobData {
+  meetingProcessingJob_insert: MeetingProcessingJob_Key;
+}
+
+export interface AdminInsertMeetingJobVariables {
+  organizationId: UUIDString;
+  meetingId: UUIDString;
+  idempotencyKey: string;
+  triggeredBy: string;
+}
+
+export interface AdminListMeetingsPageData {
+  meetings: ({
+    id: UUIDString;
+    organizationId: UUIDString;
+    leadId?: UUIDString | null;
+    leadName: string;
+    projectId?: UUIDString | null;
+    projectName: string;
+    title: string;
+    status: string;
+    source: string;
+    language: string;
+    durationSeconds: number;
+    analysisId?: UUIDString | null;
+    summary: string;
+    errorMessage: string;
+    provider: string;
+    transcriptionModel?: string | null;
+    analysisModel?: string | null;
+    audioStoragePath?: string | null;
+    audioFileName?: string | null;
+    audioMimeType?: string | null;
+    audioBytes?: number | null;
+    createdBy: string;
+    createdByName: string;
+    createdAt: TimestampString;
+    updatedAt: TimestampString;
+  } & Meeting_Key)[];
+}
+
+export interface AdminListMeetingsPageVariables {
+  organizationId?: UUIDString | null;
+  limit: number;
+  offset: number;
+}
+
+export interface AdminListOrganizationsPageData {
+  organizations: ({
+    id: UUIDString;
+    name: string;
+    slug: string;
+    ownerId: string;
+    plan: string;
+    status: string;
+    industry: string;
+    website: string;
+    phone: string;
+    address: string;
+    description: string;
+    maxMembers: number;
+    maxLeads: number;
+    memberCount: number;
+    rolePermissionsJson: string;
+    createdAt: TimestampString;
+    updatedAt: TimestampString;
+  } & Organization_Key)[];
+}
+
+export interface AdminListOrganizationsPageVariables {
+  limit: number;
+  offset: number;
+}
+
 export interface AdminListUserSecretKeysData {
   userSecretKeys: ({
     provider: string;
@@ -114,6 +231,36 @@ export interface AdminListUserSecretKeysData {
 
 export interface AdminListUserSecretKeysVariables {
   userUid: string;
+}
+
+export interface AdminPlatformCountsData {
+  organizations: ({
+    _count: number;
+  })[];
+  activeOrganizations: ({
+    _count: number;
+  })[];
+  suspendedOrganizations: ({
+    _count: number;
+  })[];
+  userProfiles: ({
+    _count: number;
+  })[];
+  leads: ({
+    _count: number;
+  })[];
+  projects: ({
+    _count: number;
+  })[];
+  aiAnalyses: ({
+    _count: number;
+  })[];
+  meetings: ({
+    _count: number;
+  })[];
+  completedMeetings: ({
+    _count: number;
+  })[];
 }
 
 export interface AdminPlatformSnapshotData {
@@ -211,6 +358,19 @@ export interface AdminUpdateInvitationStatusVariables {
   status: string;
 }
 
+export interface AdminUpdateMeetingJobData {
+  meetingProcessingJob_update?: MeetingProcessingJob_Key | null;
+}
+
+export interface AdminUpdateMeetingJobVariables {
+  id: UUIDString;
+  status?: string | null;
+  attempts?: number | null;
+  errorMessage?: string | null;
+  startedAt?: TimestampString | null;
+  completedAt?: TimestampString | null;
+}
+
 export interface AdminUpdateOrganizationData {
   organization_update?: Organization_Key | null;
 }
@@ -252,6 +412,17 @@ export interface AdminUpsertMemberData {
   organizationMember_upsert: OrganizationMember_Key;
 }
 
+export interface AdminUpsertMemberPermissionData {
+  organizationMemberPermission_upsert: OrganizationMemberPermission_Key;
+}
+
+export interface AdminUpsertMemberPermissionVariables {
+  organizationId: UUIDString;
+  userUid: string;
+  permission: string;
+  allowed: boolean;
+}
+
 export interface AdminUpsertMemberVariables {
   organizationId: UUIDString;
   userUid: string;
@@ -272,6 +443,29 @@ export interface AdminUpsertPlatformAdminVariables {
   email: string;
   name: string;
   active: boolean;
+  updatedBy: string;
+}
+
+export interface AdminUpsertProjectMemberData {
+  projectMember_upsert: ProjectMember_Key;
+}
+
+export interface AdminUpsertProjectMemberVariables {
+  projectId: UUIDString;
+  organizationId: UUIDString;
+  userUid: string;
+  roleTag: string;
+}
+
+export interface AdminUpsertRolePermissionData {
+  organizationRolePermission_upsert: OrganizationRolePermission_Key;
+}
+
+export interface AdminUpsertRolePermissionVariables {
+  organizationId: UUIDString;
+  role: string;
+  permission: string;
+  allowed: boolean;
   updatedBy: string;
 }
 
@@ -865,15 +1059,34 @@ export interface ListProjectAnalysesVariables {
   projectId: UUIDString;
 }
 
+export interface MeetingProcessingJob_Key {
+  id: UUIDString;
+  __typename?: 'MeetingProcessingJob_Key';
+}
+
 export interface Meeting_Key {
   id: UUIDString;
   __typename?: 'Meeting_Key';
+}
+
+export interface OrganizationMemberPermission_Key {
+  organizationId: UUIDString;
+  userUid: string;
+  permission: string;
+  __typename?: 'OrganizationMemberPermission_Key';
 }
 
 export interface OrganizationMember_Key {
   organizationId: UUIDString;
   userUid: string;
   __typename?: 'OrganizationMember_Key';
+}
+
+export interface OrganizationRolePermission_Key {
+  organizationId: UUIDString;
+  role: string;
+  permission: string;
+  __typename?: 'OrganizationRolePermission_Key';
 }
 
 export interface Organization_Key {
@@ -884,6 +1097,12 @@ export interface Organization_Key {
 export interface PlatformAdmin_Key {
   uid: string;
   __typename?: 'PlatformAdmin_Key';
+}
+
+export interface ProjectMember_Key {
+  projectId: UUIDString;
+  userUid: string;
+  __typename?: 'ProjectMember_Key';
 }
 
 export interface Project_Key {
@@ -1336,6 +1555,66 @@ export const adminDeleteProjectCascadeRef: AdminDeleteProjectCascadeRef;
 export function adminDeleteProjectCascade(vars: AdminDeleteProjectCascadeVariables): MutationPromise<AdminDeleteProjectCascadeData, AdminDeleteProjectCascadeVariables>;
 export function adminDeleteProjectCascade(dc: DataConnect, vars: AdminDeleteProjectCascadeVariables): MutationPromise<AdminDeleteProjectCascadeData, AdminDeleteProjectCascadeVariables>;
 
+interface AdminInsertMeetingJobRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminInsertMeetingJobVariables): MutationRef<AdminInsertMeetingJobData, AdminInsertMeetingJobVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: AdminInsertMeetingJobVariables): MutationRef<AdminInsertMeetingJobData, AdminInsertMeetingJobVariables>;
+  operationName: string;
+}
+export const adminInsertMeetingJobRef: AdminInsertMeetingJobRef;
+
+export function adminInsertMeetingJob(vars: AdminInsertMeetingJobVariables): MutationPromise<AdminInsertMeetingJobData, AdminInsertMeetingJobVariables>;
+export function adminInsertMeetingJob(dc: DataConnect, vars: AdminInsertMeetingJobVariables): MutationPromise<AdminInsertMeetingJobData, AdminInsertMeetingJobVariables>;
+
+interface AdminUpdateMeetingJobRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminUpdateMeetingJobVariables): MutationRef<AdminUpdateMeetingJobData, AdminUpdateMeetingJobVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: AdminUpdateMeetingJobVariables): MutationRef<AdminUpdateMeetingJobData, AdminUpdateMeetingJobVariables>;
+  operationName: string;
+}
+export const adminUpdateMeetingJobRef: AdminUpdateMeetingJobRef;
+
+export function adminUpdateMeetingJob(vars: AdminUpdateMeetingJobVariables): MutationPromise<AdminUpdateMeetingJobData, AdminUpdateMeetingJobVariables>;
+export function adminUpdateMeetingJob(dc: DataConnect, vars: AdminUpdateMeetingJobVariables): MutationPromise<AdminUpdateMeetingJobData, AdminUpdateMeetingJobVariables>;
+
+interface AdminUpsertRolePermissionRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminUpsertRolePermissionVariables): MutationRef<AdminUpsertRolePermissionData, AdminUpsertRolePermissionVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: AdminUpsertRolePermissionVariables): MutationRef<AdminUpsertRolePermissionData, AdminUpsertRolePermissionVariables>;
+  operationName: string;
+}
+export const adminUpsertRolePermissionRef: AdminUpsertRolePermissionRef;
+
+export function adminUpsertRolePermission(vars: AdminUpsertRolePermissionVariables): MutationPromise<AdminUpsertRolePermissionData, AdminUpsertRolePermissionVariables>;
+export function adminUpsertRolePermission(dc: DataConnect, vars: AdminUpsertRolePermissionVariables): MutationPromise<AdminUpsertRolePermissionData, AdminUpsertRolePermissionVariables>;
+
+interface AdminUpsertMemberPermissionRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminUpsertMemberPermissionVariables): MutationRef<AdminUpsertMemberPermissionData, AdminUpsertMemberPermissionVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: AdminUpsertMemberPermissionVariables): MutationRef<AdminUpsertMemberPermissionData, AdminUpsertMemberPermissionVariables>;
+  operationName: string;
+}
+export const adminUpsertMemberPermissionRef: AdminUpsertMemberPermissionRef;
+
+export function adminUpsertMemberPermission(vars: AdminUpsertMemberPermissionVariables): MutationPromise<AdminUpsertMemberPermissionData, AdminUpsertMemberPermissionVariables>;
+export function adminUpsertMemberPermission(dc: DataConnect, vars: AdminUpsertMemberPermissionVariables): MutationPromise<AdminUpsertMemberPermissionData, AdminUpsertMemberPermissionVariables>;
+
+interface AdminUpsertProjectMemberRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminUpsertProjectMemberVariables): MutationRef<AdminUpsertProjectMemberData, AdminUpsertProjectMemberVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: AdminUpsertProjectMemberVariables): MutationRef<AdminUpsertProjectMemberData, AdminUpsertProjectMemberVariables>;
+  operationName: string;
+}
+export const adminUpsertProjectMemberRef: AdminUpsertProjectMemberRef;
+
+export function adminUpsertProjectMember(vars: AdminUpsertProjectMemberVariables): MutationPromise<AdminUpsertProjectMemberData, AdminUpsertProjectMemberVariables>;
+export function adminUpsertProjectMember(dc: DataConnect, vars: AdminUpsertProjectMemberVariables): MutationPromise<AdminUpsertProjectMemberData, AdminUpsertProjectMemberVariables>;
+
 interface GetMyProfileRef {
   /* Allow users to create refs without passing in DataConnect */
   (): QueryRef<GetMyProfileData, undefined>;
@@ -1563,4 +1842,64 @@ export const adminPlatformSnapshotRef: AdminPlatformSnapshotRef;
 
 export function adminPlatformSnapshot(options?: ExecuteQueryOptions): QueryPromise<AdminPlatformSnapshotData, undefined>;
 export function adminPlatformSnapshot(dc: DataConnect, options?: ExecuteQueryOptions): QueryPromise<AdminPlatformSnapshotData, undefined>;
+
+interface AdminPlatformCountsRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (): QueryRef<AdminPlatformCountsData, undefined>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect): QueryRef<AdminPlatformCountsData, undefined>;
+  operationName: string;
+}
+export const adminPlatformCountsRef: AdminPlatformCountsRef;
+
+export function adminPlatformCounts(options?: ExecuteQueryOptions): QueryPromise<AdminPlatformCountsData, undefined>;
+export function adminPlatformCounts(dc: DataConnect, options?: ExecuteQueryOptions): QueryPromise<AdminPlatformCountsData, undefined>;
+
+interface AdminListOrganizationsPageRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminListOrganizationsPageVariables): QueryRef<AdminListOrganizationsPageData, AdminListOrganizationsPageVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: AdminListOrganizationsPageVariables): QueryRef<AdminListOrganizationsPageData, AdminListOrganizationsPageVariables>;
+  operationName: string;
+}
+export const adminListOrganizationsPageRef: AdminListOrganizationsPageRef;
+
+export function adminListOrganizationsPage(vars: AdminListOrganizationsPageVariables, options?: ExecuteQueryOptions): QueryPromise<AdminListOrganizationsPageData, AdminListOrganizationsPageVariables>;
+export function adminListOrganizationsPage(dc: DataConnect, vars: AdminListOrganizationsPageVariables, options?: ExecuteQueryOptions): QueryPromise<AdminListOrganizationsPageData, AdminListOrganizationsPageVariables>;
+
+interface AdminListMeetingsPageRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminListMeetingsPageVariables): QueryRef<AdminListMeetingsPageData, AdminListMeetingsPageVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: AdminListMeetingsPageVariables): QueryRef<AdminListMeetingsPageData, AdminListMeetingsPageVariables>;
+  operationName: string;
+}
+export const adminListMeetingsPageRef: AdminListMeetingsPageRef;
+
+export function adminListMeetingsPage(vars: AdminListMeetingsPageVariables, options?: ExecuteQueryOptions): QueryPromise<AdminListMeetingsPageData, AdminListMeetingsPageVariables>;
+export function adminListMeetingsPage(dc: DataConnect, vars: AdminListMeetingsPageVariables, options?: ExecuteQueryOptions): QueryPromise<AdminListMeetingsPageData, AdminListMeetingsPageVariables>;
+
+interface AdminGetMeetingJobRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminGetMeetingJobVariables): QueryRef<AdminGetMeetingJobData, AdminGetMeetingJobVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: AdminGetMeetingJobVariables): QueryRef<AdminGetMeetingJobData, AdminGetMeetingJobVariables>;
+  operationName: string;
+}
+export const adminGetMeetingJobRef: AdminGetMeetingJobRef;
+
+export function adminGetMeetingJob(vars: AdminGetMeetingJobVariables, options?: ExecuteQueryOptions): QueryPromise<AdminGetMeetingJobData, AdminGetMeetingJobVariables>;
+export function adminGetMeetingJob(dc: DataConnect, vars: AdminGetMeetingJobVariables, options?: ExecuteQueryOptions): QueryPromise<AdminGetMeetingJobData, AdminGetMeetingJobVariables>;
+
+interface AdminFindMeetingJobByKeyRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminFindMeetingJobByKeyVariables): QueryRef<AdminFindMeetingJobByKeyData, AdminFindMeetingJobByKeyVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: AdminFindMeetingJobByKeyVariables): QueryRef<AdminFindMeetingJobByKeyData, AdminFindMeetingJobByKeyVariables>;
+  operationName: string;
+}
+export const adminFindMeetingJobByKeyRef: AdminFindMeetingJobByKeyRef;
+
+export function adminFindMeetingJobByKey(vars: AdminFindMeetingJobByKeyVariables, options?: ExecuteQueryOptions): QueryPromise<AdminFindMeetingJobByKeyData, AdminFindMeetingJobByKeyVariables>;
+export function adminFindMeetingJobByKey(dc: DataConnect, vars: AdminFindMeetingJobByKeyVariables, options?: ExecuteQueryOptions): QueryPromise<AdminFindMeetingJobByKeyData, AdminFindMeetingJobByKeyVariables>;
 

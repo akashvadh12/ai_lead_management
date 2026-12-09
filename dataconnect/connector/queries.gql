@@ -65,6 +65,11 @@ query ListMyPendingInvitations @auth(level: USER) {
 }
 
 query GetOrganization($id: UUID!) @auth(level: USER) {
+  _authMember: organizationMember(
+    key: { organizationId: $id, userUid_expr: "auth.uid" }
+  ) @redact @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
+    status
+  }
   organization(id: $id) {
     id
     name
@@ -104,6 +109,11 @@ query GetMyOrgMember($organizationId: UUID!) @auth(level: USER) {
 }
 
 query ListOrgMembers($organizationId: UUID!) @auth(level: USER) {
+  _authMember: organizationMember(
+    key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
+  ) @redact @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
+    status
+  }
   organizationMembers(
     where: { organizationId: { eq: $organizationId } }
     orderBy: [{ name: ASC }]
@@ -122,6 +132,11 @@ query ListOrgMembers($organizationId: UUID!) @auth(level: USER) {
 }
 
 query ListOrgInvitations($organizationId: UUID!) @auth(level: USER) {
+  _authMember: organizationMember(
+    key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
+  ) @redact @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
+    status
+  }
   invitations(
     where: { organizationId: { eq: $organizationId }, status: { eq: "pending" } }
     orderBy: [{ createdAt: DESC }]
@@ -140,6 +155,11 @@ query ListOrgInvitations($organizationId: UUID!) @auth(level: USER) {
 }
 
 query ListLeads($organizationId: UUID!, $archived: Boolean!) @auth(level: USER) {
+  _authMember: organizationMember(
+    key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
+  ) @redact @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
+    status
+  }
   leads(
     where: { organizationId: { eq: $organizationId }, archived: { eq: $archived } }
     orderBy: [{ updatedAt: DESC }]
@@ -171,6 +191,13 @@ query ListLeads($organizationId: UUID!, $archived: Boolean!) @auth(level: USER) 
 
 query GetLead($id: UUID!) @auth(level: USER) {
   lead(id: $id) {
+    organization @redact {
+      organizationMembers_on_organization(
+        where: { userUid: { eq_expr: "auth.uid" }, status: { eq: "active" } }
+      ) @check(expr: "size(this) > 0", message: "Active organization membership required") {
+        status
+      }
+    }
     id
     organizationId
     name
@@ -196,6 +223,15 @@ query GetLead($id: UUID!) @auth(level: USER) {
 }
 
 query ListLeadNotes($leadId: UUID!) @auth(level: USER) {
+  _authLead: lead(id: $leadId) @redact @check(expr: "this != null", message: "Lead not found") {
+    organization {
+      organizationMembers_on_organization(
+        where: { userUid: { eq_expr: "auth.uid" }, status: { eq: "active" } }
+      ) @check(expr: "size(this) > 0", message: "Active organization membership required") {
+        status
+      }
+    }
+  }
   leadNotes(where: { leadId: { eq: $leadId } }, orderBy: [{ createdAt: DESC }]) {
     id
     organizationId
@@ -208,6 +244,11 @@ query ListLeadNotes($leadId: UUID!) @auth(level: USER) {
 }
 
 query ListOrgProjects($organizationId: UUID!) @auth(level: USER) {
+  _authMember: organizationMember(
+    key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
+  ) @redact @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
+    status
+  }
   projects(
     where: { organizationId: { eq: $organizationId } }
     orderBy: [{ updatedAt: DESC }]
@@ -239,6 +280,15 @@ query ListOrgProjects($organizationId: UUID!) @auth(level: USER) {
 }
 
 query ListLeadProjects($leadId: UUID!) @auth(level: USER) {
+  _authLead: lead(id: $leadId) @redact @check(expr: "this != null", message: "Lead not found") {
+    organization {
+      organizationMembers_on_organization(
+        where: { userUid: { eq_expr: "auth.uid" }, status: { eq: "active" } }
+      ) @check(expr: "size(this) > 0", message: "Active organization membership required") {
+        status
+      }
+    }
+  }
   projects(where: { leadId: { eq: $leadId } }, orderBy: [{ updatedAt: DESC }]) {
     id
     organizationId
@@ -267,6 +317,13 @@ query ListLeadProjects($leadId: UUID!) @auth(level: USER) {
 
 query GetProject($id: UUID!) @auth(level: USER) {
   project(id: $id) {
+    organization @redact {
+      organizationMembers_on_organization(
+        where: { userUid: { eq_expr: "auth.uid" }, status: { eq: "active" } }
+      ) @check(expr: "size(this) > 0", message: "Active organization membership required") {
+        status
+      }
+    }
     id
     organizationId
     leadId
@@ -293,6 +350,15 @@ query GetProject($id: UUID!) @auth(level: USER) {
 }
 
 query ListProjectAnalyses($projectId: UUID!) @auth(level: USER) {
+  _authProject: project(id: $projectId) @redact @check(expr: "this != null", message: "Project not found") {
+    organization {
+      organizationMembers_on_organization(
+        where: { userUid: { eq_expr: "auth.uid" }, status: { eq: "active" } }
+      ) @check(expr: "size(this) > 0", message: "Active organization membership required") {
+        status
+      }
+    }
+  }
   aiAnalyses(where: { projectId: { eq: $projectId } }, orderBy: [{ createdAt: DESC }]) {
     id
     organizationId
@@ -314,6 +380,11 @@ query ListProjectAnalyses($projectId: UUID!) @auth(level: USER) {
 }
 
 query ListOrgMeetings($organizationId: UUID!) @auth(level: USER) {
+  _authMember: organizationMember(
+    key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
+  ) @redact @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
+    status
+  }
   meetings(
     where: { organizationId: { eq: $organizationId } }
     orderBy: [{ createdAt: DESC }]
@@ -353,6 +424,13 @@ query ListOrgMeetings($organizationId: UUID!) @auth(level: USER) {
 
 query GetMeeting($id: UUID!) @auth(level: USER) {
   meeting(id: $id) {
+    organization @redact {
+      organizationMembers_on_organization(
+        where: { userUid: { eq_expr: "auth.uid" }, status: { eq: "active" } }
+      ) @check(expr: "size(this) > 0", message: "Active organization membership required") {
+        status
+      }
+    }
     id
     organizationId
     leadId
@@ -386,6 +464,11 @@ query GetMeeting($id: UUID!) @auth(level: USER) {
 }
 
 query ListActivityLogs($organizationId: UUID!) @auth(level: USER) {
+  _authMember: organizationMember(
+    key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
+  ) @redact @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
+    status
+  }
   activityLogs(
     where: { organizationId: { eq: $organizationId } }
     orderBy: [{ createdAt: DESC }]
@@ -498,6 +581,130 @@ query AdminPlatformSnapshot @auth(level: NO_ACCESS) {
     analysisJson
     createdBy
     createdByName
+    createdAt
+    updatedAt
+  }
+}
+
+query AdminPlatformCounts @auth(level: NO_ACCESS) {
+  organizations {
+    _count
+  }
+  activeOrganizations: organizations(where: { status: { eq: "active" } }) {
+    _count
+  }
+  suspendedOrganizations: organizations(where: { status: { eq: "suspended" } }) {
+    _count
+  }
+  userProfiles {
+    _count
+  }
+  leads {
+    _count
+  }
+  projects {
+    _count
+  }
+  aiAnalyses {
+    _count
+  }
+  meetings {
+    _count
+  }
+  completedMeetings: meetings(where: { status: { eq: "completed" } }) {
+    _count
+  }
+}
+
+query AdminListOrganizationsPage($limit: Int!, $offset: Int!) @auth(level: NO_ACCESS) {
+  organizations(orderBy: [{ createdAt: DESC }], limit: $limit, offset: $offset) {
+    id
+    name
+    slug
+    ownerId
+    plan
+    status
+    industry
+    website
+    phone
+    address
+    description
+    maxMembers
+    maxLeads
+    memberCount
+    rolePermissionsJson
+    createdAt
+    updatedAt
+  }
+}
+
+query AdminListMeetingsPage($organizationId: UUID, $limit: Int!, $offset: Int!) @auth(level: NO_ACCESS) {
+  meetings(
+    where: { organizationId: { eq: $organizationId } }
+    orderBy: [{ createdAt: DESC }]
+    limit: $limit
+    offset: $offset
+  ) {
+    id
+    organizationId
+    leadId
+    leadName
+    projectId
+    projectName
+    title
+    status
+    source
+    language
+    durationSeconds
+    analysisId
+    summary
+    errorMessage
+    provider
+    transcriptionModel
+    analysisModel
+    audioStoragePath
+    audioFileName
+    audioMimeType
+    audioBytes
+    createdBy
+    createdByName
+    createdAt
+    updatedAt
+  }
+}
+
+query AdminGetMeetingJob($id: UUID!) @auth(level: NO_ACCESS) {
+  meetingProcessingJob(id: $id) {
+    id
+    organizationId
+    meetingId
+    idempotencyKey
+    status
+    attempts
+    errorMessage
+    triggeredBy
+    startedAt
+    completedAt
+    createdAt
+    updatedAt
+  }
+}
+
+query AdminFindMeetingJobByKey($meetingId: UUID!, $idempotencyKey: String!) @auth(level: NO_ACCESS) {
+  meetingProcessingJobs(
+    where: { meetingId: { eq: $meetingId }, idempotencyKey: { eq: $idempotencyKey } }
+    limit: 1
+  ) {
+    id
+    organizationId
+    meetingId
+    idempotencyKey
+    status
+    attempts
+    errorMessage
+    triggeredBy
+    startedAt
+    completedAt
     createdAt
     updatedAt
   }

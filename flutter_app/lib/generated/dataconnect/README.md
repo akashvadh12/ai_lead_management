@@ -924,6 +924,278 @@ ref.execute();
 ref.subscribe(...);
 ```
 
+
+### AdminPlatformCounts
+#### Required Arguments
+```dart
+// No required arguments
+DefaultConnector.instance.adminPlatformCounts().execute();
+```
+
+
+
+#### Return Type
+`execute()` returns a `QueryResult<AdminPlatformCountsData, void>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+/// Result of a query request. Created to hold extra variables in the future.
+class QueryResult<Data, Variables> extends OperationResult<Data, Variables> {
+  QueryResult(super.dataConnect, super.data, super.ref);
+}
+
+final result = await DefaultConnector.instance.adminPlatformCounts();
+AdminPlatformCountsData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+final ref = DefaultConnector.instance.adminPlatformCounts().ref();
+ref.execute();
+
+ref.subscribe(...);
+```
+
+
+### AdminListOrganizationsPage
+#### Required Arguments
+```dart
+int limit = ...;
+int offset = ...;
+DefaultConnector.instance.adminListOrganizationsPage(
+  limit: limit,
+  offset: offset,
+).execute();
+```
+
+
+
+#### Return Type
+`execute()` returns a `QueryResult<AdminListOrganizationsPageData, AdminListOrganizationsPageVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+/// Result of a query request. Created to hold extra variables in the future.
+class QueryResult<Data, Variables> extends OperationResult<Data, Variables> {
+  QueryResult(super.dataConnect, super.data, super.ref);
+}
+
+final result = await DefaultConnector.instance.adminListOrganizationsPage(
+  limit: limit,
+  offset: offset,
+);
+AdminListOrganizationsPageData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+int limit = ...;
+int offset = ...;
+
+final ref = DefaultConnector.instance.adminListOrganizationsPage(
+  limit: limit,
+  offset: offset,
+).ref();
+ref.execute();
+
+ref.subscribe(...);
+```
+
+
+### AdminListMeetingsPage
+#### Required Arguments
+```dart
+int limit = ...;
+int offset = ...;
+DefaultConnector.instance.adminListMeetingsPage(
+  limit: limit,
+  offset: offset,
+).execute();
+```
+
+#### Optional Arguments
+We return a builder for each query. For AdminListMeetingsPage, we created `AdminListMeetingsPageBuilder`. For queries and mutations with optional parameters, we return a builder class.
+The builder pattern allows Data Connect to distinguish between fields that haven't been set and fields that have been set to null. A field can be set by calling its respective setter method like below:
+```dart
+class AdminListMeetingsPageVariablesBuilder {
+  ...
+ 
+  AdminListMeetingsPageVariablesBuilder organizationId(String? t) {
+   _organizationId.value = t;
+   return this;
+  }
+
+  ...
+}
+DefaultConnector.instance.adminListMeetingsPage(
+  limit: limit,
+  offset: offset,
+)
+.organizationId(organizationId)
+.execute();
+```
+
+#### Return Type
+`execute()` returns a `QueryResult<AdminListMeetingsPageData, AdminListMeetingsPageVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+/// Result of a query request. Created to hold extra variables in the future.
+class QueryResult<Data, Variables> extends OperationResult<Data, Variables> {
+  QueryResult(super.dataConnect, super.data, super.ref);
+}
+
+final result = await DefaultConnector.instance.adminListMeetingsPage(
+  limit: limit,
+  offset: offset,
+);
+AdminListMeetingsPageData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+int limit = ...;
+int offset = ...;
+
+final ref = DefaultConnector.instance.adminListMeetingsPage(
+  limit: limit,
+  offset: offset,
+).ref();
+ref.execute();
+
+ref.subscribe(...);
+```
+
+
+### AdminGetMeetingJob
+#### Required Arguments
+```dart
+String id = ...;
+DefaultConnector.instance.adminGetMeetingJob(
+  id: id,
+).execute();
+```
+
+
+
+#### Return Type
+`execute()` returns a `QueryResult<AdminGetMeetingJobData, AdminGetMeetingJobVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+/// Result of a query request. Created to hold extra variables in the future.
+class QueryResult<Data, Variables> extends OperationResult<Data, Variables> {
+  QueryResult(super.dataConnect, super.data, super.ref);
+}
+
+final result = await DefaultConnector.instance.adminGetMeetingJob(
+  id: id,
+);
+AdminGetMeetingJobData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+String id = ...;
+
+final ref = DefaultConnector.instance.adminGetMeetingJob(
+  id: id,
+).ref();
+ref.execute();
+
+ref.subscribe(...);
+```
+
+
+### AdminFindMeetingJobByKey
+#### Required Arguments
+```dart
+String meetingId = ...;
+String idempotencyKey = ...;
+DefaultConnector.instance.adminFindMeetingJobByKey(
+  meetingId: meetingId,
+  idempotencyKey: idempotencyKey,
+).execute();
+```
+
+
+
+#### Return Type
+`execute()` returns a `QueryResult<AdminFindMeetingJobByKeyData, AdminFindMeetingJobByKeyVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+/// Result of a query request. Created to hold extra variables in the future.
+class QueryResult<Data, Variables> extends OperationResult<Data, Variables> {
+  QueryResult(super.dataConnect, super.data, super.ref);
+}
+
+final result = await DefaultConnector.instance.adminFindMeetingJobByKey(
+  meetingId: meetingId,
+  idempotencyKey: idempotencyKey,
+);
+AdminFindMeetingJobByKeyData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+String meetingId = ...;
+String idempotencyKey = ...;
+
+final ref = DefaultConnector.instance.adminFindMeetingJobByKey(
+  meetingId: meetingId,
+  idempotencyKey: idempotencyKey,
+).ref();
+ref.execute();
+
+ref.subscribe(...);
+```
+
 ## Mutations
 
 ### UpsertMyProfile
@@ -3178,6 +3450,319 @@ String projectId = ...;
 
 final ref = DefaultConnector.instance.adminDeleteProjectCascade(
   projectId: projectId,
+).ref();
+ref.execute();
+```
+
+
+### AdminInsertMeetingJob
+#### Required Arguments
+```dart
+String organizationId = ...;
+String meetingId = ...;
+String idempotencyKey = ...;
+String triggeredBy = ...;
+DefaultConnector.instance.adminInsertMeetingJob(
+  organizationId: organizationId,
+  meetingId: meetingId,
+  idempotencyKey: idempotencyKey,
+  triggeredBy: triggeredBy,
+).execute();
+```
+
+
+
+#### Return Type
+`execute()` returns a `OperationResult<AdminInsertMeetingJobData, AdminInsertMeetingJobVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+final result = await DefaultConnector.instance.adminInsertMeetingJob(
+  organizationId: organizationId,
+  meetingId: meetingId,
+  idempotencyKey: idempotencyKey,
+  triggeredBy: triggeredBy,
+);
+AdminInsertMeetingJobData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+String organizationId = ...;
+String meetingId = ...;
+String idempotencyKey = ...;
+String triggeredBy = ...;
+
+final ref = DefaultConnector.instance.adminInsertMeetingJob(
+  organizationId: organizationId,
+  meetingId: meetingId,
+  idempotencyKey: idempotencyKey,
+  triggeredBy: triggeredBy,
+).ref();
+ref.execute();
+```
+
+
+### AdminUpdateMeetingJob
+#### Required Arguments
+```dart
+String id = ...;
+DefaultConnector.instance.adminUpdateMeetingJob(
+  id: id,
+).execute();
+```
+
+#### Optional Arguments
+We return a builder for each query. For AdminUpdateMeetingJob, we created `AdminUpdateMeetingJobBuilder`. For queries and mutations with optional parameters, we return a builder class.
+The builder pattern allows Data Connect to distinguish between fields that haven't been set and fields that have been set to null. A field can be set by calling its respective setter method like below:
+```dart
+class AdminUpdateMeetingJobVariablesBuilder {
+  ...
+   AdminUpdateMeetingJobVariablesBuilder status(String? t) {
+   _status.value = t;
+   return this;
+  }
+  AdminUpdateMeetingJobVariablesBuilder attempts(int? t) {
+   _attempts.value = t;
+   return this;
+  }
+  AdminUpdateMeetingJobVariablesBuilder errorMessage(String? t) {
+   _errorMessage.value = t;
+   return this;
+  }
+  AdminUpdateMeetingJobVariablesBuilder startedAt(Timestamp? t) {
+   _startedAt.value = t;
+   return this;
+  }
+  AdminUpdateMeetingJobVariablesBuilder completedAt(Timestamp? t) {
+   _completedAt.value = t;
+   return this;
+  }
+
+  ...
+}
+DefaultConnector.instance.adminUpdateMeetingJob(
+  id: id,
+)
+.status(status)
+.attempts(attempts)
+.errorMessage(errorMessage)
+.startedAt(startedAt)
+.completedAt(completedAt)
+.execute();
+```
+
+#### Return Type
+`execute()` returns a `OperationResult<AdminUpdateMeetingJobData, AdminUpdateMeetingJobVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+final result = await DefaultConnector.instance.adminUpdateMeetingJob(
+  id: id,
+);
+AdminUpdateMeetingJobData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+String id = ...;
+
+final ref = DefaultConnector.instance.adminUpdateMeetingJob(
+  id: id,
+).ref();
+ref.execute();
+```
+
+
+### AdminUpsertRolePermission
+#### Required Arguments
+```dart
+String organizationId = ...;
+String role = ...;
+String permission = ...;
+bool allowed = ...;
+String updatedBy = ...;
+DefaultConnector.instance.adminUpsertRolePermission(
+  organizationId: organizationId,
+  role: role,
+  permission: permission,
+  allowed: allowed,
+  updatedBy: updatedBy,
+).execute();
+```
+
+
+
+#### Return Type
+`execute()` returns a `OperationResult<AdminUpsertRolePermissionData, AdminUpsertRolePermissionVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+final result = await DefaultConnector.instance.adminUpsertRolePermission(
+  organizationId: organizationId,
+  role: role,
+  permission: permission,
+  allowed: allowed,
+  updatedBy: updatedBy,
+);
+AdminUpsertRolePermissionData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+String organizationId = ...;
+String role = ...;
+String permission = ...;
+bool allowed = ...;
+String updatedBy = ...;
+
+final ref = DefaultConnector.instance.adminUpsertRolePermission(
+  organizationId: organizationId,
+  role: role,
+  permission: permission,
+  allowed: allowed,
+  updatedBy: updatedBy,
+).ref();
+ref.execute();
+```
+
+
+### AdminUpsertMemberPermission
+#### Required Arguments
+```dart
+String organizationId = ...;
+String userUid = ...;
+String permission = ...;
+bool allowed = ...;
+DefaultConnector.instance.adminUpsertMemberPermission(
+  organizationId: organizationId,
+  userUid: userUid,
+  permission: permission,
+  allowed: allowed,
+).execute();
+```
+
+
+
+#### Return Type
+`execute()` returns a `OperationResult<AdminUpsertMemberPermissionData, AdminUpsertMemberPermissionVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+final result = await DefaultConnector.instance.adminUpsertMemberPermission(
+  organizationId: organizationId,
+  userUid: userUid,
+  permission: permission,
+  allowed: allowed,
+);
+AdminUpsertMemberPermissionData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+String organizationId = ...;
+String userUid = ...;
+String permission = ...;
+bool allowed = ...;
+
+final ref = DefaultConnector.instance.adminUpsertMemberPermission(
+  organizationId: organizationId,
+  userUid: userUid,
+  permission: permission,
+  allowed: allowed,
+).ref();
+ref.execute();
+```
+
+
+### AdminUpsertProjectMember
+#### Required Arguments
+```dart
+String projectId = ...;
+String organizationId = ...;
+String userUid = ...;
+String roleTag = ...;
+DefaultConnector.instance.adminUpsertProjectMember(
+  projectId: projectId,
+  organizationId: organizationId,
+  userUid: userUid,
+  roleTag: roleTag,
+).execute();
+```
+
+
+
+#### Return Type
+`execute()` returns a `OperationResult<AdminUpsertProjectMemberData, AdminUpsertProjectMemberVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+final result = await DefaultConnector.instance.adminUpsertProjectMember(
+  projectId: projectId,
+  organizationId: organizationId,
+  userUid: userUid,
+  roleTag: roleTag,
+);
+AdminUpsertProjectMemberData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+String projectId = ...;
+String organizationId = ...;
+String userUid = ...;
+String roleTag = ...;
+
+final ref = DefaultConnector.instance.adminUpsertProjectMember(
+  projectId: projectId,
+  organizationId: organizationId,
+  userUid: userUid,
+  roleTag: roleTag,
 ).ref();
 ref.execute();
 ```

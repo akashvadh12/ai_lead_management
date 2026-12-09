@@ -207,3 +207,43 @@ type ActivityLog @table(key: "id") {
   summary: String!
   createdAt: Timestamp! @default(expr: "request.time")
 }
+
+type OrganizationRolePermission @table(key: ["organization", "role", "permission"]) {
+  organization: Organization!
+  role: String!
+  permission: String!
+  allowed: Boolean! @default(value: true)
+  updatedBy: String!
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type OrganizationMemberPermission @table(key: ["organization", "user", "permission"]) {
+  organization: Organization!
+  user: UserProfile!
+  permission: String!
+  allowed: Boolean! @default(value: true)
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type ProjectMember @table(key: ["project", "user"]) {
+  project: Project!
+  organization: Organization!
+  user: UserProfile!
+  roleTag: String! @default(value: "member")
+  assignedAt: Timestamp! @default(expr: "request.time")
+}
+
+type MeetingProcessingJob @table(key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  organization: Organization!
+  meeting: Meeting!
+  idempotencyKey: String!
+  status: String! @default(value: "queued")
+  attempts: Int! @default(value: 0)
+  errorMessage: String! @default(value: "")
+  triggeredBy: String!
+  startedAt: Timestamp
+  completedAt: Timestamp
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}

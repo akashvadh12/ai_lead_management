@@ -27,6 +27,11 @@ This README will guide you through the process of using the generated JavaScript
   - [*ListActivityLogs*](#listactivitylogs)
   - [*AdminListUserSecretKeys*](#adminlistusersecretkeys)
   - [*AdminPlatformSnapshot*](#adminplatformsnapshot)
+  - [*AdminPlatformCounts*](#adminplatformcounts)
+  - [*AdminListOrganizationsPage*](#adminlistorganizationspage)
+  - [*AdminListMeetingsPage*](#adminlistmeetingspage)
+  - [*AdminGetMeetingJob*](#admingetmeetingjob)
+  - [*AdminFindMeetingJobByKey*](#adminfindmeetingjobbykey)
 - [**Mutations**](#mutations)
   - [*UpsertMyProfile*](#upsertmyprofile)
   - [*UpdateMyPreferences*](#updatemypreferences)
@@ -55,6 +60,11 @@ This README will guide you through the process of using the generated JavaScript
   - [*AdminInsertActivityLog*](#admininsertactivitylog)
   - [*AdminDeleteLeadCascade*](#admindeleteleadcascade)
   - [*AdminDeleteProjectCascade*](#admindeleteprojectcascade)
+  - [*AdminInsertMeetingJob*](#admininsertmeetingjob)
+  - [*AdminUpdateMeetingJob*](#adminupdatemeetingjob)
+  - [*AdminUpsertRolePermission*](#adminupsertrolepermission)
+  - [*AdminUpsertMemberPermission*](#adminupsertmemberpermission)
+  - [*AdminUpsertProjectMember*](#adminupsertprojectmember)
 
 # Accessing the connector
 A connector is a collection of Queries and Mutations. One SDK is generated for each connector - this SDK is generated for the connector `default`. You can find more information about connectors in the [Data Connect documentation](https://firebase.google.com/docs/data-connect#how-does).
@@ -2528,6 +2538,673 @@ executeQuery(ref).then((response) => {
   console.log(data.projects);
   console.log(data.aiAnalyses);
   console.log(data.meetings);
+});
+```
+
+## AdminPlatformCounts
+You can execute the `AdminPlatformCounts` query using the following action shortcut function, or by calling `executeQuery()` after calling the following `QueryRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+adminPlatformCounts(options?: ExecuteQueryOptions): QueryPromise<AdminPlatformCountsData, undefined>;
+
+interface AdminPlatformCountsRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (): QueryRef<AdminPlatformCountsData, undefined>;
+}
+export const adminPlatformCountsRef: AdminPlatformCountsRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `QueryRef` function.
+```typescript
+adminPlatformCounts(dc: DataConnect, options?: ExecuteQueryOptions): QueryPromise<AdminPlatformCountsData, undefined>;
+
+interface AdminPlatformCountsRef {
+  ...
+  (dc: DataConnect): QueryRef<AdminPlatformCountsData, undefined>;
+}
+export const adminPlatformCountsRef: AdminPlatformCountsRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the adminPlatformCountsRef:
+```typescript
+const name = adminPlatformCountsRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `AdminPlatformCounts` query has no variables.
+### Return Type
+Recall that executing the `AdminPlatformCounts` query returns a `QueryPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `AdminPlatformCountsData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface AdminPlatformCountsData {
+  organizations: ({
+    _count: number;
+  })[];
+  activeOrganizations: ({
+    _count: number;
+  })[];
+  suspendedOrganizations: ({
+    _count: number;
+  })[];
+  userProfiles: ({
+    _count: number;
+  })[];
+  leads: ({
+    _count: number;
+  })[];
+  projects: ({
+    _count: number;
+  })[];
+  aiAnalyses: ({
+    _count: number;
+  })[];
+  meetings: ({
+    _count: number;
+  })[];
+  completedMeetings: ({
+    _count: number;
+  })[];
+}
+```
+### Using `AdminPlatformCounts`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, adminPlatformCounts } from '@resiliencesoft/dataconnect';
+
+
+// Call the `adminPlatformCounts()` function to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await adminPlatformCounts();
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await adminPlatformCounts(dataConnect);
+
+console.log(data.organizations);
+console.log(data.activeOrganizations);
+console.log(data.suspendedOrganizations);
+console.log(data.userProfiles);
+console.log(data.leads);
+console.log(data.projects);
+console.log(data.aiAnalyses);
+console.log(data.meetings);
+console.log(data.completedMeetings);
+
+// Or, you can use the `Promise` API.
+adminPlatformCounts().then((response) => {
+  const data = response.data;
+  console.log(data.organizations);
+  console.log(data.activeOrganizations);
+  console.log(data.suspendedOrganizations);
+  console.log(data.userProfiles);
+  console.log(data.leads);
+  console.log(data.projects);
+  console.log(data.aiAnalyses);
+  console.log(data.meetings);
+  console.log(data.completedMeetings);
+});
+```
+
+### Using `AdminPlatformCounts`'s `QueryRef` function
+
+```typescript
+import { getDataConnect, executeQuery } from 'firebase/data-connect';
+import { connectorConfig, adminPlatformCountsRef } from '@resiliencesoft/dataconnect';
+
+
+// Call the `adminPlatformCountsRef()` function to get a reference to the query.
+const ref = adminPlatformCountsRef();
+
+// You can also pass in a `DataConnect` instance to the `QueryRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = adminPlatformCountsRef(dataConnect);
+
+// Call `executeQuery()` on the reference to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeQuery(ref);
+
+console.log(data.organizations);
+console.log(data.activeOrganizations);
+console.log(data.suspendedOrganizations);
+console.log(data.userProfiles);
+console.log(data.leads);
+console.log(data.projects);
+console.log(data.aiAnalyses);
+console.log(data.meetings);
+console.log(data.completedMeetings);
+
+// Or, you can use the `Promise` API.
+executeQuery(ref).then((response) => {
+  const data = response.data;
+  console.log(data.organizations);
+  console.log(data.activeOrganizations);
+  console.log(data.suspendedOrganizations);
+  console.log(data.userProfiles);
+  console.log(data.leads);
+  console.log(data.projects);
+  console.log(data.aiAnalyses);
+  console.log(data.meetings);
+  console.log(data.completedMeetings);
+});
+```
+
+## AdminListOrganizationsPage
+You can execute the `AdminListOrganizationsPage` query using the following action shortcut function, or by calling `executeQuery()` after calling the following `QueryRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+adminListOrganizationsPage(vars: AdminListOrganizationsPageVariables, options?: ExecuteQueryOptions): QueryPromise<AdminListOrganizationsPageData, AdminListOrganizationsPageVariables>;
+
+interface AdminListOrganizationsPageRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminListOrganizationsPageVariables): QueryRef<AdminListOrganizationsPageData, AdminListOrganizationsPageVariables>;
+}
+export const adminListOrganizationsPageRef: AdminListOrganizationsPageRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `QueryRef` function.
+```typescript
+adminListOrganizationsPage(dc: DataConnect, vars: AdminListOrganizationsPageVariables, options?: ExecuteQueryOptions): QueryPromise<AdminListOrganizationsPageData, AdminListOrganizationsPageVariables>;
+
+interface AdminListOrganizationsPageRef {
+  ...
+  (dc: DataConnect, vars: AdminListOrganizationsPageVariables): QueryRef<AdminListOrganizationsPageData, AdminListOrganizationsPageVariables>;
+}
+export const adminListOrganizationsPageRef: AdminListOrganizationsPageRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the adminListOrganizationsPageRef:
+```typescript
+const name = adminListOrganizationsPageRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `AdminListOrganizationsPage` query requires an argument of type `AdminListOrganizationsPageVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface AdminListOrganizationsPageVariables {
+  limit: number;
+  offset: number;
+}
+```
+### Return Type
+Recall that executing the `AdminListOrganizationsPage` query returns a `QueryPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `AdminListOrganizationsPageData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface AdminListOrganizationsPageData {
+  organizations: ({
+    id: UUIDString;
+    name: string;
+    slug: string;
+    ownerId: string;
+    plan: string;
+    status: string;
+    industry: string;
+    website: string;
+    phone: string;
+    address: string;
+    description: string;
+    maxMembers: number;
+    maxLeads: number;
+    memberCount: number;
+    rolePermissionsJson: string;
+    createdAt: TimestampString;
+    updatedAt: TimestampString;
+  } & Organization_Key)[];
+}
+```
+### Using `AdminListOrganizationsPage`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, adminListOrganizationsPage, AdminListOrganizationsPageVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminListOrganizationsPage` query requires an argument of type `AdminListOrganizationsPageVariables`:
+const adminListOrganizationsPageVars: AdminListOrganizationsPageVariables = {
+  limit: ..., 
+  offset: ..., 
+};
+
+// Call the `adminListOrganizationsPage()` function to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await adminListOrganizationsPage(adminListOrganizationsPageVars);
+// Variables can be defined inline as well.
+const { data } = await adminListOrganizationsPage({ limit: ..., offset: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await adminListOrganizationsPage(dataConnect, adminListOrganizationsPageVars);
+
+console.log(data.organizations);
+
+// Or, you can use the `Promise` API.
+adminListOrganizationsPage(adminListOrganizationsPageVars).then((response) => {
+  const data = response.data;
+  console.log(data.organizations);
+});
+```
+
+### Using `AdminListOrganizationsPage`'s `QueryRef` function
+
+```typescript
+import { getDataConnect, executeQuery } from 'firebase/data-connect';
+import { connectorConfig, adminListOrganizationsPageRef, AdminListOrganizationsPageVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminListOrganizationsPage` query requires an argument of type `AdminListOrganizationsPageVariables`:
+const adminListOrganizationsPageVars: AdminListOrganizationsPageVariables = {
+  limit: ..., 
+  offset: ..., 
+};
+
+// Call the `adminListOrganizationsPageRef()` function to get a reference to the query.
+const ref = adminListOrganizationsPageRef(adminListOrganizationsPageVars);
+// Variables can be defined inline as well.
+const ref = adminListOrganizationsPageRef({ limit: ..., offset: ..., });
+
+// You can also pass in a `DataConnect` instance to the `QueryRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = adminListOrganizationsPageRef(dataConnect, adminListOrganizationsPageVars);
+
+// Call `executeQuery()` on the reference to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeQuery(ref);
+
+console.log(data.organizations);
+
+// Or, you can use the `Promise` API.
+executeQuery(ref).then((response) => {
+  const data = response.data;
+  console.log(data.organizations);
+});
+```
+
+## AdminListMeetingsPage
+You can execute the `AdminListMeetingsPage` query using the following action shortcut function, or by calling `executeQuery()` after calling the following `QueryRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+adminListMeetingsPage(vars: AdminListMeetingsPageVariables, options?: ExecuteQueryOptions): QueryPromise<AdminListMeetingsPageData, AdminListMeetingsPageVariables>;
+
+interface AdminListMeetingsPageRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminListMeetingsPageVariables): QueryRef<AdminListMeetingsPageData, AdminListMeetingsPageVariables>;
+}
+export const adminListMeetingsPageRef: AdminListMeetingsPageRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `QueryRef` function.
+```typescript
+adminListMeetingsPage(dc: DataConnect, vars: AdminListMeetingsPageVariables, options?: ExecuteQueryOptions): QueryPromise<AdminListMeetingsPageData, AdminListMeetingsPageVariables>;
+
+interface AdminListMeetingsPageRef {
+  ...
+  (dc: DataConnect, vars: AdminListMeetingsPageVariables): QueryRef<AdminListMeetingsPageData, AdminListMeetingsPageVariables>;
+}
+export const adminListMeetingsPageRef: AdminListMeetingsPageRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the adminListMeetingsPageRef:
+```typescript
+const name = adminListMeetingsPageRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `AdminListMeetingsPage` query requires an argument of type `AdminListMeetingsPageVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface AdminListMeetingsPageVariables {
+  organizationId?: UUIDString | null;
+  limit: number;
+  offset: number;
+}
+```
+### Return Type
+Recall that executing the `AdminListMeetingsPage` query returns a `QueryPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `AdminListMeetingsPageData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface AdminListMeetingsPageData {
+  meetings: ({
+    id: UUIDString;
+    organizationId: UUIDString;
+    leadId?: UUIDString | null;
+    leadName: string;
+    projectId?: UUIDString | null;
+    projectName: string;
+    title: string;
+    status: string;
+    source: string;
+    language: string;
+    durationSeconds: number;
+    analysisId?: UUIDString | null;
+    summary: string;
+    errorMessage: string;
+    provider: string;
+    transcriptionModel?: string | null;
+    analysisModel?: string | null;
+    audioStoragePath?: string | null;
+    audioFileName?: string | null;
+    audioMimeType?: string | null;
+    audioBytes?: number | null;
+    createdBy: string;
+    createdByName: string;
+    createdAt: TimestampString;
+    updatedAt: TimestampString;
+  } & Meeting_Key)[];
+}
+```
+### Using `AdminListMeetingsPage`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, adminListMeetingsPage, AdminListMeetingsPageVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminListMeetingsPage` query requires an argument of type `AdminListMeetingsPageVariables`:
+const adminListMeetingsPageVars: AdminListMeetingsPageVariables = {
+  organizationId: ..., // optional
+  limit: ..., 
+  offset: ..., 
+};
+
+// Call the `adminListMeetingsPage()` function to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await adminListMeetingsPage(adminListMeetingsPageVars);
+// Variables can be defined inline as well.
+const { data } = await adminListMeetingsPage({ organizationId: ..., limit: ..., offset: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await adminListMeetingsPage(dataConnect, adminListMeetingsPageVars);
+
+console.log(data.meetings);
+
+// Or, you can use the `Promise` API.
+adminListMeetingsPage(adminListMeetingsPageVars).then((response) => {
+  const data = response.data;
+  console.log(data.meetings);
+});
+```
+
+### Using `AdminListMeetingsPage`'s `QueryRef` function
+
+```typescript
+import { getDataConnect, executeQuery } from 'firebase/data-connect';
+import { connectorConfig, adminListMeetingsPageRef, AdminListMeetingsPageVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminListMeetingsPage` query requires an argument of type `AdminListMeetingsPageVariables`:
+const adminListMeetingsPageVars: AdminListMeetingsPageVariables = {
+  organizationId: ..., // optional
+  limit: ..., 
+  offset: ..., 
+};
+
+// Call the `adminListMeetingsPageRef()` function to get a reference to the query.
+const ref = adminListMeetingsPageRef(adminListMeetingsPageVars);
+// Variables can be defined inline as well.
+const ref = adminListMeetingsPageRef({ organizationId: ..., limit: ..., offset: ..., });
+
+// You can also pass in a `DataConnect` instance to the `QueryRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = adminListMeetingsPageRef(dataConnect, adminListMeetingsPageVars);
+
+// Call `executeQuery()` on the reference to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeQuery(ref);
+
+console.log(data.meetings);
+
+// Or, you can use the `Promise` API.
+executeQuery(ref).then((response) => {
+  const data = response.data;
+  console.log(data.meetings);
+});
+```
+
+## AdminGetMeetingJob
+You can execute the `AdminGetMeetingJob` query using the following action shortcut function, or by calling `executeQuery()` after calling the following `QueryRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+adminGetMeetingJob(vars: AdminGetMeetingJobVariables, options?: ExecuteQueryOptions): QueryPromise<AdminGetMeetingJobData, AdminGetMeetingJobVariables>;
+
+interface AdminGetMeetingJobRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminGetMeetingJobVariables): QueryRef<AdminGetMeetingJobData, AdminGetMeetingJobVariables>;
+}
+export const adminGetMeetingJobRef: AdminGetMeetingJobRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `QueryRef` function.
+```typescript
+adminGetMeetingJob(dc: DataConnect, vars: AdminGetMeetingJobVariables, options?: ExecuteQueryOptions): QueryPromise<AdminGetMeetingJobData, AdminGetMeetingJobVariables>;
+
+interface AdminGetMeetingJobRef {
+  ...
+  (dc: DataConnect, vars: AdminGetMeetingJobVariables): QueryRef<AdminGetMeetingJobData, AdminGetMeetingJobVariables>;
+}
+export const adminGetMeetingJobRef: AdminGetMeetingJobRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the adminGetMeetingJobRef:
+```typescript
+const name = adminGetMeetingJobRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `AdminGetMeetingJob` query requires an argument of type `AdminGetMeetingJobVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface AdminGetMeetingJobVariables {
+  id: UUIDString;
+}
+```
+### Return Type
+Recall that executing the `AdminGetMeetingJob` query returns a `QueryPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `AdminGetMeetingJobData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface AdminGetMeetingJobData {
+  meetingProcessingJob?: {
+    id: UUIDString;
+    organizationId: UUIDString;
+    meetingId: UUIDString;
+    idempotencyKey: string;
+    status: string;
+    attempts: number;
+    errorMessage: string;
+    triggeredBy: string;
+    startedAt?: TimestampString | null;
+    completedAt?: TimestampString | null;
+    createdAt: TimestampString;
+    updatedAt: TimestampString;
+  } & MeetingProcessingJob_Key;
+}
+```
+### Using `AdminGetMeetingJob`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, adminGetMeetingJob, AdminGetMeetingJobVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminGetMeetingJob` query requires an argument of type `AdminGetMeetingJobVariables`:
+const adminGetMeetingJobVars: AdminGetMeetingJobVariables = {
+  id: ..., 
+};
+
+// Call the `adminGetMeetingJob()` function to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await adminGetMeetingJob(adminGetMeetingJobVars);
+// Variables can be defined inline as well.
+const { data } = await adminGetMeetingJob({ id: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await adminGetMeetingJob(dataConnect, adminGetMeetingJobVars);
+
+console.log(data.meetingProcessingJob);
+
+// Or, you can use the `Promise` API.
+adminGetMeetingJob(adminGetMeetingJobVars).then((response) => {
+  const data = response.data;
+  console.log(data.meetingProcessingJob);
+});
+```
+
+### Using `AdminGetMeetingJob`'s `QueryRef` function
+
+```typescript
+import { getDataConnect, executeQuery } from 'firebase/data-connect';
+import { connectorConfig, adminGetMeetingJobRef, AdminGetMeetingJobVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminGetMeetingJob` query requires an argument of type `AdminGetMeetingJobVariables`:
+const adminGetMeetingJobVars: AdminGetMeetingJobVariables = {
+  id: ..., 
+};
+
+// Call the `adminGetMeetingJobRef()` function to get a reference to the query.
+const ref = adminGetMeetingJobRef(adminGetMeetingJobVars);
+// Variables can be defined inline as well.
+const ref = adminGetMeetingJobRef({ id: ..., });
+
+// You can also pass in a `DataConnect` instance to the `QueryRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = adminGetMeetingJobRef(dataConnect, adminGetMeetingJobVars);
+
+// Call `executeQuery()` on the reference to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeQuery(ref);
+
+console.log(data.meetingProcessingJob);
+
+// Or, you can use the `Promise` API.
+executeQuery(ref).then((response) => {
+  const data = response.data;
+  console.log(data.meetingProcessingJob);
+});
+```
+
+## AdminFindMeetingJobByKey
+You can execute the `AdminFindMeetingJobByKey` query using the following action shortcut function, or by calling `executeQuery()` after calling the following `QueryRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+adminFindMeetingJobByKey(vars: AdminFindMeetingJobByKeyVariables, options?: ExecuteQueryOptions): QueryPromise<AdminFindMeetingJobByKeyData, AdminFindMeetingJobByKeyVariables>;
+
+interface AdminFindMeetingJobByKeyRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminFindMeetingJobByKeyVariables): QueryRef<AdminFindMeetingJobByKeyData, AdminFindMeetingJobByKeyVariables>;
+}
+export const adminFindMeetingJobByKeyRef: AdminFindMeetingJobByKeyRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `QueryRef` function.
+```typescript
+adminFindMeetingJobByKey(dc: DataConnect, vars: AdminFindMeetingJobByKeyVariables, options?: ExecuteQueryOptions): QueryPromise<AdminFindMeetingJobByKeyData, AdminFindMeetingJobByKeyVariables>;
+
+interface AdminFindMeetingJobByKeyRef {
+  ...
+  (dc: DataConnect, vars: AdminFindMeetingJobByKeyVariables): QueryRef<AdminFindMeetingJobByKeyData, AdminFindMeetingJobByKeyVariables>;
+}
+export const adminFindMeetingJobByKeyRef: AdminFindMeetingJobByKeyRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the adminFindMeetingJobByKeyRef:
+```typescript
+const name = adminFindMeetingJobByKeyRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `AdminFindMeetingJobByKey` query requires an argument of type `AdminFindMeetingJobByKeyVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface AdminFindMeetingJobByKeyVariables {
+  meetingId: UUIDString;
+  idempotencyKey: string;
+}
+```
+### Return Type
+Recall that executing the `AdminFindMeetingJobByKey` query returns a `QueryPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `AdminFindMeetingJobByKeyData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface AdminFindMeetingJobByKeyData {
+  meetingProcessingJobs: ({
+    id: UUIDString;
+    organizationId: UUIDString;
+    meetingId: UUIDString;
+    idempotencyKey: string;
+    status: string;
+    attempts: number;
+    errorMessage: string;
+    triggeredBy: string;
+    startedAt?: TimestampString | null;
+    completedAt?: TimestampString | null;
+    createdAt: TimestampString;
+    updatedAt: TimestampString;
+  } & MeetingProcessingJob_Key)[];
+}
+```
+### Using `AdminFindMeetingJobByKey`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, adminFindMeetingJobByKey, AdminFindMeetingJobByKeyVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminFindMeetingJobByKey` query requires an argument of type `AdminFindMeetingJobByKeyVariables`:
+const adminFindMeetingJobByKeyVars: AdminFindMeetingJobByKeyVariables = {
+  meetingId: ..., 
+  idempotencyKey: ..., 
+};
+
+// Call the `adminFindMeetingJobByKey()` function to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await adminFindMeetingJobByKey(adminFindMeetingJobByKeyVars);
+// Variables can be defined inline as well.
+const { data } = await adminFindMeetingJobByKey({ meetingId: ..., idempotencyKey: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await adminFindMeetingJobByKey(dataConnect, adminFindMeetingJobByKeyVars);
+
+console.log(data.meetingProcessingJobs);
+
+// Or, you can use the `Promise` API.
+adminFindMeetingJobByKey(adminFindMeetingJobByKeyVars).then((response) => {
+  const data = response.data;
+  console.log(data.meetingProcessingJobs);
+});
+```
+
+### Using `AdminFindMeetingJobByKey`'s `QueryRef` function
+
+```typescript
+import { getDataConnect, executeQuery } from 'firebase/data-connect';
+import { connectorConfig, adminFindMeetingJobByKeyRef, AdminFindMeetingJobByKeyVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminFindMeetingJobByKey` query requires an argument of type `AdminFindMeetingJobByKeyVariables`:
+const adminFindMeetingJobByKeyVars: AdminFindMeetingJobByKeyVariables = {
+  meetingId: ..., 
+  idempotencyKey: ..., 
+};
+
+// Call the `adminFindMeetingJobByKeyRef()` function to get a reference to the query.
+const ref = adminFindMeetingJobByKeyRef(adminFindMeetingJobByKeyVars);
+// Variables can be defined inline as well.
+const ref = adminFindMeetingJobByKeyRef({ meetingId: ..., idempotencyKey: ..., });
+
+// You can also pass in a `DataConnect` instance to the `QueryRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = adminFindMeetingJobByKeyRef(dataConnect, adminFindMeetingJobByKeyVars);
+
+// Call `executeQuery()` on the reference to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeQuery(ref);
+
+console.log(data.meetingProcessingJobs);
+
+// Or, you can use the `Promise` API.
+executeQuery(ref).then((response) => {
+  const data = response.data;
+  console.log(data.meetingProcessingJobs);
 });
 ```
 
@@ -6059,6 +6736,605 @@ executeMutation(ref).then((response) => {
   const data = response.data;
   console.log(data.aiAnalysis_deleteMany);
   console.log(data.project_delete);
+});
+```
+
+## AdminInsertMeetingJob
+You can execute the `AdminInsertMeetingJob` mutation using the following action shortcut function, or by calling `executeMutation()` after calling the following `MutationRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+adminInsertMeetingJob(vars: AdminInsertMeetingJobVariables): MutationPromise<AdminInsertMeetingJobData, AdminInsertMeetingJobVariables>;
+
+interface AdminInsertMeetingJobRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminInsertMeetingJobVariables): MutationRef<AdminInsertMeetingJobData, AdminInsertMeetingJobVariables>;
+}
+export const adminInsertMeetingJobRef: AdminInsertMeetingJobRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `MutationRef` function.
+```typescript
+adminInsertMeetingJob(dc: DataConnect, vars: AdminInsertMeetingJobVariables): MutationPromise<AdminInsertMeetingJobData, AdminInsertMeetingJobVariables>;
+
+interface AdminInsertMeetingJobRef {
+  ...
+  (dc: DataConnect, vars: AdminInsertMeetingJobVariables): MutationRef<AdminInsertMeetingJobData, AdminInsertMeetingJobVariables>;
+}
+export const adminInsertMeetingJobRef: AdminInsertMeetingJobRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the adminInsertMeetingJobRef:
+```typescript
+const name = adminInsertMeetingJobRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `AdminInsertMeetingJob` mutation requires an argument of type `AdminInsertMeetingJobVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface AdminInsertMeetingJobVariables {
+  organizationId: UUIDString;
+  meetingId: UUIDString;
+  idempotencyKey: string;
+  triggeredBy: string;
+}
+```
+### Return Type
+Recall that executing the `AdminInsertMeetingJob` mutation returns a `MutationPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `AdminInsertMeetingJobData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface AdminInsertMeetingJobData {
+  meetingProcessingJob_insert: MeetingProcessingJob_Key;
+}
+```
+### Using `AdminInsertMeetingJob`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, adminInsertMeetingJob, AdminInsertMeetingJobVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminInsertMeetingJob` mutation requires an argument of type `AdminInsertMeetingJobVariables`:
+const adminInsertMeetingJobVars: AdminInsertMeetingJobVariables = {
+  organizationId: ..., 
+  meetingId: ..., 
+  idempotencyKey: ..., 
+  triggeredBy: ..., 
+};
+
+// Call the `adminInsertMeetingJob()` function to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await adminInsertMeetingJob(adminInsertMeetingJobVars);
+// Variables can be defined inline as well.
+const { data } = await adminInsertMeetingJob({ organizationId: ..., meetingId: ..., idempotencyKey: ..., triggeredBy: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await adminInsertMeetingJob(dataConnect, adminInsertMeetingJobVars);
+
+console.log(data.meetingProcessingJob_insert);
+
+// Or, you can use the `Promise` API.
+adminInsertMeetingJob(adminInsertMeetingJobVars).then((response) => {
+  const data = response.data;
+  console.log(data.meetingProcessingJob_insert);
+});
+```
+
+### Using `AdminInsertMeetingJob`'s `MutationRef` function
+
+```typescript
+import { getDataConnect, executeMutation } from 'firebase/data-connect';
+import { connectorConfig, adminInsertMeetingJobRef, AdminInsertMeetingJobVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminInsertMeetingJob` mutation requires an argument of type `AdminInsertMeetingJobVariables`:
+const adminInsertMeetingJobVars: AdminInsertMeetingJobVariables = {
+  organizationId: ..., 
+  meetingId: ..., 
+  idempotencyKey: ..., 
+  triggeredBy: ..., 
+};
+
+// Call the `adminInsertMeetingJobRef()` function to get a reference to the mutation.
+const ref = adminInsertMeetingJobRef(adminInsertMeetingJobVars);
+// Variables can be defined inline as well.
+const ref = adminInsertMeetingJobRef({ organizationId: ..., meetingId: ..., idempotencyKey: ..., triggeredBy: ..., });
+
+// You can also pass in a `DataConnect` instance to the `MutationRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = adminInsertMeetingJobRef(dataConnect, adminInsertMeetingJobVars);
+
+// Call `executeMutation()` on the reference to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeMutation(ref);
+
+console.log(data.meetingProcessingJob_insert);
+
+// Or, you can use the `Promise` API.
+executeMutation(ref).then((response) => {
+  const data = response.data;
+  console.log(data.meetingProcessingJob_insert);
+});
+```
+
+## AdminUpdateMeetingJob
+You can execute the `AdminUpdateMeetingJob` mutation using the following action shortcut function, or by calling `executeMutation()` after calling the following `MutationRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+adminUpdateMeetingJob(vars: AdminUpdateMeetingJobVariables): MutationPromise<AdminUpdateMeetingJobData, AdminUpdateMeetingJobVariables>;
+
+interface AdminUpdateMeetingJobRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminUpdateMeetingJobVariables): MutationRef<AdminUpdateMeetingJobData, AdminUpdateMeetingJobVariables>;
+}
+export const adminUpdateMeetingJobRef: AdminUpdateMeetingJobRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `MutationRef` function.
+```typescript
+adminUpdateMeetingJob(dc: DataConnect, vars: AdminUpdateMeetingJobVariables): MutationPromise<AdminUpdateMeetingJobData, AdminUpdateMeetingJobVariables>;
+
+interface AdminUpdateMeetingJobRef {
+  ...
+  (dc: DataConnect, vars: AdminUpdateMeetingJobVariables): MutationRef<AdminUpdateMeetingJobData, AdminUpdateMeetingJobVariables>;
+}
+export const adminUpdateMeetingJobRef: AdminUpdateMeetingJobRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the adminUpdateMeetingJobRef:
+```typescript
+const name = adminUpdateMeetingJobRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `AdminUpdateMeetingJob` mutation requires an argument of type `AdminUpdateMeetingJobVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface AdminUpdateMeetingJobVariables {
+  id: UUIDString;
+  status?: string | null;
+  attempts?: number | null;
+  errorMessage?: string | null;
+  startedAt?: TimestampString | null;
+  completedAt?: TimestampString | null;
+}
+```
+### Return Type
+Recall that executing the `AdminUpdateMeetingJob` mutation returns a `MutationPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `AdminUpdateMeetingJobData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface AdminUpdateMeetingJobData {
+  meetingProcessingJob_update?: MeetingProcessingJob_Key | null;
+}
+```
+### Using `AdminUpdateMeetingJob`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, adminUpdateMeetingJob, AdminUpdateMeetingJobVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminUpdateMeetingJob` mutation requires an argument of type `AdminUpdateMeetingJobVariables`:
+const adminUpdateMeetingJobVars: AdminUpdateMeetingJobVariables = {
+  id: ..., 
+  status: ..., // optional
+  attempts: ..., // optional
+  errorMessage: ..., // optional
+  startedAt: ..., // optional
+  completedAt: ..., // optional
+};
+
+// Call the `adminUpdateMeetingJob()` function to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await adminUpdateMeetingJob(adminUpdateMeetingJobVars);
+// Variables can be defined inline as well.
+const { data } = await adminUpdateMeetingJob({ id: ..., status: ..., attempts: ..., errorMessage: ..., startedAt: ..., completedAt: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await adminUpdateMeetingJob(dataConnect, adminUpdateMeetingJobVars);
+
+console.log(data.meetingProcessingJob_update);
+
+// Or, you can use the `Promise` API.
+adminUpdateMeetingJob(adminUpdateMeetingJobVars).then((response) => {
+  const data = response.data;
+  console.log(data.meetingProcessingJob_update);
+});
+```
+
+### Using `AdminUpdateMeetingJob`'s `MutationRef` function
+
+```typescript
+import { getDataConnect, executeMutation } from 'firebase/data-connect';
+import { connectorConfig, adminUpdateMeetingJobRef, AdminUpdateMeetingJobVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminUpdateMeetingJob` mutation requires an argument of type `AdminUpdateMeetingJobVariables`:
+const adminUpdateMeetingJobVars: AdminUpdateMeetingJobVariables = {
+  id: ..., 
+  status: ..., // optional
+  attempts: ..., // optional
+  errorMessage: ..., // optional
+  startedAt: ..., // optional
+  completedAt: ..., // optional
+};
+
+// Call the `adminUpdateMeetingJobRef()` function to get a reference to the mutation.
+const ref = adminUpdateMeetingJobRef(adminUpdateMeetingJobVars);
+// Variables can be defined inline as well.
+const ref = adminUpdateMeetingJobRef({ id: ..., status: ..., attempts: ..., errorMessage: ..., startedAt: ..., completedAt: ..., });
+
+// You can also pass in a `DataConnect` instance to the `MutationRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = adminUpdateMeetingJobRef(dataConnect, adminUpdateMeetingJobVars);
+
+// Call `executeMutation()` on the reference to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeMutation(ref);
+
+console.log(data.meetingProcessingJob_update);
+
+// Or, you can use the `Promise` API.
+executeMutation(ref).then((response) => {
+  const data = response.data;
+  console.log(data.meetingProcessingJob_update);
+});
+```
+
+## AdminUpsertRolePermission
+You can execute the `AdminUpsertRolePermission` mutation using the following action shortcut function, or by calling `executeMutation()` after calling the following `MutationRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+adminUpsertRolePermission(vars: AdminUpsertRolePermissionVariables): MutationPromise<AdminUpsertRolePermissionData, AdminUpsertRolePermissionVariables>;
+
+interface AdminUpsertRolePermissionRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminUpsertRolePermissionVariables): MutationRef<AdminUpsertRolePermissionData, AdminUpsertRolePermissionVariables>;
+}
+export const adminUpsertRolePermissionRef: AdminUpsertRolePermissionRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `MutationRef` function.
+```typescript
+adminUpsertRolePermission(dc: DataConnect, vars: AdminUpsertRolePermissionVariables): MutationPromise<AdminUpsertRolePermissionData, AdminUpsertRolePermissionVariables>;
+
+interface AdminUpsertRolePermissionRef {
+  ...
+  (dc: DataConnect, vars: AdminUpsertRolePermissionVariables): MutationRef<AdminUpsertRolePermissionData, AdminUpsertRolePermissionVariables>;
+}
+export const adminUpsertRolePermissionRef: AdminUpsertRolePermissionRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the adminUpsertRolePermissionRef:
+```typescript
+const name = adminUpsertRolePermissionRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `AdminUpsertRolePermission` mutation requires an argument of type `AdminUpsertRolePermissionVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface AdminUpsertRolePermissionVariables {
+  organizationId: UUIDString;
+  role: string;
+  permission: string;
+  allowed: boolean;
+  updatedBy: string;
+}
+```
+### Return Type
+Recall that executing the `AdminUpsertRolePermission` mutation returns a `MutationPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `AdminUpsertRolePermissionData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface AdminUpsertRolePermissionData {
+  organizationRolePermission_upsert: OrganizationRolePermission_Key;
+}
+```
+### Using `AdminUpsertRolePermission`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, adminUpsertRolePermission, AdminUpsertRolePermissionVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminUpsertRolePermission` mutation requires an argument of type `AdminUpsertRolePermissionVariables`:
+const adminUpsertRolePermissionVars: AdminUpsertRolePermissionVariables = {
+  organizationId: ..., 
+  role: ..., 
+  permission: ..., 
+  allowed: ..., 
+  updatedBy: ..., 
+};
+
+// Call the `adminUpsertRolePermission()` function to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await adminUpsertRolePermission(adminUpsertRolePermissionVars);
+// Variables can be defined inline as well.
+const { data } = await adminUpsertRolePermission({ organizationId: ..., role: ..., permission: ..., allowed: ..., updatedBy: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await adminUpsertRolePermission(dataConnect, adminUpsertRolePermissionVars);
+
+console.log(data.organizationRolePermission_upsert);
+
+// Or, you can use the `Promise` API.
+adminUpsertRolePermission(adminUpsertRolePermissionVars).then((response) => {
+  const data = response.data;
+  console.log(data.organizationRolePermission_upsert);
+});
+```
+
+### Using `AdminUpsertRolePermission`'s `MutationRef` function
+
+```typescript
+import { getDataConnect, executeMutation } from 'firebase/data-connect';
+import { connectorConfig, adminUpsertRolePermissionRef, AdminUpsertRolePermissionVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminUpsertRolePermission` mutation requires an argument of type `AdminUpsertRolePermissionVariables`:
+const adminUpsertRolePermissionVars: AdminUpsertRolePermissionVariables = {
+  organizationId: ..., 
+  role: ..., 
+  permission: ..., 
+  allowed: ..., 
+  updatedBy: ..., 
+};
+
+// Call the `adminUpsertRolePermissionRef()` function to get a reference to the mutation.
+const ref = adminUpsertRolePermissionRef(adminUpsertRolePermissionVars);
+// Variables can be defined inline as well.
+const ref = adminUpsertRolePermissionRef({ organizationId: ..., role: ..., permission: ..., allowed: ..., updatedBy: ..., });
+
+// You can also pass in a `DataConnect` instance to the `MutationRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = adminUpsertRolePermissionRef(dataConnect, adminUpsertRolePermissionVars);
+
+// Call `executeMutation()` on the reference to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeMutation(ref);
+
+console.log(data.organizationRolePermission_upsert);
+
+// Or, you can use the `Promise` API.
+executeMutation(ref).then((response) => {
+  const data = response.data;
+  console.log(data.organizationRolePermission_upsert);
+});
+```
+
+## AdminUpsertMemberPermission
+You can execute the `AdminUpsertMemberPermission` mutation using the following action shortcut function, or by calling `executeMutation()` after calling the following `MutationRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+adminUpsertMemberPermission(vars: AdminUpsertMemberPermissionVariables): MutationPromise<AdminUpsertMemberPermissionData, AdminUpsertMemberPermissionVariables>;
+
+interface AdminUpsertMemberPermissionRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminUpsertMemberPermissionVariables): MutationRef<AdminUpsertMemberPermissionData, AdminUpsertMemberPermissionVariables>;
+}
+export const adminUpsertMemberPermissionRef: AdminUpsertMemberPermissionRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `MutationRef` function.
+```typescript
+adminUpsertMemberPermission(dc: DataConnect, vars: AdminUpsertMemberPermissionVariables): MutationPromise<AdminUpsertMemberPermissionData, AdminUpsertMemberPermissionVariables>;
+
+interface AdminUpsertMemberPermissionRef {
+  ...
+  (dc: DataConnect, vars: AdminUpsertMemberPermissionVariables): MutationRef<AdminUpsertMemberPermissionData, AdminUpsertMemberPermissionVariables>;
+}
+export const adminUpsertMemberPermissionRef: AdminUpsertMemberPermissionRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the adminUpsertMemberPermissionRef:
+```typescript
+const name = adminUpsertMemberPermissionRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `AdminUpsertMemberPermission` mutation requires an argument of type `AdminUpsertMemberPermissionVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface AdminUpsertMemberPermissionVariables {
+  organizationId: UUIDString;
+  userUid: string;
+  permission: string;
+  allowed: boolean;
+}
+```
+### Return Type
+Recall that executing the `AdminUpsertMemberPermission` mutation returns a `MutationPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `AdminUpsertMemberPermissionData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface AdminUpsertMemberPermissionData {
+  organizationMemberPermission_upsert: OrganizationMemberPermission_Key;
+}
+```
+### Using `AdminUpsertMemberPermission`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, adminUpsertMemberPermission, AdminUpsertMemberPermissionVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminUpsertMemberPermission` mutation requires an argument of type `AdminUpsertMemberPermissionVariables`:
+const adminUpsertMemberPermissionVars: AdminUpsertMemberPermissionVariables = {
+  organizationId: ..., 
+  userUid: ..., 
+  permission: ..., 
+  allowed: ..., 
+};
+
+// Call the `adminUpsertMemberPermission()` function to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await adminUpsertMemberPermission(adminUpsertMemberPermissionVars);
+// Variables can be defined inline as well.
+const { data } = await adminUpsertMemberPermission({ organizationId: ..., userUid: ..., permission: ..., allowed: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await adminUpsertMemberPermission(dataConnect, adminUpsertMemberPermissionVars);
+
+console.log(data.organizationMemberPermission_upsert);
+
+// Or, you can use the `Promise` API.
+adminUpsertMemberPermission(adminUpsertMemberPermissionVars).then((response) => {
+  const data = response.data;
+  console.log(data.organizationMemberPermission_upsert);
+});
+```
+
+### Using `AdminUpsertMemberPermission`'s `MutationRef` function
+
+```typescript
+import { getDataConnect, executeMutation } from 'firebase/data-connect';
+import { connectorConfig, adminUpsertMemberPermissionRef, AdminUpsertMemberPermissionVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminUpsertMemberPermission` mutation requires an argument of type `AdminUpsertMemberPermissionVariables`:
+const adminUpsertMemberPermissionVars: AdminUpsertMemberPermissionVariables = {
+  organizationId: ..., 
+  userUid: ..., 
+  permission: ..., 
+  allowed: ..., 
+};
+
+// Call the `adminUpsertMemberPermissionRef()` function to get a reference to the mutation.
+const ref = adminUpsertMemberPermissionRef(adminUpsertMemberPermissionVars);
+// Variables can be defined inline as well.
+const ref = adminUpsertMemberPermissionRef({ organizationId: ..., userUid: ..., permission: ..., allowed: ..., });
+
+// You can also pass in a `DataConnect` instance to the `MutationRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = adminUpsertMemberPermissionRef(dataConnect, adminUpsertMemberPermissionVars);
+
+// Call `executeMutation()` on the reference to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeMutation(ref);
+
+console.log(data.organizationMemberPermission_upsert);
+
+// Or, you can use the `Promise` API.
+executeMutation(ref).then((response) => {
+  const data = response.data;
+  console.log(data.organizationMemberPermission_upsert);
+});
+```
+
+## AdminUpsertProjectMember
+You can execute the `AdminUpsertProjectMember` mutation using the following action shortcut function, or by calling `executeMutation()` after calling the following `MutationRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+adminUpsertProjectMember(vars: AdminUpsertProjectMemberVariables): MutationPromise<AdminUpsertProjectMemberData, AdminUpsertProjectMemberVariables>;
+
+interface AdminUpsertProjectMemberRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AdminUpsertProjectMemberVariables): MutationRef<AdminUpsertProjectMemberData, AdminUpsertProjectMemberVariables>;
+}
+export const adminUpsertProjectMemberRef: AdminUpsertProjectMemberRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `MutationRef` function.
+```typescript
+adminUpsertProjectMember(dc: DataConnect, vars: AdminUpsertProjectMemberVariables): MutationPromise<AdminUpsertProjectMemberData, AdminUpsertProjectMemberVariables>;
+
+interface AdminUpsertProjectMemberRef {
+  ...
+  (dc: DataConnect, vars: AdminUpsertProjectMemberVariables): MutationRef<AdminUpsertProjectMemberData, AdminUpsertProjectMemberVariables>;
+}
+export const adminUpsertProjectMemberRef: AdminUpsertProjectMemberRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the adminUpsertProjectMemberRef:
+```typescript
+const name = adminUpsertProjectMemberRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `AdminUpsertProjectMember` mutation requires an argument of type `AdminUpsertProjectMemberVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface AdminUpsertProjectMemberVariables {
+  projectId: UUIDString;
+  organizationId: UUIDString;
+  userUid: string;
+  roleTag: string;
+}
+```
+### Return Type
+Recall that executing the `AdminUpsertProjectMember` mutation returns a `MutationPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `AdminUpsertProjectMemberData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface AdminUpsertProjectMemberData {
+  projectMember_upsert: ProjectMember_Key;
+}
+```
+### Using `AdminUpsertProjectMember`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, adminUpsertProjectMember, AdminUpsertProjectMemberVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminUpsertProjectMember` mutation requires an argument of type `AdminUpsertProjectMemberVariables`:
+const adminUpsertProjectMemberVars: AdminUpsertProjectMemberVariables = {
+  projectId: ..., 
+  organizationId: ..., 
+  userUid: ..., 
+  roleTag: ..., 
+};
+
+// Call the `adminUpsertProjectMember()` function to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await adminUpsertProjectMember(adminUpsertProjectMemberVars);
+// Variables can be defined inline as well.
+const { data } = await adminUpsertProjectMember({ projectId: ..., organizationId: ..., userUid: ..., roleTag: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await adminUpsertProjectMember(dataConnect, adminUpsertProjectMemberVars);
+
+console.log(data.projectMember_upsert);
+
+// Or, you can use the `Promise` API.
+adminUpsertProjectMember(adminUpsertProjectMemberVars).then((response) => {
+  const data = response.data;
+  console.log(data.projectMember_upsert);
+});
+```
+
+### Using `AdminUpsertProjectMember`'s `MutationRef` function
+
+```typescript
+import { getDataConnect, executeMutation } from 'firebase/data-connect';
+import { connectorConfig, adminUpsertProjectMemberRef, AdminUpsertProjectMemberVariables } from '@resiliencesoft/dataconnect';
+
+// The `AdminUpsertProjectMember` mutation requires an argument of type `AdminUpsertProjectMemberVariables`:
+const adminUpsertProjectMemberVars: AdminUpsertProjectMemberVariables = {
+  projectId: ..., 
+  organizationId: ..., 
+  userUid: ..., 
+  roleTag: ..., 
+};
+
+// Call the `adminUpsertProjectMemberRef()` function to get a reference to the mutation.
+const ref = adminUpsertProjectMemberRef(adminUpsertProjectMemberVars);
+// Variables can be defined inline as well.
+const ref = adminUpsertProjectMemberRef({ projectId: ..., organizationId: ..., userUid: ..., roleTag: ..., });
+
+// You can also pass in a `DataConnect` instance to the `MutationRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = adminUpsertProjectMemberRef(dataConnect, adminUpsertProjectMemberVars);
+
+// Call `executeMutation()` on the reference to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeMutation(ref);
+
+console.log(data.projectMember_upsert);
+
+// Or, you can use the `Promise` API.
+executeMutation(ref).then((response) => {
+  const data = response.data;
+  console.log(data.projectMember_upsert);
 });
 ```
 

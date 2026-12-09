@@ -50,7 +50,14 @@ mutation UpdateOrganizationProfile(
   $phone: String!
   $address: String!
   $description: String!
-) @auth(level: USER) {
+) @auth(level: USER) @transaction {
+  _auth: query @redact {
+    organizationMember(
+      key: { organizationId: $id, userUid_expr: "auth.uid" }
+    ) @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
+      status
+    }
+  }
   organization_update(
     id: $id
     data: {
@@ -82,7 +89,14 @@ mutation CreateLead(
   $assignedToName: String
   $description: String!
   $tagsJson: String!
-) @auth(level: USER) {
+) @auth(level: USER) @transaction {
+  _auth: query @redact {
+    organizationMember(
+      key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
+    ) @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
+      status
+    }
+  }
   lead_insert(
     data: {
       organizationId: $organizationId
@@ -122,7 +136,18 @@ mutation UpdateLead(
   $description: String
   $tagsJson: String
   $archived: Boolean
-) @auth(level: USER) {
+) @auth(level: USER) @transaction {
+  _auth: query @redact {
+    lead(id: $id) @check(expr: "this != null", message: "Lead not found") {
+      organization {
+        organizationMembers_on_organization(
+          where: { userUid: { eq_expr: "auth.uid" }, status: { eq: "active" } }
+        ) @check(expr: "size(this) > 0", message: "Active organization membership required") {
+          status
+        }
+      }
+    }
+  }
   lead_update(
     id: $id
     data: {
@@ -151,7 +176,17 @@ mutation AddLeadNote(
   $leadId: UUID!
   $content: String!
   $authorName: String!
-) @auth(level: USER) {
+) @auth(level: USER) @transaction {
+  _auth: query @redact {
+    organizationMember(
+      key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
+    ) @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
+      status
+    }
+    lead(id: $leadId) @check(expr: "this != null && this.organizationId == vars.organizationId", message: "Lead does not belong to organization") {
+      organizationId
+    }
+  }
   leadNote_insert(
     data: {
       organizationId: $organizationId
@@ -163,7 +198,18 @@ mutation AddLeadNote(
   )
 }
 
-mutation DeleteLeadNote($id: UUID!) @auth(level: USER) {
+mutation DeleteLeadNote($id: UUID!) @auth(level: USER) @transaction {
+  _auth: query @redact {
+    leadNote(id: $id) @check(expr: "this != null", message: "Lead note not found") {
+      organization {
+        organizationMembers_on_organization(
+          where: { userUid: { eq_expr: "auth.uid" }, status: { eq: "active" } }
+        ) @check(expr: "size(this) > 0", message: "Active organization membership required") {
+          status
+        }
+      }
+    }
+  }
   leadNote_delete(id: $id)
 }
 
@@ -183,7 +229,17 @@ mutation CreateProject(
   $currency: String!
   $timeline: String!
   $technologiesJson: String!
-) @auth(level: USER) {
+) @auth(level: USER) @transaction {
+  _auth: query @redact {
+    organizationMember(
+      key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
+    ) @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
+      status
+    }
+    lead(id: $leadId) @check(expr: "this != null && this.organizationId == vars.organizationId", message: "Lead does not belong to organization") {
+      organizationId
+    }
+  }
   project_insert(
     data: {
       organizationId: $organizationId
@@ -225,7 +281,18 @@ mutation UpdateProject(
   $assignedTeamJson: String
   $overview: String
   $overviewVersion: Int
-) @auth(level: USER) {
+) @auth(level: USER) @transaction {
+  _auth: query @redact {
+    project(id: $id) @check(expr: "this != null", message: "Project not found") {
+      organization {
+        organizationMembers_on_organization(
+          where: { userUid: { eq_expr: "auth.uid" }, status: { eq: "active" } }
+        ) @check(expr: "size(this) > 0", message: "Active organization membership required") {
+          status
+        }
+      }
+    }
+  }
   project_update(
     id: $id
     data: {
@@ -263,7 +330,17 @@ mutation CreateAiAnalysis(
   $transcriptJson: String!
   $analysisJson: String!
   $createdByName: String!
-) @auth(level: USER) {
+) @auth(level: USER) @transaction {
+  _auth: query @redact {
+    organizationMember(
+      key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
+    ) @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
+      status
+    }
+    project(id: $projectId) @check(expr: "this != null && this.organizationId == vars.organizationId", message: "Project does not belong to organization") {
+      organizationId
+    }
+  }
   aiAnalysis_insert(
     data: {
       organizationId: $organizationId
@@ -284,7 +361,18 @@ mutation CreateAiAnalysis(
   )
 }
 
-mutation DeleteAiAnalysis($id: UUID!) @auth(level: USER) {
+mutation DeleteAiAnalysis($id: UUID!) @auth(level: USER) @transaction {
+  _auth: query @redact {
+    aiAnalysis(id: $id) @check(expr: "this != null", message: "Analysis not found") {
+      organization {
+        organizationMembers_on_organization(
+          where: { userUid: { eq_expr: "auth.uid" }, status: { eq: "active" } }
+        ) @check(expr: "size(this) > 0", message: "Active organization membership required") {
+          status
+        }
+      }
+    }
+  }
   aiAnalysis_delete(id: $id)
 }
 
@@ -305,7 +393,14 @@ mutation CreateMeeting(
   $analysisModel: String
   $transcriptJson: String
   $createdByName: String!
-) @auth(level: USER) {
+) @auth(level: USER) @transaction {
+  _auth: query @redact {
+    organizationMember(
+      key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
+    ) @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
+      status
+    }
+  }
   meeting_insert(
     data: {
       organizationId: $organizationId
@@ -350,7 +445,18 @@ mutation UpdateMeeting(
   $transcriptJson: String
   $transcriptsJson: String
   $analysisJson: String
-) @auth(level: USER) {
+) @auth(level: USER) @transaction {
+  _auth: query @redact {
+    meeting(id: $id) @check(expr: "this != null", message: "Meeting not found") {
+      organization {
+        organizationMembers_on_organization(
+          where: { userUid: { eq_expr: "auth.uid" }, status: { eq: "active" } }
+        ) @check(expr: "size(this) > 0", message: "Active organization membership required") {
+          status
+        }
+      }
+    }
+  }
   meeting_update(
     id: $id
     data: {
@@ -379,7 +485,18 @@ mutation UpdateMeeting(
   )
 }
 
-mutation DeleteMeeting($id: UUID!) @auth(level: USER) {
+mutation DeleteMeeting($id: UUID!) @auth(level: USER) @transaction {
+  _auth: query @redact {
+    meeting(id: $id) @check(expr: "this != null", message: "Meeting not found") {
+      organization {
+        organizationMembers_on_organization(
+          where: { userUid: { eq_expr: "auth.uid" }, status: { eq: "active" } }
+        ) @check(expr: "size(this) > 0", message: "Active organization membership required") {
+          status
+        }
+      }
+    }
+  }
   meeting_delete(id: $id)
 }
 
@@ -618,4 +735,96 @@ mutation AdminDeleteLeadCascade($leadId: UUID!) @auth(level: NO_ACCESS) {
 mutation AdminDeleteProjectCascade($projectId: UUID!) @auth(level: NO_ACCESS) {
   aiAnalysis_deleteMany(where: { projectId: { eq: $projectId } })
   project_delete(id: $projectId)
+}
+
+mutation AdminInsertMeetingJob(
+  $organizationId: UUID!
+  $meetingId: UUID!
+  $idempotencyKey: String!
+  $triggeredBy: String!
+) @auth(level: NO_ACCESS) {
+  meetingProcessingJob_insert(
+    data: {
+      organizationId: $organizationId
+      meetingId: $meetingId
+      idempotencyKey: $idempotencyKey
+      status: "queued"
+      attempts: 0
+      errorMessage: ""
+      triggeredBy: $triggeredBy
+    }
+  )
+}
+
+mutation AdminUpdateMeetingJob(
+  $id: UUID!
+  $status: String
+  $attempts: Int
+  $errorMessage: String
+  $startedAt: Timestamp
+  $completedAt: Timestamp
+) @auth(level: NO_ACCESS) {
+  meetingProcessingJob_update(
+    id: $id
+    data: {
+      status: $status
+      attempts: $attempts
+      errorMessage: $errorMessage
+      startedAt: $startedAt
+      completedAt: $completedAt
+      updatedAt_expr: "request.time"
+    }
+  )
+}
+
+mutation AdminUpsertRolePermission(
+  $organizationId: UUID!
+  $role: String!
+  $permission: String!
+  $allowed: Boolean!
+  $updatedBy: String!
+) @auth(level: NO_ACCESS) {
+  organizationRolePermission_upsert(
+    data: {
+      organizationId: $organizationId
+      role: $role
+      permission: $permission
+      allowed: $allowed
+      updatedBy: $updatedBy
+      updatedAt_expr: "request.time"
+    }
+  )
+}
+
+mutation AdminUpsertMemberPermission(
+  $organizationId: UUID!
+  $userUid: String!
+  $permission: String!
+  $allowed: Boolean!
+) @auth(level: NO_ACCESS) {
+  organizationMemberPermission_upsert(
+    data: {
+      organizationId: $organizationId
+      userUid: $userUid
+      permission: $permission
+      allowed: $allowed
+      updatedAt_expr: "request.time"
+    }
+  )
+}
+
+mutation AdminUpsertProjectMember(
+  $projectId: UUID!
+  $organizationId: UUID!
+  $userUid: String!
+  $roleTag: String!
+) @auth(level: NO_ACCESS) {
+  projectMember_upsert(
+    data: {
+      projectId: $projectId
+      organizationId: $organizationId
+      userUid: $userUid
+      roleTag: $roleTag
+    }
+  )
 }

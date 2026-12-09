@@ -57,6 +57,16 @@ part 'admin_delete_lead_cascade.dart';
 
 part 'admin_delete_project_cascade.dart';
 
+part 'admin_insert_meeting_job.dart';
+
+part 'admin_update_meeting_job.dart';
+
+part 'admin_upsert_role_permission.dart';
+
+part 'admin_upsert_member_permission.dart';
+
+part 'admin_upsert_project_member.dart';
+
 part 'get_my_profile.dart';
 
 part 'list_my_memberships.dart';
@@ -94,6 +104,16 @@ part 'list_activity_logs.dart';
 part 'admin_list_user_secret_keys.dart';
 
 part 'admin_platform_snapshot.dart';
+
+part 'admin_platform_counts.dart';
+
+part 'admin_list_organizations_page.dart';
+
+part 'admin_list_meetings_page.dart';
+
+part 'admin_get_meeting_job.dart';
+
+part 'admin_find_meeting_job_by_key.dart';
 
 
 
@@ -239,6 +259,31 @@ class DefaultConnector {
   }
   
   
+  AdminInsertMeetingJobVariablesBuilder adminInsertMeetingJob ({required String organizationId, required String meetingId, required String idempotencyKey, required String triggeredBy, }) {
+    return AdminInsertMeetingJobVariablesBuilder(dataConnect, organizationId: organizationId,meetingId: meetingId,idempotencyKey: idempotencyKey,triggeredBy: triggeredBy,);
+  }
+  
+  
+  AdminUpdateMeetingJobVariablesBuilder adminUpdateMeetingJob ({required String id, }) {
+    return AdminUpdateMeetingJobVariablesBuilder(dataConnect, id: id,);
+  }
+  
+  
+  AdminUpsertRolePermissionVariablesBuilder adminUpsertRolePermission ({required String organizationId, required String role, required String permission, required bool allowed, required String updatedBy, }) {
+    return AdminUpsertRolePermissionVariablesBuilder(dataConnect, organizationId: organizationId,role: role,permission: permission,allowed: allowed,updatedBy: updatedBy,);
+  }
+  
+  
+  AdminUpsertMemberPermissionVariablesBuilder adminUpsertMemberPermission ({required String organizationId, required String userUid, required String permission, required bool allowed, }) {
+    return AdminUpsertMemberPermissionVariablesBuilder(dataConnect, organizationId: organizationId,userUid: userUid,permission: permission,allowed: allowed,);
+  }
+  
+  
+  AdminUpsertProjectMemberVariablesBuilder adminUpsertProjectMember ({required String projectId, required String organizationId, required String userUid, required String roleTag, }) {
+    return AdminUpsertProjectMemberVariablesBuilder(dataConnect, projectId: projectId,organizationId: organizationId,userUid: userUid,roleTag: roleTag,);
+  }
+  
+  
   GetMyProfileVariablesBuilder getMyProfile () {
     return GetMyProfileVariablesBuilder(dataConnect, );
   }
@@ -331,6 +376,31 @@ class DefaultConnector {
   
   AdminPlatformSnapshotVariablesBuilder adminPlatformSnapshot () {
     return AdminPlatformSnapshotVariablesBuilder(dataConnect, );
+  }
+  
+  
+  AdminPlatformCountsVariablesBuilder adminPlatformCounts () {
+    return AdminPlatformCountsVariablesBuilder(dataConnect, );
+  }
+  
+  
+  AdminListOrganizationsPageVariablesBuilder adminListOrganizationsPage ({required int limit, required int offset, }) {
+    return AdminListOrganizationsPageVariablesBuilder(dataConnect, limit: limit,offset: offset,);
+  }
+  
+  
+  AdminListMeetingsPageVariablesBuilder adminListMeetingsPage ({required int limit, required int offset, }) {
+    return AdminListMeetingsPageVariablesBuilder(dataConnect, limit: limit,offset: offset,);
+  }
+  
+  
+  AdminGetMeetingJobVariablesBuilder adminGetMeetingJob ({required String id, }) {
+    return AdminGetMeetingJobVariablesBuilder(dataConnect, id: id,);
+  }
+  
+  
+  AdminFindMeetingJobByKeyVariablesBuilder adminFindMeetingJobByKey ({required String meetingId, required String idempotencyKey, }) {
+    return AdminFindMeetingJobByKeyVariablesBuilder(dataConnect, meetingId: meetingId,idempotencyKey: idempotencyKey,);
   }
   
 
