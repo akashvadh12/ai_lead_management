@@ -53,6 +53,7 @@ dependencies:
   audio_waveforms: ^3.0.0
   firebase_storage: ^14.1.0
   firebase_data_connect: ^0.4.2
+  country_code_picker: ^3.4.1
 
 dev_dependencies:
   flutter_test:

@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_stage.dart';
+import '../../../app/theme/neo.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/phone_field.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../../team/presentation/team_cubits.dart';
@@ -58,14 +60,16 @@ class _LeadFormState extends State<_LeadForm> {
   late final _company = TextEditingController(text: _initial.companyName);
   late final _contact = TextEditingController(text: _initial.contactPerson);
   late final _email = TextEditingController(text: _initial.email);
-  late final _phone = TextEditingController(text: _initial.phone);
-  late final _whatsapp = TextEditingController(text: _initial.whatsapp);
+  late final _phone = TextEditingController();
+  late final _whatsapp = TextEditingController();
   late final _description = TextEditingController(text: _initial.description);
   late final _tags = TextEditingController(text: _initial.tags.join(', '));
   late LeadSource _source = _initial.source;
   late LeadStatus _status = _initial.status;
   late LeadPriority _priority = _initial.priority;
   late String? _assignedTo = _initial.assignedTo;
+  String _phoneFull = '';
+  String _whatsappFull = '';
 
   bool get _isEdit => widget.lead != null;
 
@@ -87,8 +91,8 @@ class _LeadFormState extends State<_LeadForm> {
       companyName: _company.text,
       contactPerson: _contact.text,
       email: _email.text,
-      phone: _phone.text,
-      whatsapp: _whatsapp.text,
+      phone: _phoneFull.isNotEmpty ? _phoneFull : _phone.text,
+      whatsapp: _whatsappFull.isNotEmpty ? _whatsappFull : _whatsapp.text,
       source: _source,
       status: _status,
       priority: _priority,
@@ -111,7 +115,7 @@ class _LeadFormState extends State<_LeadForm> {
     if (_isEdit) {
       context.pop();
     } else {
-      context.go(AppRoutes.lead(newId!));
+      context.pushReplacement(AppRoutes.lead(newId!));
     }
   }
 
@@ -120,7 +124,7 @@ class _LeadFormState extends State<_LeadForm> {
     final orgState = context.watch<OrganizationCubit>().state;
     final canAssign = orgState.permissions.can(AppPermission.leadsAssign);
     final members = context.watch<MembersCubit>().activeMembers;
-    const gap = SizedBox(height: 16);
+    const gap = SizedBox(height: 14);
     return Scaffold(
       appBar: AppBar(title: Text(_isEdit ? 'Edit lead' : 'New lead')),
       body: Form(
@@ -129,34 +133,44 @@ class _LeadFormState extends State<_LeadForm> {
           child: ListView(
             padding: scrollPadding(context, const EdgeInsets.all(16)),
             children: [
-              TextFormField(
-                controller: _name,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Lead name *', helperText: 'e.g. ABC Hospital'),
-                validator: (v) => Validators.required(v, field: 'Lead name') ?? Validators.maxLength(v, 200),
+              NeoCard(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('Basics', style: Theme.of(context).textTheme.titleMedium),
+                    gap,
+                    TextFormField(
+                      controller: _name,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(labelText: 'Lead name *', helperText: 'e.g. ABC Hospital'),
+                      validator: (v) => Validators.required(v, field: 'Lead name') ?? Validators.maxLength(v, 200),
+                    ),
+                    gap,
+                    TextFormField(
+                      controller: _contact,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(labelText: 'Contact person', prefixIcon: Icon(Icons.person_outline)),
+                      validator: (v) => Validators.maxLength(v, 200),
+                    ),
+                    gap,
+                    TextFormField(
+                      controller: _email,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline)),
+                      validator: (v) => Validators.email(v, optional: true),
+                    ),
+                    gap,
+                    PhoneField(
+                      controller: _phone,
+                      label: 'Phone',
+                      initialFullNumber: _initial.phone,
+                      onChangedFull: (v) => _phoneFull = v,
+                    ),
+                  ],
+                ),
               ),
-              gap,
-              TextFormField(
-                controller: _contact,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Contact person', prefixIcon: Icon(Icons.person_outline)),
-                validator: (v) => Validators.maxLength(v, 200),
-              ),
-              gap,
-              TextFormField(
-                controller: _email,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline)),
-                validator: (v) => Validators.email(v, optional: true),
-              ),
-              gap,
-              TextFormField(
-                controller: _phone,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Phone', prefixIcon: Icon(Icons.phone_outlined)),
-                validator: Validators.phone,
-              ),
-              gap,
+              const SizedBox(height: 16),
               _MoreDetails(
                 initiallyExpanded: _isEdit,
                 children: [
@@ -167,15 +181,12 @@ class _LeadFormState extends State<_LeadForm> {
                     validator: (v) => Validators.maxLength(v, 200),
                   ),
                   gap,
-                  TextFormField(
+                  PhoneField(
                     controller: _whatsapp,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'WhatsApp number',
-                      helperText: 'Include country code, e.g. +91…',
-                      prefixIcon: Icon(Icons.chat_outlined),
-                    ),
-                    validator: Validators.phone,
+                    label: 'WhatsApp',
+                    helperText: 'Uses country code (default India)',
+                    initialFullNumber: _initial.whatsapp.isNotEmpty ? _initial.whatsapp : _initial.phone,
+                    onChangedFull: (v) => _whatsappFull = v,
                   ),
                   gap,
                   DropdownButtonFormField<LeadSource>(
@@ -242,24 +253,25 @@ class _LeadFormState extends State<_LeadForm> {
   }
 }
 
-/// Optional fields, collapsed by default so the form stays short.
 class _MoreDetails extends StatelessWidget {
   const _MoreDetails({required this.children, this.initiallyExpanded = false});
   final List<Widget> children;
   final bool initiallyExpanded;
 
   @override
-  Widget build(BuildContext context) => Card(
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        child: ExpansionTile(
-          initiallyExpanded: initiallyExpanded,
-          maintainState: true,
-          leading: const Icon(Icons.tune_rounded),
-          title: const Text('More details'),
-          subtitle: const Text('Company, source, status, tags…'),
-          childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          children: children,
+  Widget build(BuildContext context) => NeoCard(
+        padding: EdgeInsets.zero,
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            initiallyExpanded: initiallyExpanded,
+            maintainState: true,
+            leading: const Icon(Icons.tune_rounded),
+            title: const Text('More details'),
+            subtitle: const Text('Company, WhatsApp, source, status, tags…'),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            children: children,
+          ),
         ),
       );
 }
