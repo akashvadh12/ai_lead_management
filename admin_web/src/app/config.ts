@@ -2,8 +2,8 @@ export const AppConfig = {
   appName: 'Resiliencesoft Leads AI',
   adminSubtitle: 'Admin Panel',
   functionsRegion: 'us-central1',
-  useEmulator: import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true',
-  emulatorHost: import.meta.env.VITE_FIREBASE_EMULATOR_HOST || 'localhost',
+  useEmulator: process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === 'true',
+  emulatorHost: process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST || 'localhost',
   emulatorPorts: {
     auth: 9095,
     functions: 5095,

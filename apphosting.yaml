@@ -1,0 +1,20 @@
+runConfig:
+  cpu: 1
+  memoryMiB: 512
+  minInstances: 0
+  maxInstances: 10
+  concurrency: 80
+env:
+  - variable: NEXT_PUBLIC_FIREBASE_PROJECT_ID
+    value: ai-lead-management-14396
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: FUNCTIONS_REGION
+    value: us-central1
+    availability:
+      - RUNTIME
+  - variable: ENCRYPTION_MASTER_KEY
+    secret: ENCRYPTION_MASTER_KEY
+    availability:
+      - RUNTIME

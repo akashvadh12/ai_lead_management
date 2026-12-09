@@ -1,0 +1,333 @@
+openapi: 3.1.0
+info:
+  title: Resiliencesoft Leads AI Unified API
+  version: 1.0.0
+  description: >
+    Shared REST API serving Next.js Web Admin and Flutter clients with Firebase Auth
+    (session cookies for web, Bearer Firebase ID token for mobile) and SQL Connect persistence.
+servers:
+  - url: /api/v1
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Firebase ID Token
+    SessionCookieAuth:
+      type: apiKey
+      in: cookie
+      name: __session
+  schemas:
+    ApiError:
+      type: object
+      required: [ok, error, meta]
+      properties:
+        ok: { type: boolean, const: false }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: {}
+        meta:
+          type: object
+          required: [requestId]
+          properties:
+            requestId: { type: string }
+    ApiMeta:
+      type: object
+      required: [requestId]
+      properties:
+        requestId: { type: string }
+        nextCursor: { type: [string, 'null'] }
+        total: { type: integer }
+    UserProfile:
+      type: object
+      required: [uid, name, email, status, themeMode, aiProvider]
+      properties:
+        uid: { type: string }
+        name: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        status: { type: string }
+        themeMode: { type: string, enum: [system, light, dark] }
+        activeOrganizationId: { type: [string, 'null'] }
+        aiProvider: { type: string }
+        aiBaseUrl: { type: string }
+        aiTranscriptionModel: { type: string }
+        aiAnalysisModel: { type: string }
+        aiSpeechModel: { type: string }
+    AiSettingsMasked:
+      type: object
+      required: [provider, baseUrl, transcriptionModel, analysisModel, speechModel, keys]
+      properties:
+        provider: { type: string, enum: [gemini, openai, anthropic, groq, grok, custom] }
+        baseUrl: { type: string }
+        transcriptionModel: { type: string }
+        analysisModel: { type: string }
+        speechModel: { type: string }
+        keys:
+          type: object
+          additionalProperties:
+            type: object
+            required: [configured, masked, keyVersion]
+            properties:
+              configured: { type: boolean }
+              masked: { type: string }
+              keyVersion: { type: integer }
+              updatedAt: { type: string }
+security:
+  - BearerAuth: []
+  - SessionCookieAuth: []
+paths:
+  /health:
+    get:
+      summary: Health check
+      security: []
+      responses:
+        '200': { description: Service healthy }
+  /auth/session:
+    post:
+      summary: Exchange Firebase ID token for HttpOnly session cookie
+      responses:
+        '200': { description: Session cookie set }
+    delete:
+      summary: Clear session cookie and optionally revoke tokens
+      responses:
+        '200': { description: Session cleared }
+  /me:
+    get:
+      summary: Current user profile, active memberships, pending invitations, and superadmin status
+      responses:
+        '200': { description: Authenticated user profile }
+  /me/preferences:
+    patch:
+      summary: Update theme mode or active organization selection
+      responses:
+        '200': { description: Preferences updated }
+  /organizations:
+    get:
+      summary: List organizations the current user belongs to
+      responses:
+        '200': { description: Membership list }
+    post:
+      summary: Create a new organization
+      responses:
+        '201': { description: Created organization }
+  /organizations/{orgId}:
+    get:
+      summary: Get organization detail and caller permissions
+      responses:
+        '200': { description: Organization detail }
+    patch:
+      summary: Update organization profile
+      responses:
+        '200': { description: Updated organization }
+  /organizations/{orgId}/members:
+    get:
+      summary: List organization members and pending invitations
+      responses:
+        '200': { description: Team directory }
+  /organizations/{orgId}/members/{uid}:
+    patch:
+      summary: Change member role or active/inactive status
+      responses:
+        '200': { description: Member updated }
+    delete:
+      summary: Remove member from organization
+      responses:
+        '200': { description: Member removed }
+  /organizations/{orgId}/invitations:
+    post:
+      summary: Invite user to organization
+      responses:
+        '201': { description: Invitation sent }
+  /organizations/{orgId}/invitations/{invitationId}:
+    delete:
+      summary: Revoke pending invitation
+      responses:
+        '200': { description: Invitation revoked }
+  /invitations/{invitationId}/accept:
+    post:
+      summary: Accept invitation addressed to caller email
+      responses:
+        '200': { description: Accepted }
+  /invitations/{invitationId}/decline:
+    post:
+      summary: Decline invitation addressed to caller email
+      responses:
+        '200': { description: Declined }
+  /organizations/{orgId}/roles/{role}:
+    patch:
+      summary: Customize permissions for a role in an organization
+      responses:
+        '200': { description: Role permissions updated }
+  /organizations/{orgId}/leads:
+    get:
+      summary: List leads with filters and cursor pagination
+      responses:
+        '200': { description: Leads list }
+    post:
+      summary: Create a lead
+      responses:
+        '201': { description: Lead created }
+  /organizations/{orgId}/leads/{leadId}:
+    get:
+      summary: Get lead detail and notes
+      responses:
+        '200': { description: Lead detail }
+    patch:
+      summary: Update lead fields or archive state
+      responses:
+        '200': { description: Lead updated }
+    delete:
+      summary: Delete lead cascade
+      responses:
+        '200': { description: Lead deleted }
+  /organizations/{orgId}/leads/{leadId}/notes:
+    post:
+      summary: Add lead note
+      responses:
+        '201': { description: Note added }
+  /organizations/{orgId}/leads/{leadId}/notes/{noteId}:
+    delete:
+      summary: Delete lead note
+      responses:
+        '200': { description: Note deleted }
+  /organizations/{orgId}/projects:
+    get:
+      summary: List organization projects
+      responses:
+        '200': { description: Projects list }
+    post:
+      summary: Create project under lead
+      responses:
+        '201': { description: Project created }
+  /organizations/{orgId}/projects/{projectId}:
+    get:
+      summary: Get project and AI analysis history
+      responses:
+        '200': { description: Project detail }
+    patch:
+      summary: Update project fields or overview
+      responses:
+        '200': { description: Project updated }
+    delete:
+      summary: Delete project cascade
+      responses:
+        '200': { description: Project deleted }
+  /organizations/{orgId}/meetings:
+    get:
+      summary: List organization meetings
+      responses:
+        '200': { description: Meetings list }
+    post:
+      summary: Create meeting metadata record
+      responses:
+        '201': { description: Meeting created }
+  /organizations/{orgId}/meetings/{meetingId}:
+    get:
+      summary: Get meeting detail
+      responses:
+        '200': { description: Meeting detail }
+    patch:
+      summary: Update meeting fields, transcript, or analysis
+      responses:
+        '200': { description: Meeting updated }
+    delete:
+      summary: Delete meeting and associated recording
+      responses:
+        '200': { description: Meeting deleted }
+  /organizations/{orgId}/meetings/{meetingId}/recording/upload-url:
+    post:
+      summary: Issue short-lived GCS v4 signed PUT URL for audio upload
+      responses:
+        '200': { description: Signed upload URL issued }
+  /organizations/{orgId}/meetings/{meetingId}/recording/confirm:
+    post:
+      summary: Confirm uploaded GCS object exists and record metadata
+      responses:
+        '200': { description: Recording confirmed }
+  /organizations/{orgId}/meetings/{meetingId}/recording/download-url:
+    get:
+      summary: Issue short-lived GCS v4 signed GET URL for playback/download
+      responses:
+        '200': { description: Signed download URL issued }
+  /organizations/{orgId}/meetings/{meetingId}/process:
+    post:
+      summary: Enqueue idempotent asynchronous transcription & AI analysis job
+      responses:
+        '202': { description: Processing job queued }
+  /organizations/{orgId}/meetings/{meetingId}/jobs/{jobId}:
+    get:
+      summary: Poll meeting processing job state
+      responses:
+        '200': { description: Job status }
+  /organizations/{orgId}/activity:
+    get:
+      summary: List organization activity logs
+      responses:
+        '200': { description: Activity log list }
+  /ai/settings:
+    get:
+      summary: Fetch user AI settings with masked key metadata (never plaintext keys)
+      responses:
+        '200': { description: Masked AI settings }
+    patch:
+      summary: Update active AI provider, base URL, and selected model IDs
+      responses:
+        '200': { description: AI preferences updated }
+  /ai/keys/{provider}:
+    put:
+      summary: Encrypt and store BYOK API key server-side
+      responses:
+        '200': { description: Key encrypted and saved }
+    delete:
+      summary: Delete stored BYOK API key
+      responses:
+        '200': { description: Key removed }
+  /ai/models:
+    post:
+      summary: Probe available models server-side using stored or candidate key
+      responses:
+        '200': { description: Available model IDs }
+  /ai/analyze:
+    post:
+      summary: Execute server-side AI transcription, analysis, or project overview
+      responses:
+        '200': { description: AI response }
+  /superadmin/overview:
+    get:
+      summary: Platform-wide aggregate SQL Connect counters
+      responses:
+        '200': { description: Platform metrics }
+  /superadmin/organizations:
+    get:
+      summary: Paginated platform organization directory
+      responses:
+        '200': { description: Organization list }
+    post:
+      summary: Create organization as superadmin
+      responses:
+        '201': { description: Created organization }
+  /superadmin/organizations/{orgId}:
+    patch:
+      summary: Update plan, limits, or suspend/activate organization
+      responses:
+        '200': { description: Organization updated }
+  /superadmin/users:
+    get:
+      summary: Paginated platform Auth + SQL profile directory
+      responses:
+        '200': { description: User directory page }
+  /superadmin/users/{uid}:
+    patch:
+      summary: Manage user status or superadmin privileges
+      responses:
+        '200': { description: User updated }
+  /superadmin/meetings:
+    get:
+      summary: Paginated platform-wide meeting recordings explorer
+      responses:
+        '200': { description: Meetings explorer page }
