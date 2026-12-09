@@ -1,11 +1,11 @@
-# Lead Intel — AI Lead Management & Meeting Intelligence
+# Resiliencesoft Leads AI — AI Lead Management & Meeting Intelligence
 
 Flutter + Firebase app for agencies and software teams: organizations, team
 roles, leads, projects and (in later phases) meeting recordings, AI
 transcription and AI-generated project overviews.
 
-> **Name is temporary.** The product display name ("Lead Intel"), the Dart
-> package (`lead_intel`) and the app ids (`com.example.lead_intel` /
+> **Name is temporary.** The product display name ("Resiliencesoft Leads AI"), the Dart
+> package (`lead_intel`) and the app ids (`com.resiliencesoft.leads_AI` /
 > `com.example.leadIntel`) are neutral placeholders. The folder name
 > `ai_lead_management` is not used anywhere in code. See
 > [Renaming the app](#renaming-the-app).
@@ -226,7 +226,7 @@ bash scripts/test_firebase.sh      # functions unit + rules (37) + functions e2e
 
 Already done from the CLI (account Dewashishhatekar@resiliencesoft.com):
 
-- Registered apps: Android `com.example.lead_intel`, iOS `com.example.leadIntel`,
+- Registered apps: Android `com.resiliencesoft.leads_AI`, iOS `com.example.leadIntel`,
   Web — `lib/firebase_options.dart`, `android/app/google-services.json`,
   `ios/Runner/GoogleService-Info.plist` generated.
 - Cloud Firestore API enabled; `(default)` database created (location **nam5**, see note).
@@ -273,7 +273,7 @@ Display name:
 App ids (do before release; changing them requires re-running `flutterfire configure`):
 
 - Android: `namespace` and `applicationId` in `android/app/build.gradle.kts`,
-  and move `android/app/src/main/kotlin/com/example/lead_intel/MainActivity.kt`
+  and move `android/app/src/main/kotlin/com/resiliencesoft/leads_AI/MainActivity.kt`
   (update its `package` line)
 - iOS: `PRODUCT_BUNDLE_IDENTIFIER` in `ios/Runner.xcodeproj/project.pbxproj`
   (Runner + RunnerTests)

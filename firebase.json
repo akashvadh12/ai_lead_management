@@ -3,7 +3,7 @@
     "providers": {
       "emailPassword": true,
       "googleSignIn": {
-        "oAuthBrandDisplayName": "ai_lead_management",
+        "oAuthBrandDisplayName": "Resiliencesoft Leads AI",
         "supportEmail": "dewashishhatekar@gmail.com"
       }
     }

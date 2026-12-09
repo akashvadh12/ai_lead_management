@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import 'app_palette.dart';
 
 /// Material 3 light and dark themes built from the brand palette in
-/// [AppPalette]: indigo primary, purple accent, lavender tints, gold
-/// highlights; near-white surfaces (light) and deep indigo surfaces (dark). Components
+/// [AppPalette]: violet primary, magenta accent, lavender tints, gold
+/// highlights; near-white surfaces (light) and deep violet-black surfaces (dark). Components
 /// share one radius scale (12 inputs/buttons, 16 cards, 24 sheets).
 class AppTheme {
   const AppTheme._();
@@ -21,32 +21,32 @@ class AppTheme {
     return base.copyWith(
       primary: AppPalette.brand,
       onPrimary: Colors.white,
-      primaryContainer: const Color(0xFFEDE4F8), // #CAAFE5 tint
-      onPrimaryContainer: const Color(0xFF2A2766),
+      primaryContainer: const Color(0xFFEEE6FD), // #CAAFE5 tint
+      onPrimaryContainer: const Color(0xFF2A0F6B),
       secondary: AppPalette.accent,
       onSecondary: Colors.white,
-      secondaryContainer: const Color(0xFFF4E4F5),
-      onSecondaryContainer: const Color(0xFF5E2463),
+      secondaryContainer: const Color(0xFFF9E3F5),
+      onSecondaryContainer: const Color(0xFF5E0F52),
       tertiary: const Color(0xFF8A6420), // gold, darkened for text
       onTertiary: Colors.white,
       tertiaryContainer: const Color(0xFFF7ECD6),
       onTertiaryContainer: const Color(0xFF5C4313),
       error: AppPalette.red,
       onError: Colors.white,
-      errorContainer: const Color(0xFFFBE3E7),
-      onErrorContainer: const Color(0xFF6E1625),
+      errorContainer: const Color(0xFFFDE3E8),
+      onErrorContainer: const Color(0xFF6E1228),
       surface: AppPalette.background,
-      onSurface: const Color(0xFF1C1B3A),
+      onSurface: const Color(0xFF1B1428),
       onSurfaceVariant: AppPalette.mutedText,
       surfaceContainerLowest: Colors.white,
       surfaceContainerLow: Colors.white,
-      surfaceContainer: const Color(0xFFF2F1F8),
-      surfaceContainerHigh: const Color(0xFFEAE8F4),
-      surfaceContainerHighest: const Color(0xFFE2E0EF),
+      surfaceContainer: const Color(0xFFF4F1FA),
+      surfaceContainerHigh: const Color(0xFFECE8F6),
+      surfaceContainerHighest: const Color(0xFFE4DFF1),
       outline: AppPalette.muted,
-      outlineVariant: const Color(0xFFE4E5EC),
-      inverseSurface: const Color(0xFF221F4A),
-      onInverseSurface: const Color(0xFFF3F1FA),
+      outlineVariant: const Color(0xFFE7E4EF),
+      inverseSurface: const Color(0xFF241A3A),
+      onInverseSurface: const Color(0xFFF4F0FB),
       inversePrimary: AppPalette.lavender,
       surfaceTint: Colors.transparent,
     );
@@ -56,33 +56,33 @@ class AppTheme {
     final base = ColorScheme.fromSeed(seedColor: AppPalette.brand, brightness: Brightness.dark);
     return base.copyWith(
       primary: AppPalette.lavender,
-      onPrimary: const Color(0xFF26235E),
+      onPrimary: const Color(0xFF2A0F6B),
       primaryContainer: AppPalette.brand,
-      onPrimaryContainer: const Color(0xFFEFE8FB),
-      secondary: const Color(0xFFDDA0E2), // #A74BAF lifted for dark
-      onSecondary: const Color(0xFF4A1650),
-      secondaryContainer: const Color(0xFF5A2860),
-      onSecondaryContainer: const Color(0xFFF7E1F8),
+      onPrimaryContainer: const Color(0xFFF1EAFE),
+      secondary: const Color(0xFFF0A0E3), // magenta lifted for dark
+      onSecondary: const Color(0xFF4D0F43),
+      secondaryContainer: const Color(0xFF5E1A52),
+      onSecondaryContainer: const Color(0xFFFBE1F6),
       tertiary: AppPalette.gold,
       onTertiary: const Color(0xFF3B2A08),
       tertiaryContainer: const Color(0xFF4A3814),
       onTertiaryContainer: const Color(0xFFF6E3BC),
-      error: const Color(0xFFF28B9B),
-      onError: const Color(0xFF4D0B17),
-      errorContainer: const Color(0xFF5A1A26),
-      onErrorContainer: const Color(0xFFFCD9DF),
+      error: const Color(0xFFF58A9E),
+      onError: const Color(0xFF4D0B1B),
+      errorContainer: const Color(0xFF5A1A2B),
+      onErrorContainer: const Color(0xFFFDD9E2),
       surface: AppPalette.night,
-      onSurface: const Color(0xFFECEBF6),
+      onSurface: const Color(0xFFEEEAF7),
       onSurfaceVariant: AppPalette.muted,
-      surfaceContainerLowest: const Color(0xFF0D0C1F),
-      surfaceContainerLow: const Color(0xFF1B1A3A),
-      surfaceContainer: const Color(0xFF212044),
-      surfaceContainerHigh: const Color(0xFF29284F),
-      surfaceContainerHighest: const Color(0xFF32305B),
-      outline: const Color(0xFF5E5C86),
-      outlineVariant: const Color(0xFF2F2D57),
-      inverseSurface: const Color(0xFFECEBF6),
-      onInverseSurface: const Color(0xFF1B1A3A),
+      surfaceContainerLowest: const Color(0xFF0A0712),
+      surfaceContainerLow: const Color(0xFF181226),
+      surfaceContainer: const Color(0xFF1E1730),
+      surfaceContainerHigh: const Color(0xFF261E3B),
+      surfaceContainerHighest: const Color(0xFF2F2646),
+      outline: const Color(0xFF6A5F8C),
+      outlineVariant: const Color(0xFF2E2547),
+      inverseSurface: const Color(0xFFEEEAF7),
+      onInverseSurface: const Color(0xFF181226),
       inversePrimary: AppPalette.brand,
       surfaceTint: Colors.transparent,
     );

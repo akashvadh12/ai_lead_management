@@ -197,7 +197,7 @@ class NameAvatar extends StatelessWidget {
     AppPalette.gold,
     AppPalette.blue,
     AppPalette.teal,
-    Color(0xFF8E6CC4), // lavender, deepened
+    Color(0xFF9C7BE0), // lavender, deepened
   ];
 
   @override
@@ -248,21 +248,12 @@ class AppLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return Image.asset(
+      'assets/logo.png',
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * 0.3),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppPalette.brand, AppPalette.accent],
-        ),
-        boxShadow: [
-          BoxShadow(color: AppPalette.brand.withValues(alpha: 0.28), blurRadius: size * 0.4, offset: Offset(0, size * 0.12)),
-        ],
-      ),
-      child: Icon(Icons.graphic_eq_rounded, color: Colors.white, size: size * 0.56),
+      fit: BoxFit.contain,
+      semanticLabel: 'Resiliencesoft Leads AI logo',
     );
   }
 }

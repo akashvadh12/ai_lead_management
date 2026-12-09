@@ -1,4 +1,4 @@
-package com.example.lead_intel
+package com.resiliencesoft.leads_AI
 
 import io.flutter.embedding.android.FlutterActivity
 

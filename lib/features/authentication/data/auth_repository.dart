@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import '../domain/user_profile.dart';
 
@@ -28,6 +29,31 @@ class AuthRepository {
     await user.updateDisplayName(name.trim());
     await ensureProfile(user, name: name.trim());
     await user.sendEmailVerification();
+  }
+
+  static bool _googleReady = false;
+
+  /// Signs in (or registers) with a Google account. Returns false when the
+  /// user dismissed the Google account picker.
+  Future<bool> signInWithGoogle() async {
+    final google = GoogleSignIn.instance;
+    if (!_googleReady) {
+      await google.initialize();
+      _googleReady = true;
+    }
+    final GoogleSignInAccount account;
+    try {
+      account = await google.authenticate();
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) return false;
+      rethrow;
+    }
+    final idToken = account.authentication.idToken;
+    if (idToken == null) throw StateError('Google did not return an ID token.');
+    final credential = await _auth.signInWithCredential(GoogleAuthProvider.credential(idToken: idToken));
+    final user = credential.user;
+    if (user != null) await ensureProfile(user);
+    return true;
   }
 
   /// Creates the profile document if it does not exist yet.

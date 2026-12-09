@@ -202,7 +202,7 @@ class _StartMeetingCardState extends State<_StartMeetingCard> {
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.go,
             onSubmitted: (_) => _start(),
-            style: const TextStyle(color: Color(0xFF1C1B3A)),
+            style: const TextStyle(color: Color(0xFF1B1428)),
             cursorColor: AppPalette.brand,
             decoration: InputDecoration(
               hintText: 'Meeting name',

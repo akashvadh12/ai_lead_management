@@ -43,11 +43,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
+  Future<void> _google() async {
+    await runGuarded(context, () => context.read<AuthRepository>().signInWithGoogle());
+  }
+
   @override
   Widget build(BuildContext context) {
     return AuthLayout(
-      title: 'Create your account',
-      subtitle: 'After verifying your email you can create an organization or accept an invitation.',
+      title: 'Create Your\nAccount',
+      footer: AuthFooter(
+        prompt: 'Already have account?',
+        action: 'Sign in',
+        onTap: () => context.go(AppRoutes.login),
+      ),
       child: Form(
         key: _formKey,
         child: AutofillGroup(
@@ -59,7 +67,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 textCapitalization: TextCapitalization.words,
                 autofillHints: const [AutofillHints.name],
                 textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(labelText: 'Full name', prefixIcon: Icon(Icons.person_outline)),
+                decoration: authFieldDecoration(context, 'Full Name'),
                 validator: (v) => Validators.required(v, field: 'Name') ?? Validators.maxLength(v, 100),
               ),
               const SizedBox(height: 16),
@@ -68,7 +76,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email],
                 textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(labelText: 'Work email', prefixIcon: Icon(Icons.mail_outline)),
+                decoration: authFieldDecoration(context, 'Work Email'),
                 validator: Validators.email,
               ),
               const SizedBox(height: 16),
@@ -77,15 +85,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 obscureText: _obscure,
                 autofillHints: const [AutofillHints.newPassword],
                 textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  helperText: 'At least 8 characters',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  suffixIcon: IconButton(
-                    tooltip: _obscure ? 'Show password' : 'Hide password',
-                    icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                    onPressed: () => setState(() => _obscure = !_obscure),
-                  ),
+                decoration: authFieldDecoration(
+                  context,
+                  'Password',
+                  helper: 'At least 8 characters',
+                  suffix: authVisibilityToggle(obscured: _obscure, onPressed: () => setState(() => _obscure = !_obscure)),
                 ),
                 validator: Validators.password,
               ),
@@ -95,20 +99,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 obscureText: _obscure,
                 textInputAction: TextInputAction.done,
                 onFieldSubmitted: (_) => _submit(),
-                decoration: const InputDecoration(labelText: 'Confirm password', prefixIcon: Icon(Icons.lock_outline)),
+                decoration: authFieldDecoration(context, 'Confirm Password'),
                 validator: (v) => v != _password.text ? 'Passwords do not match' : null,
               ),
-              const SizedBox(height: 24),
-              BusyButton(label: 'Create account', onPressed: _submit),
-              const SizedBox(height: 16),
-              Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  const Text('Already have an account?'),
-                  TextButton(onPressed: () => context.go(AppRoutes.login), child: const Text('Sign in')),
-                ],
-              ),
+              const SizedBox(height: 32),
+              AuthButton(label: 'Sign up', onPressed: _submit),
+              const SizedBox(height: 20),
+              AuthGoogleSection(onPressed: _google),
             ],
           ),
         ),

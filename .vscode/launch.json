@@ -2,14 +2,14 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Lead Intel",
+      "name": "Resiliencesoft Leads AI",
       "request": "launch",
       "type": "dart",
       "program": "lib/main.dart",
       "args": ["--dart-define-from-file=.env"]
     },
     {
-      "name": "Lead Intel (emulators)",
+      "name": "Resiliencesoft Leads AI (emulators)",
       "request": "launch",
       "type": "dart",
       "program": "lib/main.dart",
