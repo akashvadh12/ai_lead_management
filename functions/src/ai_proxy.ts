@@ -1,14 +1,9 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { requireAuth } from "./lib/auth";
+import { assertSafeExternalUrl } from "./lib/ssrf";
 import { requireString } from "./lib/util";
 
-function isDisallowedHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase();
-  if (lower === "metadata.google.internal" || lower.endsWith(".internal")) return true;
-  if (/^169\.254\./.test(lower) || /^10\./.test(lower) || /^192\.168\./.test(lower)) return true;
-  if (/^172\.(1[6-9]|2\d|3[01])\./.test(lower)) return true;
-  return false;
-}
+const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 /**
  * Stateless CORS relay for BYOK AI provider requests (Anthropic, OpenAI, Groq,
@@ -22,18 +17,13 @@ export const proxyAiRequest = onCall({ timeoutSeconds: 180, memory: "512MiB" }, 
 
   let parsed: URL;
   try {
-    parsed = new URL(urlStr);
-  } catch {
-    throw new HttpsError("invalid-argument", "Invalid target URL.");
+    parsed = await assertSafeExternalUrl(urlStr, {
+      allowLocalhost: process.env.FUNCTIONS_EMULATOR === "true",
+    });
+  } catch (err) {
+    throw new HttpsError("invalid-argument", err instanceof Error ? err.message : "Invalid target URL.");
   }
 
-  const isLocal = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
-  if (parsed.protocol !== "https:" && !(isLocal && parsed.protocol === "http:")) {
-    throw new HttpsError("invalid-argument", "Only HTTPS provider URLs are allowed.");
-  }
-  if (!isLocal && isDisallowedHost(parsed.hostname)) {
-    throw new HttpsError("invalid-argument", "Disallowed target host.");
-  }
   if (!["GET", "POST"].includes(method)) {
     throw new HttpsError("invalid-argument", "Only GET and POST are supported.");
   }
@@ -75,8 +65,18 @@ export const proxyAiRequest = onCall({ timeoutSeconds: 180, memory: "512MiB" }, 
     }
   }
 
-  const res = await fetch(parsed.toString(), { method, headers, body });
-  const text = await res.text();
+  const res = await fetch(parsed.toString(), {
+    method,
+    headers,
+    body,
+    redirect: "error",
+    signal: AbortSignal.timeout(120_000),
+  });
+  const buf = await res.arrayBuffer();
+  if (buf.byteLength > MAX_RESPONSE_BYTES) {
+    throw new HttpsError("resource-exhausted", "AI provider response exceeded 8 MB limit.");
+  }
+  const text = Buffer.from(buf).toString("utf8");
   let json: unknown = null;
   try {
     json = JSON.parse(text);

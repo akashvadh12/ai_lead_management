@@ -10,7 +10,7 @@ import {
   sanitizePermissions,
 } from "../lib/permissions";
 import { invitationIdFor, slugify } from "../lib/util";
-import { describeLeadChange } from "../triggers";
+import { describeLeadChange } from "../lib/activity";
 
 test("owner and admin get every permission by default", () => {
   assert.deepEqual(defaultPermissionsForRole("owner"), [...ALL_PERMISSIONS]);
