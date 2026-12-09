@@ -54,13 +54,14 @@ class MeetingRepository {
     required MeetingLink link,
     int durationSeconds = 0,
     Transcript? transcript,
+    MeetingStatus status = MeetingStatus.processing,
   }) async {
     final ref = _meetings(orgId).doc();
     final cleanTitle = title.trim().isEmpty ? 'Meeting' : title.trim();
     await ref.set({
       'organizationId': orgId,
       'title': _clip(cleanTitle, 200),
-      'status': MeetingStatus.processing.key,
+      'status': status.key,
       'source': source.key,
       'language': language.key,
       'durationSeconds': durationSeconds,
@@ -70,6 +71,7 @@ class MeetingRepository {
       'errorMessage': '',
       'transcript': transcript == null ? null : AiAnalysisRepository.transcriptForStorage(transcript),
       'analysis': null,
+      'transcripts': null,
       'provider': 'gemini',
       'transcriptionModel': null,
       'analysisModel': null,
@@ -99,16 +101,59 @@ class MeetingRepository {
     String? transcriptionModel,
     required String analysisModel,
     String? analysisId,
+    Map<MeetingLanguage, Transcript>? transcripts,
   }) =>
       _meetings(orgId).doc(meetingId).update({
         'status': MeetingStatus.completed.key,
         'transcript': AiAnalysisRepository.transcriptForStorage(transcript),
+        if (transcripts != null) 'transcripts': transcriptsForStorage(transcripts),
         'analysis': analysis.toMap(),
         'summary': _clip(analysis.summary, 4000),
         'errorMessage': '',
         'transcriptionModel': transcriptionModel,
         'analysisModel': analysisModel,
         'analysisId': analysisId,
+        'updatedBy': uid,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+  /// One transcript per language. Segments are dropped (only the primary
+  /// `transcript` keeps timestamps) and text is clipped so three languages
+  /// stay inside the Firestore document limit.
+  static Map<String, dynamic> transcriptsForStorage(Map<MeetingLanguage, Transcript> transcripts) => {
+        for (final e in transcripts.entries)
+          e.key.key: {
+            'fullText': _clip(e.value.fullText, maxLanguageChars),
+            'language': e.key.label,
+            'speakers': e.value.speakers,
+          },
+      };
+
+  static const maxLanguageChars = 100000;
+
+  /// Replaces only the per-language transcripts (and the primary one) after a
+  /// re-transcribe, keeping the existing analysis.
+  Future<void> saveTranscripts({
+    required String orgId,
+    required String meetingId,
+    required String uid,
+    required Map<MeetingLanguage, Transcript> transcripts,
+    required Transcript primary,
+    String? transcriptionModel,
+  }) =>
+      _meetings(orgId).doc(meetingId).update({
+        'transcript': AiAnalysisRepository.transcriptForStorage(primary),
+        'transcripts': transcriptsForStorage(transcripts),
+        'transcriptionModel': transcriptionModel,
+        'errorMessage': '',
+        'updatedBy': uid,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+  Future<void> markRecorded({required String orgId, required String meetingId, required String uid, String message = ''}) =>
+      _meetings(orgId).doc(meetingId).update({
+        'status': MeetingStatus.recorded.key,
+        'errorMessage': message,
         'updatedBy': uid,
         'updatedAt': FieldValue.serverTimestamp(),
       });

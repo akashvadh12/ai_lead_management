@@ -13,10 +13,12 @@ import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../ai_analysis/data/ai_service.dart';
 import '../../ai_analysis/domain/ai_analysis_record.dart';
+import '../../ai_analysis/domain/transcript.dart';
 import '../../ai_analysis/presentation/analysis_details_screen.dart';
 import '../../authentication/presentation/session_cubit.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/meeting_audio_store.dart';
+import '../export/meeting_export_screen.dart';
 import '../data/meeting_processor.dart';
 import '../data/meeting_repository.dart';
 import '../domain/meeting.dart';
@@ -69,6 +71,8 @@ class _MeetingView extends StatefulWidget {
 
 class _MeetingViewState extends State<_MeetingView> {
   AiProgress? _retrying;
+  MeetingLanguage? _transcribing;
+  MeetingLanguage? _viewLanguage;
   bool _linking = false;
 
   Meeting get m => widget.meeting;
@@ -87,25 +91,26 @@ class _MeetingViewState extends State<_MeetingView> {
     return m.createdBy == org.uid || org.permissions.can(AppPermission.projectsManage);
   }
 
-  Future<void> _retry() async {
+  /// Languages shown in the transcript tab, and the one selected.
+  List<MeetingLanguage> get _available => m.transcripts.isEmpty ? const [] : m.transcripts.keys.toList();
+
+  MeetingLanguage get _selectedLanguage {
+    final available = _available;
+    if (available.isEmpty) return MeetingLanguage.english;
+    if (_viewLanguage != null && available.contains(_viewLanguage)) return _viewLanguage!;
+    return available.contains(MeetingLanguage.english) ? MeetingLanguage.english : available.first;
+  }
+
+  /// Finishes analysis of a pasted transcript that failed.
+  Future<void> _retryText() async {
+    if (m.transcript == null || m.transcript!.isEmpty) {
+      showSnack(context, 'This meeting has no transcript to analyse.', isError: true);
+      return;
+    }
     final who = _who();
     final processor = context.read<MeetingProcessor>();
     final repo = context.read<MeetingRepository>();
-    AudioInput? audio;
-    if (m.source.isAudio) {
-      final file = await context.read<MeetingAudioStore>().fileFor(m.id);
-      if (file == null) {
-        if (mounted) {
-          showSnack(context, 'The recording is not on this device any more. Start a new meeting instead.', isError: true);
-        }
-        return;
-      }
-      audio = AiService.audioInput(bytes: await file.readAsBytes(), fileName: file.uri.pathSegments.last);
-    } else if (m.transcript == null || m.transcript!.isEmpty) {
-      if (mounted) showSnack(context, 'This meeting has no transcript to analyse.', isError: true);
-      return;
-    }
-    setState(() => _retrying = AiProgress.preparing);
+    setState(() => _retrying = AiProgress.analyzing);
     try {
       await repo.markProcessing(orgId: who.orgId, meetingId: m.id, uid: who.uid);
       await processor.process(
@@ -117,8 +122,7 @@ class _MeetingViewState extends State<_MeetingView> {
         language: m.language,
         link: m.link,
         context: ProjectAiContext(name: m.link.projectName, leadName: m.link.leadName),
-        audio: audio,
-        transcript: audio == null ? m.transcript : null,
+        transcript: m.transcript,
         onProgress: (p) => mounted ? setState(() => _retrying = p) : null,
       );
       if (mounted) showSnack(context, 'Meeting analysed');
@@ -127,6 +131,84 @@ class _MeetingViewState extends State<_MeetingView> {
     } finally {
       if (mounted) setState(() => _retrying = null);
     }
+  }
+
+  /// "Transcribe with Agent": transcribes the saved audio in [languages].
+  /// The first time (no analysis yet) it also analyses the meeting.
+  Future<void> _transcribe(List<MeetingLanguage> languages) async {
+    final file = await context.read<MeetingAudioStore>().fileFor(m.id);
+    if (!mounted) return;
+    if (file == null) {
+      showSnack(context, 'The recording is not on this device any more, so it cannot be transcribed here.', isError: true);
+      return;
+    }
+    final who = _who();
+    final processor = context.read<MeetingProcessor>();
+    final repo = context.read<MeetingRepository>();
+    setState(() => _retrying = AiProgress.preparing);
+    try {
+      final audio = AiService.audioInput(bytes: await file.readAsBytes(), fileName: file.uri.pathSegments.last);
+      if (m.analysis == null) await repo.markProcessing(orgId: who.orgId, meetingId: m.id, uid: who.uid);
+      await processor.transcribeMeeting(
+        orgId: who.orgId,
+        meetingId: m.id,
+        uid: who.uid,
+        userName: who.name,
+        title: m.title,
+        link: m.link,
+        context: ProjectAiContext(name: m.link.projectName, leadName: m.link.leadName),
+        audio: audio,
+        languages: languages,
+        existingTranscripts: m.transcripts,
+        existingAnalysis: m.analysis,
+        onProgress: (p) => mounted ? setState(() => _retrying = p) : null,
+        onLanguage: (l) => mounted ? setState(() => _transcribing = l) : null,
+      );
+      if (mounted) showSnack(context, m.analysis == null ? 'Transcribed and analysed' : 'Transcript updated');
+    } catch (e) {
+      if (mounted) showSnack(context, describeError(e), isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _retrying = null;
+          _transcribing = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _chooseRetranscribe() async {
+    final picked = await showModalBottomSheet<List<MeetingLanguage>>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Re-transcribe from the saved audio', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+              ),
+            ),
+            for (final l in transcriptLanguages)
+              ListTile(
+                leading: const Icon(Icons.translate_rounded),
+                title: Text(l.label),
+                subtitle: Text(m.transcripts.containsKey(l) ? 'Replaces the current ${l.label} transcript' : 'Adds a ${l.label} transcript'),
+                onTap: () => Navigator.pop(context, [l]),
+              ),
+            ListTile(
+              leading: const Icon(Icons.layers_outlined),
+              title: const Text('All three languages'),
+              onTap: () => Navigator.pop(context, transcriptLanguages),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && mounted) await _transcribe(picked);
   }
 
   Future<void> _link() async {
@@ -212,21 +294,36 @@ class _MeetingViewState extends State<_MeetingView> {
     if (deleted) router.canPop() ? router.pop() : router.go(AppRoutes.meetings);
   }
 
+  /// The transcript on screen: the timestamped primary one for English,
+  /// otherwise the selected language's text.
+  Transcript? get _shownTranscript {
+    final language = _selectedLanguage;
+    if (language == MeetingLanguage.english && m.transcript != null) return m.transcript;
+    return m.transcripts[language] ?? m.transcript;
+  }
+
   @override
   Widget build(BuildContext context) {
     final canEdit = _canEdit;
     final ready = m.isReady && _retrying == null;
+    final shown = _shownTranscript;
     final appBar = AppBar(
       title: Text(m.title, overflow: TextOverflow.ellipsis),
       actions: [
-        if (ready && m.transcript != null)
+        if (ready && shown != null)
           IconButton(
             tooltip: 'Copy transcript',
             icon: const Icon(Icons.copy_all_outlined),
             onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: m.transcript!.toPromptText()));
+              await Clipboard.setData(ClipboardData(text: shown.toPromptText()));
               if (context.mounted) showSnack(context, 'Transcript copied');
             },
+          ),
+        if (ready)
+          IconButton(
+            tooltip: 'Export PDF',
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MeetingExportScreen(meeting: m))),
           ),
         if (canEdit)
           PopupMenuButton<String>(
@@ -259,18 +356,51 @@ class _MeetingViewState extends State<_MeetingView> {
         body: TabBarView(children: [
           MeetingInsightsView(
             analysis: m.analysis!,
-            transcript: m.transcript!,
+            transcript: m.transcript ?? shown!,
             header: _LinkCard(meeting: m, canEdit: canEdit, linking: _linking, onLink: _link),
             meta: [
               Formatters.dateTime(m.createdAt),
               m.source.label,
               if (m.durationSeconds > 0) formatDuration(Duration(seconds: m.durationSeconds)),
-              m.language.label,
               if (m.createdByName.isNotEmpty) 'by ${m.createdByName}',
             ].join(' · '),
           ),
-          TranscriptView(transcript: m.transcript!),
+          Column(
+            children: [
+              _transcriptHeader(context, canEdit),
+              Expanded(child: shown == null ? const EmptyState(icon: Icons.subject, title: 'No transcript') : TranscriptView(transcript: shown)),
+            ],
+          ),
         ]),
+      ),
+    );
+  }
+
+  /// Language switcher plus "Re-transcribe" above the transcript.
+  Widget _transcriptHeader(BuildContext context, bool canEdit) {
+    final languages = _available;
+    return ContentWidth(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final l in languages)
+              ChoiceChip(
+                label: Text(l.label),
+                selected: l == _selectedLanguage,
+                onSelected: (_) => setState(() => _viewLanguage = l),
+              ),
+            if (canEdit && m.source.isAudio)
+              ActionChip(
+                avatar: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('Re-transcribe'),
+                onPressed: _chooseRetranscribe,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -278,6 +408,7 @@ class _MeetingViewState extends State<_MeetingView> {
   Widget _statusBody(BuildContext context, bool canEdit) {
     final theme = Theme.of(context);
     final processing = _retrying != null || (m.status == MeetingStatus.processing && !m.isStale());
+    final audioFlow = m.source.isAudio;
     return ContentWidth(
       child: ListView(
         padding: const EdgeInsets.all(16),
@@ -290,7 +421,10 @@ class _MeetingViewState extends State<_MeetingView> {
                 const SizedBox(height: 8),
                 const AppLogo(size: 56),
                 const SizedBox(height: 16),
-                Text('Analysing this meeting…', style: theme.textTheme.titleMedium),
+                Text(
+                  _transcribing != null ? 'Transcribing in ${_transcribing!.label}…' : 'Analysing this meeting…',
+                  style: theme.textTheme.titleMedium,
+                ),
                 const SizedBox(height: 12),
                 const LinearProgressIndicator(),
                 const SizedBox(height: 8),
@@ -298,7 +432,34 @@ class _MeetingViewState extends State<_MeetingView> {
                 const SizedBox(height: 8),
               ]),
             )
-          else ...[
+          else if (audioFlow) ...[
+            _AudioCard(meetingId: m.id),
+            const SizedBox(height: 16),
+            if (!m.isAudioOnly) ...[
+              InfoBanner(
+                color: m.isStale() ? AppPalette.gold : theme.colorScheme.error,
+                icon: m.isStale() ? Icons.pause_circle_outline : Icons.error_outline,
+                title: m.isStale() ? 'Transcription was interrupted' : 'This meeting could not be transcribed',
+                message: m.isStale()
+                    ? 'The app was closed before AI finished. Transcribe again to finish.'
+                    : (m.errorMessage.isEmpty ? 'Something went wrong while transcribing.' : m.errorMessage),
+              ),
+              const SizedBox(height: 16),
+            ],
+            if (canEdit)
+              FilledButton.icon(
+                key: const Key('transcribe-with-agent'),
+                onPressed: () => _transcribe(transcriptLanguages),
+                icon: const Icon(Icons.auto_awesome_rounded),
+                label: const Text('Transcribe with Agent'),
+              ),
+            const SizedBox(height: 8),
+            Text(
+              'The agent transcribes in English, Hindi and Hinglish, then analyses the meeting. You can re-transcribe later, as long as the audio stays on this device.',
+              style: theme.textTheme.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+          ] else ...[
             InfoBanner(
               color: m.isStale() ? AppPalette.gold : theme.colorScheme.error,
               icon: m.isStale() ? Icons.pause_circle_outline : Icons.error_outline,
@@ -309,10 +470,47 @@ class _MeetingViewState extends State<_MeetingView> {
             ),
             const SizedBox(height: 16),
             if (canEdit)
-              FilledButton.icon(onPressed: _retry, icon: const Icon(Icons.refresh), label: const Text('Try again')),
+              FilledButton.icon(onPressed: _retryText, icon: const Icon(Icons.refresh), label: const Text('Try again')),
           ],
         ],
       ),
+    );
+  }
+}
+
+/// The recording stored on this device.
+class _AudioCard extends StatelessWidget {
+  const _AudioCard({required this.meetingId});
+  final String meetingId;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return FutureBuilder<SavedAudio?>(
+      future: context.read<MeetingAudioStore>().infoFor(meetingId),
+      builder: (context, snap) {
+        final info = snap.data;
+        final done = snap.connectionState == ConnectionState.done;
+        return Card(
+          child: ListTile(
+            leading: IconBadge(
+              icon: info != null ? Icons.audiotrack_rounded : Icons.mic_off_outlined,
+              color: info != null ? AppPalette.brand : AppPalette.muted,
+              size: 36,
+            ),
+            title: Text(info != null ? 'Audio saved on this device' : (done ? 'Audio not on this device' : 'Checking audio…')),
+            subtitle: Text(
+              info != null
+                  ? [
+                      if (info.durationSeconds > 0) formatDuration(Duration(seconds: info.durationSeconds)),
+                      '${(info.bytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+                    ].join(' · ')
+                  : (done ? 'It was recorded on another device or deleted, so it cannot be transcribed here.' : ''),
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        );
+      },
     );
   }
 }

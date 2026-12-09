@@ -40,7 +40,7 @@ class AppDependencies {
     required this.meetingAudio,
   });
 
-  static Future<AppDependencies> firebase(SharedPreferences preferences, Box aiBox) async {
+  static Future<AppDependencies> firebase(SharedPreferences preferences, Box aiBox, Box audioBox) async {
     final auth = FirebaseAuth.instance;
     final db = FirebaseFirestore.instance;
     final callable = FirebaseCallableClient(
@@ -63,7 +63,7 @@ class AppDependencies {
       ai: ai,
       aiAnalyses: aiAnalyses,
       meetings: meetings,
-      meetingAudio: MeetingAudioStore(preferences),
+      meetingAudio: MeetingAudioStore(audioBox),
     );
   }
 

@@ -194,13 +194,13 @@ service cloud.firestore {
         function validMeeting(d) {
           return d.keys().hasOnly(['organizationId', 'title', 'status', 'source', 'language', 'durationSeconds',
                    'leadId', 'leadName', 'projectId', 'projectName', 'analysisId', 'summary', 'errorMessage',
-                   'transcript', 'analysis', 'provider', 'transcriptionModel', 'analysisModel',
+                   'transcript', 'transcripts', 'analysis', 'provider', 'transcriptionModel', 'analysisModel',
                    'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedAt'])
             && d.keys().hasAll(['organizationId', 'title', 'status', 'source', 'language', 'createdBy', 'createdAt',
                    'updatedBy', 'updatedAt'])
             && d.organizationId == orgId
             && nonEmpty(d.title, 200)
-            && d.status in ['processing', 'completed', 'failed']
+            && d.status in ['recorded', 'processing', 'completed', 'failed']
             && d.source in ['recording', 'audio', 'text']
             && d.language in ['auto', 'en', 'hi', 'hinglish']
             && d.get('durationSeconds', 0) is int && d.get('durationSeconds', 0) >= 0 && d.get('durationSeconds', 0) <= 86400
@@ -211,6 +211,8 @@ service cloud.firestore {
             && (d.get('transcript', null) == null
                 || (d.transcript is map && str(d.transcript.get('fullText', ''), 300000)
                     && d.transcript.get('segments', []) is list && d.transcript.get('segments', []).size() <= 1500))
+            && (d.get('transcripts', null) == null
+                || (d.transcripts is map && d.transcripts.keys().hasOnly(['en', 'hi', 'hinglish'])))
             && (d.get('analysis', null) == null || d.analysis is map)
             && d.get('provider', 'gemini') in ['gemini']
             && optStr(d.get('transcriptionModel', null), 100) && optStr(d.get('analysisModel', null), 100)
@@ -222,7 +224,7 @@ service cloud.firestore {
           || (can(orgId, 'meetings.view') && can(orgId, 'projects.view'));
         allow create: if can(orgId, 'meetings.record')
           && validMeeting(incoming()) && linkOk(incoming())
-          && incoming().status == 'processing'
+          && incoming().status in ['processing', 'recorded']
           && incoming().createdBy == uid() && incoming().createdAt == request.time && stamped();
         allow update: if (isAuthor() || can(orgId, 'projects.manage'))
           && validMeeting(incoming())

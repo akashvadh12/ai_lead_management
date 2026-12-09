@@ -87,7 +87,6 @@ class _StartMeetingView extends StatefulWidget {
 
 class _StartMeetingViewState extends State<_StartMeetingView> {
   late final _title = TextEditingController(text: widget.initialTitle);
-  MeetingLanguage _language = MeetingLanguage.auto;
   Project? _project;
   bool _loadingProject = false;
   bool _picking = false;
@@ -167,11 +166,9 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
     }
   }
 
-  Future<void> _stop() => context.read<MeetingSessionCubit>().stopAndProcess(
+  Future<void> _stop() => context.read<MeetingSessionCubit>().stopAndSave(
         title: _name.isEmpty ? 'Meeting' : _name,
-        language: _language,
         link: _link,
-        aiContext: _aiContext,
       );
 
   Future<void> _discard() async {
@@ -208,13 +205,7 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
       final audio = AiService.audioInput(bytes: await file.readAsBytes(), fileName: file.name);
       if (!mounted) return;
       setState(() => _picking = false);
-      await context.read<MeetingSessionCubit>().processFile(
-            audio: audio,
-            title: _name,
-            language: _language,
-            link: _link,
-            aiContext: _aiContext,
-          );
+      await context.read<MeetingSessionCubit>().saveFile(audio: audio, title: _name, link: _link);
     } catch (e) {
       if (mounted) showSnack(context, describeError(e), isError: true);
     } finally {
@@ -229,7 +220,7 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
     await context.read<MeetingSessionCubit>().processText(
           text: text,
           title: _name,
-          language: _language,
+          language: MeetingLanguage.auto,
           link: _link,
           aiContext: _aiContext,
         );
@@ -241,7 +232,10 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
   }
 
   void _onState(BuildContext context, MeetingSessionState state) {
-    if (state.phase == SessionPhase.done && state.meetingId != null) {
+    if (state.phase == SessionPhase.saved && state.meetingId != null) {
+      showSnack(context, 'Audio saved on this device. Tap "Transcribe with Agent" when you are ready.');
+      context.pushReplacement(AppRoutes.meeting(state.meetingId!));
+    } else if (state.phase == SessionPhase.done && state.meetingId != null) {
       showSnack(context, 'Meeting analysed and saved');
       context.pushReplacement(AppRoutes.meeting(state.meetingId!));
     } else if (state.phase == SessionPhase.failed && state.meetingId != null) {
@@ -293,7 +287,7 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
                 ? null
                 : AppBar(
                     title: Text(switch (state.phase) {
-                      SessionPhase.processing || SessionPhase.done => 'Analysing',
+                      SessionPhase.processing || SessionPhase.done => state.progress == AiProgress.saving ? 'Saving' : 'Analysing',
                       _ => 'New meeting',
                     }),
                     automaticallyImplyLeading: !state.isBusy,
@@ -360,21 +354,6 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
             loading: _loadingProject,
             onPick: _pickProject,
             onClear: () => setState(() => _project = null),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Icon(Icons.translate_rounded, size: 20, color: scheme.onSurfaceVariant),
-              const SizedBox(width: 12),
-              Expanded(child: Text('Language', style: theme.textTheme.bodyMedium)),
-              DropdownButton<MeetingLanguage>(
-                value: _language,
-                underline: const SizedBox(),
-                borderRadius: BorderRadius.circular(12),
-                items: [for (final l in MeetingLanguage.values) DropdownMenuItem(value: l, child: Text(l.label))],
-                onChanged: (l) => setState(() => _language = l ?? MeetingLanguage.auto),
-              ),
-            ],
           ),
           const SizedBox(height: 28),
           Center(
@@ -637,14 +616,14 @@ class _RecordingView extends StatelessWidget {
                             shadowColor: Colors.transparent,
                           ),
                           icon: const Icon(Icons.stop_rounded),
-                          label: const Text('Stop & analyse'),
+                          label: const Text('Stop & save'),
                         ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 14),
-                Text('AI writes the transcript, summary and next steps.', style: theme.textTheme.bodySmall),
+                Text('The audio is saved on this device. Transcribe it afterwards.', style: theme.textTheme.bodySmall),
               ],
             ),
           ),

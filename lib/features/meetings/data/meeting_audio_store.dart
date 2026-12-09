@@ -1,33 +1,70 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:hive/hive.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+/// Where a meeting's recording lives on this device.
+class SavedAudio {
+  const SavedAudio({required this.path, required this.bytes, this.durationSeconds = 0, this.savedAt});
+  final String path;
+  final int bytes;
+  final int durationSeconds;
+  final DateTime? savedAt;
+}
 
 /// Keeps meeting recordings on the device (Firebase Storage needs the Blaze
-/// plan). Remembers which file belongs to which meeting so processing can be
-/// retried after a failure.
+/// plan). The audio itself is a file in the app's private storage; a Hive box
+/// indexes which file belongs to which meeting, so recordings can be
+/// transcribed (and re-transcribed) later. Audio bytes are deliberately not
+/// stored inside Hive, which keeps whole values in memory.
 class MeetingAudioStore {
-  MeetingAudioStore(this._prefs);
+  MeetingAudioStore(this._box);
 
-  final SharedPreferences _prefs;
-  static const _prefix = 'meeting_audio_';
+  static const boxName = 'meeting_audio';
+  static Future<Box> openBox() => Hive.openBox(boxName);
+
+  final Box _box;
 
   /// A new file path for a recording in the app's private storage.
-  Future<String> newRecordingPath() async {
+  Future<String> newRecordingPath({String extension = 'm4a'}) async {
     final dir = Directory('${(await getApplicationDocumentsDirectory()).path}/recordings');
     if (!await dir.exists()) await dir.create(recursive: true);
-    return '${dir.path}/meeting_${DateTime.now().millisecondsSinceEpoch}.m4a';
+    return '${dir.path}/meeting_${DateTime.now().millisecondsSinceEpoch}.$extension';
   }
 
-  Future<void> remember(String meetingId, String path) => _prefs.setString('$_prefix$meetingId', path);
+  Future<void> remember(String meetingId, String path, {int durationSeconds = 0}) async {
+    var bytes = 0;
+    try {
+      bytes = await File(path).length();
+    } catch (_) {}
+    await _box.put(meetingId, {
+      'path': path,
+      'bytes': bytes,
+      'durationSeconds': durationSeconds,
+      'savedAt': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  /// Index entry for [meetingId] when its file is still on this device.
+  Future<SavedAudio?> infoFor(String meetingId) async {
+    final raw = _box.get(meetingId);
+    if (raw is! Map) return null;
+    final path = raw['path'];
+    if (path is! String || !await File(path).exists()) return null;
+    final savedAt = raw['savedAt'];
+    return SavedAudio(
+      path: path,
+      bytes: (raw['bytes'] as num?)?.toInt() ?? 0,
+      durationSeconds: (raw['durationSeconds'] as num?)?.toInt() ?? 0,
+      savedAt: savedAt is int ? DateTime.fromMillisecondsSinceEpoch(savedAt) : null,
+    );
+  }
 
   /// The local recording of [meetingId], if it is still on this device.
   Future<File?> fileFor(String meetingId) async {
-    final path = _prefs.getString('$_prefix$meetingId');
-    if (path == null) return null;
-    final file = File(path);
-    return await file.exists() ? file : null;
+    final info = await infoFor(meetingId);
+    return info == null ? null : File(info.path);
   }
 
   Future<void> forget(String meetingId) async {
@@ -37,10 +74,12 @@ class MeetingAudioStore {
         await file.delete();
       } catch (_) {}
     }
-    await _prefs.remove('$_prefix$meetingId');
+    await _box.delete(meetingId);
   }
 
   Future<Uint8List> readBytes(String path) => File(path).readAsBytes();
+
+  Future<void> writeBytes(String path, Uint8List bytes) => File(path).writeAsBytes(bytes, flush: true);
 
   Future<void> deletePath(String path) async {
     try {

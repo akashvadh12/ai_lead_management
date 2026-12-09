@@ -79,6 +79,84 @@ class MeetingProcessor {
     }
   }
 
+  /// Transcribes a saved recording in each of [languages] (one upload) and
+  /// stores a transcript per language. When the meeting has no analysis yet,
+  /// the English transcript (or the first available) is analysed once and,
+  /// for a linked project, copied to its AI analyses. Re-transcribing a
+  /// meeting that already has an analysis only replaces the transcripts.
+  Future<void> transcribeMeeting({
+    required String orgId,
+    required String meetingId,
+    required String uid,
+    required String userName,
+    required String title,
+    required MeetingLink link,
+    required ProjectAiContext context,
+    required AudioInput audio,
+    required List<MeetingLanguage> languages,
+    Map<MeetingLanguage, Transcript> existingTranscripts = const {},
+    MeetingAnalysis? existingAnalysis,
+    void Function(AiProgress progress)? onProgress,
+    void Function(MeetingLanguage language)? onLanguage,
+  }) async {
+    try {
+      final fresh = await ai.transcribeAudioLanguages(audio, languages, onProgress: onProgress, onLanguage: onLanguage);
+      final transcriptionModel = ai.lastTranscriptionModel;
+      final all = {...existingTranscripts, ...fresh};
+      final primary = all[MeetingLanguage.english] ?? all.values.first;
+      if (existingAnalysis != null) {
+        onProgress?.call(AiProgress.saving);
+        await meetings.saveTranscripts(
+          orgId: orgId,
+          meetingId: meetingId,
+          uid: uid,
+          transcripts: all,
+          primary: primary,
+          transcriptionModel: transcriptionModel,
+        );
+        return;
+      }
+      onProgress?.call(AiProgress.analyzing);
+      final analysis = await ai.analyzeTranscript(primary, language: MeetingLanguage.english, context: context);
+      onProgress?.call(AiProgress.saving);
+      final analysisModel = ai.lastAnalysisModel ?? '';
+      final analysisId = link.hasProject
+          ? await saveToProject(
+              orgId: orgId,
+              uid: uid,
+              userName: userName,
+              title: title,
+              language: MeetingLanguage.english,
+              link: link,
+              source: AiSourceType.audio,
+              sourceFileName: audio.fileName,
+              transcript: primary,
+              analysis: analysis,
+              transcriptionModel: transcriptionModel,
+              analysisModel: analysisModel,
+            )
+          : null;
+      await meetings.saveResults(
+        orgId: orgId,
+        meetingId: meetingId,
+        uid: uid,
+        transcript: primary,
+        transcripts: all,
+        analysis: analysis,
+        transcriptionModel: transcriptionModel,
+        analysisModel: analysisModel.isEmpty ? 'gemini' : analysisModel,
+        analysisId: analysisId,
+      );
+    } catch (e) {
+      if (existingAnalysis == null) {
+        try {
+          await meetings.markFailed(orgId: orgId, meetingId: meetingId, uid: uid, message: describeAiError(e));
+        } catch (_) {}
+      }
+      rethrow;
+    }
+  }
+
   /// Saves the meeting results as an AI analysis under the linked project
   /// (feeds the project overview). Returns the analysis id.
   Future<String> saveToProject({

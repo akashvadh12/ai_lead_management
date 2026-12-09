@@ -38,6 +38,24 @@ class FakeAi implements AiService {
     return const Transcript(fullText: 'Client: we need a website');
   }
 
+  final languagesRequested = <List<MeetingLanguage>>[];
+
+  @override
+  Future<Map<MeetingLanguage, Transcript>> transcribeAudioLanguages(
+    AudioInput audio,
+    List<MeetingLanguage> languages, {
+    void Function(AiProgress progress)? onProgress,
+    void Function(MeetingLanguage language)? onLanguage,
+  }) async {
+    transcribeCalls++;
+    languagesRequested.add(languages);
+    if (fail) throw const AiException(AiErrorKind.quotaExceeded, 'Quota exceeded. Try again later.');
+    lastTranscriptionModel = 'gemini-test';
+    return {
+      for (final l in languages) l: Transcript(fullText: 'Client (${l.label}): we need a website'),
+    };
+  }
+
   @override
   Future<MeetingAnalysis> analyzeTranscript(Transcript transcript,
       {MeetingLanguage language = MeetingLanguage.auto, ProjectAiContext context = const ProjectAiContext()}) async {
@@ -85,13 +103,16 @@ class FakeRecorder implements MeetingRecorder {
 class FakeAudioStore implements MeetingAudioStore {
   final remembered = <String, String>{};
   final deleted = <String>[];
+  final written = <String, int>{};
 
   @override
-  Future<String> newRecordingPath() async => '/tmp/meeting_test.m4a';
+  Future<String> newRecordingPath({String extension = 'm4a'}) async => '/tmp/meeting_test.$extension';
   @override
   Future<Uint8List> readBytes(String path) async => Uint8List.fromList(List.filled(32, 1));
   @override
-  Future<void> remember(String meetingId, String path) async => remembered[meetingId] = path;
+  Future<void> remember(String meetingId, String path, {int durationSeconds = 0}) async => remembered[meetingId] = path;
+  @override
+  Future<void> writeBytes(String path, Uint8List bytes) async => written[path] = bytes.length;
   @override
   Future<void> deletePath(String path) async => deleted.add(path);
   @override
@@ -199,7 +220,7 @@ void main() {
   });
 
   group('MeetingSessionCubit', () {
-    test('records, pauses, stops and saves the analysed meeting', () async {
+    test('records, pauses, stops and saves the audio only, without transcribing', () async {
       final recorder = FakeRecorder();
       final store = FakeAudioStore();
       final c = cubit(recorder, store);
@@ -211,22 +232,35 @@ void main() {
       await c.togglePause();
       expect(c.state.paused, isFalse);
 
-      await c.stopAndProcess(
-        title: 'Kickoff with ABC',
-        language: MeetingLanguage.english,
-        link: const MeetingLink(),
-        aiContext: const ProjectAiContext(),
-      );
-      expect(c.state.phase, SessionPhase.done);
+      await c.stopAndSave(title: 'Kickoff with ABC', link: const MeetingLink());
+      expect(c.state.phase, SessionPhase.saved);
       expect(recorder.calls, ['start', 'pause', 'resume', 'stop']);
       final id = c.state.meetingId!;
       expect(store.remembered[id], '/tmp/meeting_test.m4a');
       final m = (await repo.watchMeeting('o1', id).first)!;
-      expect(m.status, MeetingStatus.completed);
+      expect(m.status, MeetingStatus.recorded);
+      expect(m.isAudioOnly, isTrue);
       expect(m.source, MeetingSource.recording);
-      expect(m.summary, 'Client wants a hospital website');
-      expect(m.transcriptionModel, 'gemini-test');
-      expect(m.analysisId, isNull);
+      expect(m.transcript, isNull);
+      expect(ai.transcribeCalls, 0, reason: 'nothing is transcribed until the user asks');
+      expect(ai.analyzeCalls, 0);
+      await c.close();
+    });
+
+    test('a picked audio file is stored locally and saved as audio only', () async {
+      final store = FakeAudioStore();
+      final c = cubit(FakeRecorder(), store);
+      await c.saveFile(
+        audio: AudioInput(bytes: Uint8List(10), fileName: 'call.mp3', mimeType: 'audio/mpeg'),
+        title: 'Imported call',
+        link: const MeetingLink(),
+      );
+      expect(c.state.phase, SessionPhase.saved);
+      expect(store.written, {'/tmp/meeting_test.mp3': 10});
+      final m = (await repo.watchMeeting('o1', c.state.meetingId!).first)!;
+      expect(m.status, MeetingStatus.recorded);
+      expect(m.source, MeetingSource.audio);
+      expect(ai.transcribeCalls, 0);
       await c.close();
     });
 
@@ -249,23 +283,6 @@ void main() {
       await c.close();
     });
 
-    test('AI failure keeps the meeting, marked failed with the reason', () async {
-      ai.fail = true;
-      final c = cubit(FakeRecorder(), FakeAudioStore());
-      await c.startRecording();
-      await c.stopAndProcess(
-        title: 'Call',
-        language: MeetingLanguage.auto,
-        link: const MeetingLink(),
-        aiContext: const ProjectAiContext(),
-      );
-      expect(c.state.phase, SessionPhase.failed);
-      final m = (await repo.watchMeeting('o1', c.state.meetingId!).first)!;
-      expect(m.status, MeetingStatus.failed);
-      expect(m.errorMessage, contains('Quota'));
-      await c.close();
-    });
-
     test('denied microphone permission does not start', () async {
       final recorder = FakeRecorder()..allow = false;
       final c = cubit(recorder, FakeAudioStore());
@@ -285,6 +302,109 @@ void main() {
       expect(recorder.calls, ['start', 'cancel']);
       expect(store.deleted, ['/tmp/meeting_test.m4a']);
       await c.close();
+    });
+  });
+
+  group('Transcribe with Agent', () {
+    final audio = AudioInput(bytes: Uint8List(8), fileName: 'm.m4a', mimeType: 'audio/mp4');
+
+    Future<String> savedAudioMeeting({MeetingLink link = const MeetingLink()}) => repo.create(
+          orgId: 'o1',
+          uid: 'u1',
+          userName: 'Asha',
+          title: 'Kickoff',
+          source: MeetingSource.recording,
+          language: MeetingLanguage.auto,
+          link: link,
+          status: MeetingStatus.recorded,
+        );
+
+    test('first run transcribes English, Hindi and Hinglish, then analyses once', () async {
+      final id = await savedAudioMeeting();
+      await processor.transcribeMeeting(
+        orgId: 'o1',
+        meetingId: id,
+        uid: 'u1',
+        userName: 'Asha',
+        title: 'Kickoff',
+        link: const MeetingLink(),
+        context: const ProjectAiContext(),
+        audio: audio,
+        languages: transcriptLanguages,
+      );
+      final m = (await repo.watchMeeting('o1', id).first)!;
+      expect(m.status, MeetingStatus.completed);
+      expect(m.transcripts.keys, containsAll(transcriptLanguages));
+      expect(m.transcripts[MeetingLanguage.hindi]!.fullText, contains('Hindi'));
+      expect(m.transcript!.fullText, contains('English'), reason: 'English is the primary transcript');
+      expect(ai.transcribeCalls, 1, reason: 'one upload for all languages');
+      expect(ai.analyzeCalls, 1);
+      expect(m.summary, 'Client wants a hospital website');
+    });
+
+    test('re-transcribing one language replaces only that language and keeps the analysis', () async {
+      final id = await savedAudioMeeting();
+      Future<void> run(List<MeetingLanguage> languages, Meeting? existing) => processor.transcribeMeeting(
+            orgId: 'o1',
+            meetingId: id,
+            uid: 'u1',
+            userName: 'Asha',
+            title: 'Kickoff',
+            link: const MeetingLink(),
+            context: const ProjectAiContext(),
+            audio: audio,
+            languages: languages,
+            existingTranscripts: existing?.transcripts ?? const {},
+            existingAnalysis: existing?.analysis,
+          );
+      await run(transcriptLanguages, null);
+      final first = (await repo.watchMeeting('o1', id).first)!;
+      await run([MeetingLanguage.hindi], first);
+      final m = (await repo.watchMeeting('o1', id).first)!;
+      expect(m.transcripts.keys, containsAll(transcriptLanguages));
+      expect(ai.languagesRequested.last, [MeetingLanguage.hindi]);
+      expect(ai.analyzeCalls, 1, reason: 'the existing analysis is kept');
+      expect(m.isReady, isTrue);
+    });
+
+    test('a linked project gets the analysis from the first run', () async {
+      const link = MeetingLink(leadId: 'l1', leadName: 'ABC', projectId: 'p1', projectName: 'Website');
+      final id = await savedAudioMeeting(link: link);
+      await processor.transcribeMeeting(
+        orgId: 'o1',
+        meetingId: id,
+        uid: 'u1',
+        userName: 'Asha',
+        title: 'Kickoff',
+        link: link,
+        context: const ProjectAiContext(name: 'Website'),
+        audio: audio,
+        languages: transcriptLanguages,
+      );
+      final m = (await repo.watchMeeting('o1', id).first)!;
+      expect(m.analysisId, isNotNull);
+    });
+
+    test('a failure marks the meeting failed with the reason; audio can be transcribed again', () async {
+      final id = await savedAudioMeeting();
+      ai.fail = true;
+      await expectLater(
+        processor.transcribeMeeting(
+          orgId: 'o1',
+          meetingId: id,
+          uid: 'u1',
+          userName: 'Asha',
+          title: 'Kickoff',
+          link: const MeetingLink(),
+          context: const ProjectAiContext(),
+          audio: audio,
+          languages: transcriptLanguages,
+        ),
+        throwsA(isA<AiException>()),
+      );
+      final m = (await repo.watchMeeting('o1', id).first)!;
+      expect(m.status, MeetingStatus.failed);
+      expect(m.errorMessage, contains('Quota'));
     });
   });
 }

@@ -398,6 +398,20 @@ describe('meetings', () => {
     await assertFails(setDoc(doc(as('bOwner'), mPath('d')), meetingData('bOwner')));
   });
 
+  test('audio-only meetings: can be created as recorded, then get per-language transcripts', async () => {
+    const db = as('sales');
+    await assertSucceeds(setDoc(doc(db, mPath('rec')), meetingData('sales', { status: 'recorded', transcripts: null })));
+    await assertSucceeds(updateDoc(doc(db, mPath('rec')), {
+      status: 'completed', transcript: { fullText: 'Hello', segments: [] },
+      transcripts: { en: { fullText: 'Hello' }, hi: { fullText: 'नमस्ते' }, hinglish: { fullText: 'Namaste' } },
+      analysis: { summary: 'x' }, updatedBy: 'sales', updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(db, mPath('rec')), {
+      transcripts: { fr: { fullText: 'Bonjour' } }, updatedBy: 'sales', updatedAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(db, mPath('rec2')), meetingData('sales', { status: 'failed' })));
+  });
+
   test('create validation: author, status, tenant, title and extra fields', async () => {
     const db = as('sales');
     await assertFails(setDoc(doc(db, mPath('x1')), meetingData('owner')));

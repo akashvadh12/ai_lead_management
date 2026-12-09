@@ -16,10 +16,11 @@ class AiPrompts {
       };
 
   static String _languageInstruction(MeetingLanguage language) => switch (language) {
-        MeetingLanguage.english => 'The meeting is in English.',
-        MeetingLanguage.hindi => 'The meeting is in Hindi. Write Hindi speech in Devanagari script.',
+        MeetingLanguage.english =>
+          'Write the transcript in English. If anyone speaks Hindi or another language, translate it faithfully into English.',
+        MeetingLanguage.hindi => 'Write the whole transcript in Hindi using Devanagari script. Transliterate English words and names into Devanagari; translate any other language into Hindi.',
         MeetingLanguage.hinglish =>
-          'The meeting is in Hinglish (Hindi and English mixed). Write it in Roman (Latin) script exactly as spoken, keeping English words in English.',
+          'Write the whole transcript in Hinglish: Hindi and English mixed, in Roman (Latin) script exactly as spoken, keeping English words in English and writing Hindi words in Roman letters.',
         MeetingLanguage.auto =>
           'Detect the language. It may be English, Hindi or Hinglish (mixed Hindi and English). Write Hinglish in Roman script, pure Hindi in Devanagari, English in English.',
       };
@@ -28,7 +29,7 @@ class AiPrompts {
 
   static String transcriptionSystem(MeetingLanguage language) => '''
 You are a professional meeting transcriber for a software and digital agency in India.
-Transcribe the audio verbatim. Do not translate, summarise, correct or invent anything.
+Transcribe the audio faithfully, in the language and script requested below. Do not summarise, correct or invent anything.
 ${_languageInstruction(language)}
 Split the transcript into segments at each change of speaker or natural pause (at most about 30 seconds per segment).
 For every segment give the start and end time from the beginning of the audio as MM:SS (or HH:MM:SS for recordings longer than an hour).

@@ -46,6 +46,7 @@ class MeetingStatusChip extends StatelessWidget {
       return const StatusChip(label: 'Interrupted', color: AppPalette.warning, icon: Icons.pause_circle_outline);
     }
     return switch (meeting.status) {
+      MeetingStatus.recorded => const StatusChip(label: 'Audio only', color: AppPalette.gold, icon: Icons.mic_none_rounded),
       MeetingStatus.processing =>
         const StatusChip(label: 'Processing', color: AppPalette.info, icon: Icons.hourglass_top_rounded),
       MeetingStatus.completed => const StatusChip(label: 'Ready', color: AppPalette.success, icon: Icons.check_circle_outline),

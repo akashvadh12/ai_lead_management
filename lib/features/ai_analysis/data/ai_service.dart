@@ -415,6 +415,16 @@ class AiService {
     AudioInput audio, {
     MeetingLanguage language = MeetingLanguage.auto,
     void Function(AiProgress progress)? onProgress,
+  }) async =>
+      (await transcribeAudioLanguages(audio, [language], onProgress: onProgress)).values.first;
+
+  /// Transcribes the same [audio] once per language, uploading it only once.
+  /// [onLanguage] is called before each language starts.
+  Future<Map<MeetingLanguage, Transcript>> transcribeAudioLanguages(
+    AudioInput audio,
+    List<MeetingLanguage> languages, {
+    void Function(AiProgress progress)? onProgress,
+    void Function(MeetingLanguage language)? onLanguage,
   }) async {
     final settings = _settings.loadSettings();
     final geminiKey = await _settings.activeKey(AiProvider.gemini);
@@ -448,32 +458,37 @@ class AiService {
           },
         };
       }
-      onProgress?.call(AiProgress.transcribing);
       final transcriptionModel = settings.transcriptionModel.trim().isEmpty
           ? AiProvider.gemini.defaultModel
           : settings.transcriptionModel;
-      final res = await _withGeminiFallback(
-        transcriptionModel,
-        (model) => _gemini.generateContent(
-          apiKey: geminiKey.key,
-          model: model,
-          systemInstruction: AiPrompts.transcriptionSystem(language),
-          parts: [
-            audioPart,
-            {'text': AiPrompts.transcriptionUser},
-          ],
-          responseSchema: AiPrompts.transcriptionSchema,
-          temperature: 0,
-          maxOutputTokens: 65536,
-          timeout: const Duration(minutes: 10),
-        ),
-        (m) => lastTranscriptionModel = m,
-      );
-      final transcript = Transcript.fromMap(decodeModelJson(res.text));
-      if (transcript.isEmpty) {
-        throw const AiException(AiErrorKind.invalidResponse, 'No speech was found in this recording.');
+      final result = <MeetingLanguage, Transcript>{};
+      for (final language in languages) {
+        onLanguage?.call(language);
+        onProgress?.call(AiProgress.transcribing);
+        final res = await _withGeminiFallback(
+          transcriptionModel,
+          (model) => _gemini.generateContent(
+            apiKey: geminiKey.key,
+            model: model,
+            systemInstruction: AiPrompts.transcriptionSystem(language),
+            parts: [
+              audioPart,
+              {'text': AiPrompts.transcriptionUser},
+            ],
+            responseSchema: AiPrompts.transcriptionSchema,
+            temperature: 0,
+            maxOutputTokens: 65536,
+            timeout: const Duration(minutes: 10),
+          ),
+          (m) => lastTranscriptionModel = m,
+        );
+        final transcript = Transcript.fromMap(decodeModelJson(res.text));
+        if (transcript.isEmpty) {
+          throw const AiException(AiErrorKind.invalidResponse, 'No speech was found in this recording.');
+        }
+        result[language] = transcript;
       }
-      return transcript;
+      return result;
     } finally {
       if (uploaded != null) await _gemini.deleteFile(geminiKey.key, uploaded.name);
     }

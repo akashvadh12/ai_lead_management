@@ -14,7 +14,8 @@ import '../data/meeting_recorder.dart';
 import '../data/meeting_repository.dart';
 import '../domain/meeting.dart';
 
-enum SessionPhase { setup, recording, processing, done, failed }
+/// `saved`: the audio is stored on this device; transcription is a separate step.
+enum SessionPhase { setup, recording, processing, saved, done, failed }
 
 class MeetingSessionState extends Equatable {
   const MeetingSessionState({
@@ -151,62 +152,55 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
     emit(const MeetingSessionState());
   }
 
-  /// Stops recording, saves the meeting and runs AI on the audio.
-  Future<void> stopAndProcess({
-    required String title,
-    required MeetingLanguage language,
-    required MeetingLink link,
-    required ProjectAiContext aiContext,
-  }) async {
+  /// Stops recording and saves the audio on this device as a meeting that
+  /// has no transcript yet. Transcription is a separate, explicit step.
+  Future<void> stopAndSave({required String title, required MeetingLink link}) async {
     if (state.phase != SessionPhase.recording) return;
     final seconds = state.elapsed.inSeconds;
     await _stopTimers();
     final path = await recorder.stop() ?? _path;
-    emit(state.copyWith(phase: SessionPhase.processing, progress: AiProgress.preparing));
+    emit(state.copyWith(phase: SessionPhase.processing, progress: AiProgress.saving));
     try {
       if (path == null) throw StateError('The recording could not be saved.');
-      final bytes = await audioStore.readBytes(path);
-      final audio = AiService.audioInput(bytes: bytes, fileName: path.split('/').last);
       final id = await repository.create(
         orgId: context.orgId,
         uid: context.uid,
         userName: context.userName,
         title: title,
         source: MeetingSource.recording,
-        language: language,
+        language: MeetingLanguage.auto,
         link: link,
         durationSeconds: seconds,
+        status: MeetingStatus.recorded,
       );
-      await audioStore.remember(id, path);
-      emit(state.copyWith(meetingId: id));
-      await _process(id, title: title, language: language, link: link, aiContext: aiContext, audio: audio);
+      await audioStore.remember(id, path, durationSeconds: seconds);
+      emit(state.copyWith(phase: SessionPhase.saved, meetingId: id));
     } catch (e) {
       if (!isClosed) emit(state.copyWith(phase: SessionPhase.failed, error: e));
     }
   }
 
-  /// Saves a meeting from a picked audio file and processes it.
-  Future<void> processFile({
-    required AudioInput audio,
-    required String title,
-    required MeetingLanguage language,
-    required MeetingLink link,
-    required ProjectAiContext aiContext,
-  }) async {
+  /// Saves a picked audio file on this device as a meeting without a
+  /// transcript yet.
+  Future<void> saveFile({required AudioInput audio, required String title, required MeetingLink link}) async {
     if (state.isBusy) return;
-    emit(const MeetingSessionState(phase: SessionPhase.processing, progress: AiProgress.preparing));
+    emit(const MeetingSessionState(phase: SessionPhase.processing, progress: AiProgress.saving));
     try {
+      final dot = audio.fileName.lastIndexOf('.');
+      final path = await audioStore.newRecordingPath(extension: dot < 0 ? 'm4a' : audio.fileName.substring(dot + 1));
+      await audioStore.writeBytes(path, audio.bytes);
       final id = await repository.create(
         orgId: context.orgId,
         uid: context.uid,
         userName: context.userName,
         title: title,
         source: MeetingSource.audio,
-        language: language,
+        language: MeetingLanguage.auto,
         link: link,
+        status: MeetingStatus.recorded,
       );
-      emit(state.copyWith(meetingId: id));
-      await _process(id, title: title, language: language, link: link, aiContext: aiContext, audio: audio);
+      await audioStore.remember(id, path);
+      emit(state.copyWith(phase: SessionPhase.saved, meetingId: id));
     } catch (e) {
       if (!isClosed) emit(state.copyWith(phase: SessionPhase.failed, error: e));
     }
@@ -247,7 +241,6 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
     required MeetingLanguage language,
     required MeetingLink link,
     required ProjectAiContext aiContext,
-    AudioInput? audio,
     Transcript? transcript,
   }) async {
     await processor.process(
@@ -259,7 +252,6 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
       language: language,
       link: link,
       context: aiContext,
-      audio: audio,
       transcript: transcript,
       onProgress: (p) {
         if (!isClosed) emit(state.copyWith(progress: p));
