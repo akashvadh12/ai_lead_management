@@ -53,6 +53,7 @@ dependencies:
   google_sign_in: ^7.2.0
   hive: ^2.2.3
   hive_flutter: ^1.1.0
+  liquid_glass_bar: ^0.1.1
 
 dev_dependencies:
   flutter_test:
