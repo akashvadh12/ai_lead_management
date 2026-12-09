@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/errors/app_exception.dart';
 import '../../../shared/widgets/common.dart';
@@ -30,6 +31,7 @@ class _AiSettingsView extends StatelessWidget {
     final cubit = context.read<AiSettingsCubit>();
     final theme = Theme.of(context);
     final key = state.activeKey;
+    final provider = state.settings.provider;
 
     return Scaffold(
       appBar: AppBar(title: const Text('AI management')),
@@ -43,18 +45,34 @@ class _AiSettingsView extends StatelessWidget {
                     title: 'AI provider',
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       DropdownButtonFormField<AiProvider>(
-                        initialValue: state.settings.provider,
+                        key: ValueKey(provider),
+                        initialValue: provider,
                         decoration: const InputDecoration(labelText: 'Provider'),
                         items: [
                           for (final p in AiProvider.values) DropdownMenuItem(value: p, child: Text(p.label)),
                         ],
-                        onChanged: (p) => p == null ? null : cubit.setProvider(p),
+                        // Defer: rebuild while dropdown overlay closes → InheritedGoRouter element assert.
+                        onChanged: (p) {
+                          if (p == null) return;
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (context.mounted) cubit.setProvider(p);
+                          });
+                        },
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Used for transcripts, voice analysis, meeting intelligence and project overviews.',
+                        'Used for meeting intelligence and project overviews. '
+                        'Audio transcription always uses Google Gemini.',
                         style: theme.textTheme.bodySmall,
                       ),
+                      if (provider == AiProvider.custom) ...[
+                        const SizedBox(height: 16),
+                        _CustomBaseUrlField(
+                          key: ValueKey(state.settings.customBaseUrl),
+                          initial: state.settings.customBaseUrl,
+                          onSave: cubit.setCustomBaseUrl,
+                        ),
+                      ],
                     ]),
                   ),
                   const SizedBox(height: 16),
@@ -116,9 +134,16 @@ class _AiSettingsView extends StatelessWidget {
                       const SizedBox(height: 12),
                       Text(
                         'Your key is stored only on this device (secure storage) and is never shared with your organization. '
-                        'Get a Gemini key at aistudio.google.com/apikey.',
+                        'Settings (provider, models, base URL) are stored in local Hive storage.',
                         style: theme.textTheme.bodySmall,
                       ),
+                      if (provider.keyHelpUrl.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: () => launchUrl(Uri.parse(provider.keyHelpUrl), mode: LaunchMode.externalApplication),
+                          child: Text('Get a ${provider.label} API key'),
+                        ),
+                      ],
                     ]),
                   ),
                   const SizedBox(height: 16),
@@ -129,31 +154,56 @@ class _AiSettingsView extends StatelessWidget {
                         : IconButton(
                             tooltip: 'Reload models',
                             icon: const Icon(Icons.refresh),
-                            onPressed: cubit.refreshModels,
+                            onPressed: key.isConfigured ? cubit.refreshModels : null,
                           ),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      _ModelPicker(
-                        label: 'Transcription model (audio → transcript, voice analysis)',
-                        value: state.settings.transcriptionModel,
-                        models: state.models,
-                        onChanged: cubit.setTranscriptionModel,
-                      ),
-                      const SizedBox(height: 16),
-                      _ModelPicker(
-                        label: 'Analysis model (meeting intelligence, overviews)',
-                        value: state.settings.analysisModel,
-                        models: state.models,
-                        onChanged: cubit.setAnalysisModel,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        state.modelsFromProvider
-                            ? '${state.models.length} models available to your key.'
-                            : 'Showing default models${state.modelsError == null ? '' : ' — ${state.modelsError}'}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: state.modelsError == null ? null : theme.colorScheme.error,
+                      if (!key.isConfigured)
+                        Text(
+                          'Add an API key first. Models are loaded from the provider for that key — nothing is pre-selected.',
+                          style: theme.textTheme.bodySmall,
+                        )
+                      else if (state.models.isEmpty && !state.loadingModels)
+                        Text(
+                          state.modelsError ?? 'No models loaded yet. Tap refresh or re-save your API key.',
+                          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+                        )
+                      else ...[
+                        if (provider.supportsAudioTranscription)
+                          _ModelPicker(
+                            label: 'Transcription model (audio → transcript, voice analysis)',
+                            value: state.settings.transcriptionModel,
+                            models: state.models,
+                            recommended: provider.defaultModel,
+                            onChanged: cubit.setTranscriptionModel,
+                          )
+                        else ...[
+                          Text(
+                            'Transcription always uses Google Gemini. Switch provider to Gemini to change the transcription model, and keep a Gemini API key for audio features.',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          if (state.settings.transcriptionModel.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Text('Current transcription model: ${state.settings.transcriptionModel}', style: theme.textTheme.bodySmall),
+                          ],
+                        ],
+                        const SizedBox(height: 16),
+                        _ModelPicker(
+                          label: 'Analysis model (meeting intelligence, overviews)',
+                          value: state.settings.analysisModel,
+                          models: state.models,
+                          recommended: provider.defaultModel,
+                          onChanged: cubit.setAnalysisModel,
                         ),
-                      ),
+                        const SizedBox(height: 8),
+                        Text(
+                          state.modelsFromProvider
+                              ? '${state.models.length} models available to your key.'
+                              : (state.modelsError ?? ''),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: state.modelsError == null ? null : theme.colorScheme.error,
+                          ),
+                        ),
+                      ],
                     ]),
                   ),
                 ],
@@ -164,95 +214,179 @@ class _AiSettingsView extends StatelessWidget {
 
   Future<void> _editKey(BuildContext context) async {
     final cubit = context.read<AiSettingsCubit>();
-    final controller = TextEditingController();
-    var obscure = true;
-    await showDialog<void>(
+    final message = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setState) => AlertDialog(
-          title: Text('${cubit.state.settings.provider.label} API key'),
-          content: SizedBox(
-            width: 420,
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      builder: (dialogContext) => _ApiKeyDialog(
+        providerLabel: cubit.state.settings.provider.label,
+        onSave: cubit.saveUserKey,
+      ),
+    );
+    if (message != null && context.mounted) showSnack(context, 'Key saved. $message');
+  }
+}
+
+/// Owns its [TextEditingController] so Cancel / IME dismiss cannot use a disposed controller.
+class _ApiKeyDialog extends StatefulWidget {
+  const _ApiKeyDialog({required this.providerLabel, required this.onSave});
+
+  final String providerLabel;
+  final Future<String> Function(String key) onSave;
+
+  @override
+  State<_ApiKeyDialog> createState() => _ApiKeyDialogState();
+}
+
+class _ApiKeyDialogState extends State<_ApiKeyDialog> {
+  final _controller = TextEditingController();
+  var _obscure = true;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('${widget.providerLabel} API key'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               TextField(
-                controller: controller,
-                obscureText: obscure,
+                controller: _controller,
+                obscureText: _obscure,
+                autofocus: true,
                 autocorrect: false,
                 enableSuggestions: false,
                 decoration: InputDecoration(
                   labelText: 'API key',
                   suffixIcon: IconButton(
-                    tooltip: obscure ? 'Show' : 'Hide',
-                    icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                    onPressed: () => setState(() => obscure = !obscure),
+                    tooltip: _obscure ? 'Show' : 'Hide',
+                    icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                    onPressed: () => setState(() => _obscure = !_obscure),
                   ),
                 ),
               ),
               const SizedBox(height: 8),
               Text(
-                'The key is checked with the provider before it is saved.',
-                style: Theme.of(dialogContext).textTheme.bodySmall,
+                'Models are fetched for this key first, then the key is verified. Nothing is tested against a pre-selected model.',
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-            ]),
+            ],
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancel')),
-            BusyButton(
-              label: 'Verify & save',
-              onPressed: () async {
-                try {
-                  final message = await cubit.saveUserKey(controller.text);
-                  if (dialogContext.mounted) Navigator.of(dialogContext).pop();
-                  if (context.mounted) showSnack(context, 'Key saved. $message');
-                } catch (e) {
-                  if (dialogContext.mounted) showSnack(dialogContext, describeError(e), isError: true);
-                }
-              },
-            ),
-          ],
         ),
       ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        BusyButton(
+          label: 'Verify & save',
+          onPressed: () async {
+            try {
+              final message = await widget.onSave(_controller.text);
+              if (context.mounted) Navigator.of(context).pop(message);
+            } catch (e) {
+              if (context.mounted) showSnack(context, describeError(e), isError: true);
+            }
+          },
+        ),
+      ],
     );
-    controller.dispose();
+  }
+}
+
+class _CustomBaseUrlField extends StatefulWidget {
+  const _CustomBaseUrlField({super.key, required this.initial, required this.onSave});
+
+  final String initial;
+  final ValueChanged<String> onSave;
+
+  @override
+  State<_CustomBaseUrlField> createState() => _CustomBaseUrlFieldState();
+}
+
+class _CustomBaseUrlFieldState extends State<_CustomBaseUrlField> {
+  late final TextEditingController _controller = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: _controller,
+      decoration: const InputDecoration(
+        labelText: 'Base URL',
+        hintText: 'https://api.example.com/v1',
+        helperText: 'OpenAI-compatible endpoint (Ollama, vLLM, LiteLLM, …)',
+      ),
+      autocorrect: false,
+      keyboardType: TextInputType.url,
+      onEditingComplete: () => widget.onSave(_controller.text),
+      onSubmitted: widget.onSave,
+    );
   }
 }
 
 class _ModelPicker extends StatelessWidget {
-  const _ModelPicker({required this.label, required this.value, required this.models, required this.onChanged});
+  const _ModelPicker({
+    required this.label,
+    required this.value,
+    required this.models,
+    required this.onChanged,
+    this.recommended,
+  });
 
   final String label;
   final String value;
   final List<AiModelInfo> models;
   final ValueChanged<String> onChanged;
+  final String? recommended;
 
   static const _custom = '__custom__';
 
   @override
   Widget build(BuildContext context) {
     final ids = [for (final m in models) m.id];
-    final options = [if (!ids.contains(value)) value, ...ids];
+    final selected = value.isNotEmpty && ids.contains(value)
+        ? value
+        : (ids.contains(recommended) ? recommended : (ids.isNotEmpty ? ids.first : null));
     return DropdownButtonFormField<String>(
-      key: ValueKey('$label|$value|${ids.length}'),
-      initialValue: value,
+      key: ValueKey('$label|$selected|${ids.length}'),
+      initialValue: selected,
       isExpanded: true,
       decoration: InputDecoration(labelText: label),
       items: [
-        for (final id in options)
+        for (final id in ids)
           DropdownMenuItem(
             value: id,
             child: Text(
-              id == AiSettings.defaultModel ? '$id (recommended)' : id,
+              id == recommended ? '$id (recommended)' : id,
               overflow: TextOverflow.ellipsis,
             ),
           ),
         const DropdownMenuItem(value: _custom, child: Text('Custom model ID…')),
       ],
-      onChanged: (v) async {
-        if (v == null) return;
-        if (v != _custom) return onChanged(v);
-        final custom = await _askCustom(context, value);
-        if (custom != null && custom.isNotEmpty) onChanged(custom);
-      },
+      onChanged: models.isEmpty
+          ? null
+          : (v) async {
+              if (v == null) return;
+              if (v == _custom) {
+                final custom = await _askCustom(context, value);
+                if (custom != null && custom.isNotEmpty && context.mounted) onChanged(custom);
+                return;
+              }
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (context.mounted) onChanged(v);
+              });
+            },
     );
   }
 
@@ -265,7 +399,7 @@ class _ModelPicker extends StatelessWidget {
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Model ID', hintText: 'e.g. gemini-2.5-pro'),
+          decoration: const InputDecoration(labelText: 'Model ID', hintText: 'e.g. gpt-4o-mini'),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancel')),

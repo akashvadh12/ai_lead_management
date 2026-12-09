@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:lead_intel/features/ai_analysis/data/ai_service.dart';
@@ -9,12 +11,17 @@ import 'package:lead_intel/features/ai_analysis/data/gemini_client.dart';
 import 'package:lead_intel/features/ai_analysis/domain/ai_exception.dart';
 import 'package:lead_intel/features/ai_analysis/domain/ai_settings.dart';
 import 'package:lead_intel/features/ai_analysis/domain/transcript.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+Directory? _hiveDir;
+int _boxSeq = 0;
 
 Future<AiSettingsRepository> _repo({String envKey = '', MemorySecretStore? secrets}) async {
-  SharedPreferences.setMockInitialValues({});
+  _hiveDir ??= await Directory.systemTemp.createTemp('ai_hive_');
+  Hive.init(_hiveDir!.path);
+  final box = await Hive.openBox('ai_test_${_boxSeq++}');
+  await box.clear();
   return AiSettingsRepository(
-    preferences: await SharedPreferences.getInstance(),
+    box: box,
     secrets: secrets ?? MemorySecretStore(),
     environmentKeys: {AiProvider.gemini: envKey},
   );
@@ -66,13 +73,84 @@ void main() {
     });
   });
 
-  test('model settings persist with defaults', () async {
+  test('model settings persist in Hive; empty until user/key picks', () async {
     final repo = await _repo();
     expect(repo.loadSettings(), const AiSettings());
-    await repo.saveSettings(const AiSettings(transcriptionModel: 'gemini-2.5-pro', analysisModel: 'gemini-2.5-flash-lite'));
+    expect(repo.loadSettings().analysisModel, isEmpty);
+    await repo.saveSettings(const AiSettings(
+      provider: AiProvider.groq,
+      transcriptionModel: 'gemini-2.5-pro',
+      analysisModel: 'llama-3.3-70b-versatile',
+    ));
     final loaded = repo.loadSettings();
+    expect(loaded.provider, AiProvider.groq);
     expect(loaded.transcriptionModel, 'gemini-2.5-pro');
-    expect(loaded.analysisModel, 'gemini-2.5-flash-lite');
+    expect(loaded.analysisModel, 'llama-3.3-70b-versatile');
+  });
+
+  test('pickModelId prefers live list over stale preferred id', () {
+    const models = [
+      AiModelInfo(id: 'gpt-4o-mini', displayName: 'gpt-4o-mini'),
+      AiModelInfo(id: 'gpt-4o', displayName: 'gpt-4o'),
+    ];
+    expect(AiService.pickModelId(models, AiProvider.openai, preferred: 'stale-model'), 'gpt-4o-mini');
+    expect(AiService.pickModelId(models, AiProvider.openai, preferred: 'gpt-4o'), 'gpt-4o');
+  });
+
+  test('testConnection tries next live model when first generateContent 404s', () async {
+    final repo = await _repo(envKey: 'ENV-KEY-0000000000');
+    var generates = 0;
+    final client = MockClient((req) async {
+      if (req.method == 'GET' && req.url.path.endsWith('/models')) {
+        return _json({
+          'models': [
+            {
+              'name': 'models/gemini-2.5-flash',
+              'displayName': 'Flash',
+              'supportedGenerationMethods': ['generateContent'],
+            },
+            {
+              'name': 'models/gemini-ok',
+              'displayName': 'Ok',
+              'supportedGenerationMethods': ['generateContent'],
+            },
+          ],
+        });
+      }
+      generates++;
+      if (req.url.path.contains('gemini-2.5-flash')) {
+        return _json({
+          'error': {'code': 404, 'message': 'models/gemini-2.5-flash is not found', 'status': 'NOT_FOUND'},
+        }, 404);
+      }
+      return _json(_textResponse('OK'));
+    });
+    final service = AiService(settings: repo, gemini: GeminiClient(httpClient: client, retryDelay: Duration.zero));
+    final result = await service.testConnection(apiKey: 'USER-KEY-1111111111');
+    expect(result.modelId, 'gemini-ok');
+    expect(generates, greaterThanOrEqualTo(2));
+  });
+
+  test('custom provider requires base URL for resolve', () async {
+    final repo = await _repo();
+    await repo.saveSettings(const AiSettings(provider: AiProvider.custom, analysisModel: 'llama3'));
+    await repo.saveUserKey(AiProvider.custom, 'CUSTOM-KEY-0000000000');
+    expect(repo.resolvedBaseUrl(repo.loadSettings()), '');
+    await repo.saveSettings(const AiSettings(
+      provider: AiProvider.custom,
+      analysisModel: 'llama3',
+      customBaseUrl: 'http://localhost:11434/v1',
+    ));
+    expect(repo.resolvedBaseUrl(repo.loadSettings()), 'http://localhost:11434/v1');
+  });
+
+  test('provider defaults cover openai/anthropic/groq/grok/custom', () {
+    expect(AiProvider.openai.defaultModel, 'gpt-4o-mini');
+    expect(AiProvider.anthropic.usesOpenAiCompat, isFalse);
+    expect(AiProvider.groq.usesOpenAiCompat, isTrue);
+    expect(AiProvider.grok.defaultBaseUrl, contains('x.ai'));
+    expect(AiProvider.custom.supportsAudioTranscription, isFalse);
+    expect(AiProvider.gemini.supportsAudioTranscription, isTrue);
   });
 
   group('AiService with mocked HTTP', () {
@@ -132,6 +210,18 @@ void main() {
       final parts = (sent['contents'] as List).first['parts'] as List;
       expect(parts.first['inlineData']['mimeType'], 'audio/mp4');
       expect(t.segments.single.speaker, 'Speaker 1');
+    });
+
+    test('STT still needs Gemini key when analysis provider is groq', () async {
+      final repo = await _repo();
+      await repo.saveSettings(const AiSettings(provider: AiProvider.groq, analysisModel: 'llama-3.3-70b-versatile'));
+      await repo.saveUserKey(AiProvider.groq, 'GROQ-KEY-0000000000');
+      final service = AiService(settings: repo, gemini: GeminiClient(httpClient: MockClient((_) async => _json({}))));
+      final audio = AiService.audioInput(bytes: utf8.encode('x'), fileName: 'a.mp3');
+      await expectLater(
+        service.transcribeAudio(audio),
+        throwsA(isA<AiException>().having((e) => e.kind, 'kind', AiErrorKind.missingKey)),
+      );
     });
 
     test('missing key, unsupported file, retries and invalid key errors', () async {

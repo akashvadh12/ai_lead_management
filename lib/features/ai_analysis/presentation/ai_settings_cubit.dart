@@ -23,10 +23,10 @@ class AiSettingsState extends Equatable {
   final bool hasEnvironmentKey;
   final bool loaded;
 
-  /// Model ids offered in the pickers.
+  /// Model ids offered in the pickers (empty until a key loads live models).
   final List<AiModelInfo> models;
 
-  /// True when [models] came from the provider, false for the fallback list.
+  /// True when [models] came from the provider, false when empty / error.
   final bool modelsFromProvider;
   final bool loadingModels;
   final String? modelsError;
@@ -68,9 +68,6 @@ class AiSettingsCubit extends Cubit<AiSettingsState> {
   final AiSettingsRepository _repository;
   final AiService _service;
 
-  static List<AiModelInfo> get _fallback =>
-      [for (final id in AiSettings.fallbackModels) AiModelInfo(id: id, displayName: id)];
-
   Future<void> load() async {
     final settings = _repository.loadSettings();
     final key = await _repository.activeKey(settings.provider);
@@ -80,38 +77,68 @@ class AiSettingsCubit extends Cubit<AiSettingsState> {
       activeKey: key,
       hasEnvironmentKey: _repository.environmentKey(settings.provider).isNotEmpty,
       loaded: true,
-      models: state.models.isEmpty ? _fallback : state.models,
     ));
     await refreshModels();
   }
 
   Future<void> refreshModels() async {
+    final provider = state.settings.provider;
+    if (provider == AiProvider.custom && state.settings.customBaseUrl.trim().isEmpty) {
+      emit(state.copyWith(
+        models: const [],
+        modelsFromProvider: false,
+        loadingModels: false,
+        modelsError: () => 'Enter a Base URL to load models from your custom provider.',
+      ));
+      return;
+    }
     if (!state.activeKey.isConfigured) {
       emit(state.copyWith(
-        models: _fallback,
+        models: const [],
         modelsFromProvider: false,
-        modelsError: () => 'Add an API key to load the models available to you.',
+        loadingModels: false,
+        modelsError: () => 'Add an API key to load models for this provider.',
       ));
       return;
     }
     emit(state.copyWith(loadingModels: true, modelsError: () => null));
     try {
-      final models = AiService.usableModels(await _service.listModels());
+      final models = AiService.usableModels(
+        await _service.listModels(provider: provider),
+        provider: provider,
+      );
+      if (isClosed) return;
+      await _alignSelectedModels(models, provider);
       if (isClosed) return;
       emit(state.copyWith(
-        models: models.isEmpty ? _fallback : models,
+        models: models,
         modelsFromProvider: models.isNotEmpty,
         loadingModels: false,
+        modelsError: () => models.isEmpty ? 'No usable models for this key.' : null,
       ));
     } catch (e) {
       if (isClosed) return;
       emit(state.copyWith(
-        models: _fallback,
+        models: const [],
         modelsFromProvider: false,
         loadingModels: false,
         modelsError: () => describeError(e),
       ));
     }
+  }
+
+  /// If saved model ids are not in the live list, switch to one that is.
+  Future<void> _alignSelectedModels(List<AiModelInfo> models, AiProvider provider) async {
+    if (models.isEmpty) return;
+    final s = state.settings;
+    final analysis = AiService.pickModelId(models, provider, preferred: s.analysisModel);
+    final transcription = provider.supportsAudioTranscription
+        ? AiService.pickModelId(models, provider, preferred: s.transcriptionModel)
+        : s.transcriptionModel;
+    if (analysis == s.analysisModel && transcription == s.transcriptionModel) return;
+    final next = s.copyWith(analysisModel: analysis, transcriptionModel: transcription);
+    await _repository.saveSettings(next);
+    emit(state.copyWith(settings: next));
   }
 
   Future<void> _save(AiSettings settings) async {
@@ -120,28 +147,66 @@ class AiSettingsCubit extends Cubit<AiSettingsState> {
   }
 
   Future<void> setProvider(AiProvider provider) async {
-    await _repository.saveSettings(state.settings.copyWith(provider: provider));
+    // Clear model picks until this provider's key loads live models.
+    final next = state.settings.copyWith(
+      provider: provider,
+      analysisModel: '',
+      transcriptionModel: provider.supportsAudioTranscription ? '' : state.settings.transcriptionModel,
+    );
+    await _repository.saveSettings(next);
     await load();
+  }
+
+  Future<void> setCustomBaseUrl(String url) async {
+    await _save(state.settings.copyWith(customBaseUrl: url.trim()));
+    await refreshModels();
   }
 
   Future<void> setTranscriptionModel(String model) => _save(state.settings.copyWith(transcriptionModel: model));
 
   Future<void> setAnalysisModel(String model) => _save(state.settings.copyWith(analysisModel: model));
 
-  /// Verifies [key] with the provider, then stores it on this device.
+  /// List models for [key] first, verify with a model from that list, then store the key.
   Future<String> saveUserKey(String key) async {
     final trimmed = key.trim();
     if (trimmed.isEmpty) throw const AppException('Enter an API key.');
-    final message = await _service.testConnection(apiKey: trimmed, model: state.settings.analysisModel);
+    if (state.settings.provider == AiProvider.custom && state.settings.customBaseUrl.trim().isEmpty) {
+      throw const AppException('Enter a Base URL for the custom provider first.');
+    }
+    // Do not pass a pre-selected model — testConnection picks from the live list.
+    final result = await _service.testConnection(apiKey: trimmed);
     await _repository.saveUserKey(state.settings.provider, trimmed);
-    await load();
-    return message;
+
+    final provider = state.settings.provider;
+    final next = state.settings.copyWith(
+      analysisModel: result.modelId,
+      transcriptionModel: provider.supportsAudioTranscription ? result.modelId : state.settings.transcriptionModel,
+    );
+    await _repository.saveSettings(next);
+    if (isClosed) return result.message;
+    emit(state.copyWith(
+      settings: next,
+      activeKey: ActiveAiKey(key: trimmed, source: AiKeySource.user),
+      models: result.models,
+      modelsFromProvider: result.models.isNotEmpty,
+      modelsError: () => null,
+    ));
+    return result.message;
   }
 
   Future<void> removeUserKey() async {
     await _repository.removeUserKey(state.settings.provider);
+    final cleared = state.settings.copyWith(analysisModel: '', transcriptionModel: state.settings.provider.supportsAudioTranscription ? '' : state.settings.transcriptionModel);
+    await _repository.saveSettings(cleared);
     await load();
   }
 
-  Future<String> testConnection() => _service.testConnection();
+  Future<String> testConnection() async {
+    final result = await _service.testConnection();
+    if (!isClosed && result.models.isNotEmpty) {
+      await _alignSelectedModels(result.models, state.settings.provider);
+      emit(state.copyWith(models: result.models, modelsFromProvider: true, modelsError: () => null));
+    }
+    return result.message;
+  }
 }

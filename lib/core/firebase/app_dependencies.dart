@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hive/hive.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/app_config.dart';
@@ -39,13 +40,14 @@ class AppDependencies {
     required this.meetingAudio,
   });
 
-  factory AppDependencies.firebase(SharedPreferences preferences) {
+  static Future<AppDependencies> firebase(SharedPreferences preferences, Box aiBox) async {
     final auth = FirebaseAuth.instance;
     final db = FirebaseFirestore.instance;
     final callable = FirebaseCallableClient(
       FirebaseFunctions.instanceFor(region: AppConfig.functionsRegion),
     );
-    final aiSettings = AiSettingsRepository(preferences: preferences);
+    final aiSettings = AiSettingsRepository(box: aiBox);
+    await aiSettings.migrateFromSharedPreferences(preferences);
     final ai = AiService(settings: aiSettings);
     final aiAnalyses = AiAnalysisRepository(db);
     final meetings = MeetingRepository(db);
