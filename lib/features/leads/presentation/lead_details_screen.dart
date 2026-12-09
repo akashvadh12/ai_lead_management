@@ -176,15 +176,6 @@ class _LeadDetailsView extends StatelessWidget {
             const SizedBox(height: 16),
             _ProjectsSection(lead: lead),
             const SizedBox(height: 16),
-            const SectionCard(
-              title: 'Meeting history',
-              child: EmptyState(
-                icon: Icons.mic_none,
-                title: 'No meetings yet',
-                message: 'Meeting recording and history arrive in the next release (Phase 2).',
-              ),
-            ),
-            const SizedBox(height: 16),
             _NotesSection(lead: lead),
             if (AppConfig.cloudFunctionsEnabled && p.can(AppPermission.activityView)) ...[
               const SizedBox(height: 16),

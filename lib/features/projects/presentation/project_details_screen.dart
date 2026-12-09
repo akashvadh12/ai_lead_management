@@ -50,21 +50,6 @@ class ProjectDetailsScreen extends StatelessWidget {
   }
 }
 
-/// Later-phase tabs: (label, icon, empty-state message).
-const _upcomingTabs = <(String, IconData, String)>[
-  ('Meetings', Icons.mic_none, 'In-app meeting recording arrives in Phase 2. Until then, upload a recording or paste a transcript in the AI tab.'),
-  ('Requirements', Icons.checklist, 'Requirements extracted from meetings by AI appear here (Phase 3–4).'),
-  ('Decisions', Icons.gavel_outlined, 'Confirmed decisions from meetings appear here (Phase 3–4).'),
-  ('Tasks', Icons.task_alt, 'Team tasks and action items arrive with collaboration (Phase 5).'),
-];
-
-const _upcomingTabsAfterTeam = <(String, IconData, String)>[
-  ('Comments', Icons.forum_outlined, 'Internal team comments arrive with collaboration (Phase 5).'),
-  ('Documents', Icons.description_outlined, 'Project documents and uploads arrive in a later phase.'),
-  ('Versions', Icons.history, 'Overview version history is recorded by the project memory engine (Phase 4).'),
-  ('Sharing', Icons.share_outlined, 'Client overview sharing (PDF and secure links) arrives in Phase 6.'),
-];
-
 class _ProjectDetailsView extends StatelessWidget {
   const _ProjectDetailsView({required this.project});
   final Project project;
@@ -72,12 +57,10 @@ class _ProjectDetailsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.watch<OrganizationCubit>().state.permissions;
-    final tabs = <(String, IconData)>[
+    const tabs = <(String, IconData)>[
       ('Overview', Icons.dashboard_outlined),
-      ('AI', Icons.auto_awesome_outlined),
-      for (final t in _upcomingTabs) (t.$1, t.$2),
+      ('Meetings', Icons.graphic_eq),
       ('Team', Icons.group_outlined),
-      for (final t in _upcomingTabsAfterTeam) (t.$1, t.$2),
     ];
     return DefaultTabController(
       length: tabs.length,
@@ -105,8 +88,6 @@ class _ProjectDetailsView extends StatelessWidget {
               ),
           ],
           bottom: TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
             tabs: [for (final t in tabs) Tab(text: t.$1, icon: Icon(t.$2, size: 20))],
           ),
         ),
@@ -114,9 +95,7 @@ class _ProjectDetailsView extends StatelessWidget {
           children: [
             _OverviewTab(project: project),
             ProjectAiTab(project: project),
-            for (final t in _upcomingTabs) EmptyState(icon: t.$2, title: 'Nothing here yet', message: t.$3),
             _TeamTab(project: project),
-            for (final t in _upcomingTabsAfterTeam) EmptyState(icon: t.$2, title: 'Nothing here yet', message: t.$3),
           ],
         ),
       ),
@@ -192,7 +171,7 @@ class _OverviewTab extends StatelessWidget {
                 const EmptyState(
                   icon: Icons.auto_awesome_outlined,
                   title: 'No AI overview yet',
-                  message: 'Run AI analyses on meetings (AI tab), then generate the consolidated project overview here.',
+                  message: 'Record or analyse meetings (Meetings tab), then generate the consolidated project overview here.',
                 )
               else
                 SelectableText(project.overview),

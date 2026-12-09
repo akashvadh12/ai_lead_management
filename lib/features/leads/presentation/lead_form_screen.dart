@@ -136,13 +136,6 @@ class _LeadFormState extends State<_LeadForm> {
               ),
               gap,
               TextFormField(
-                controller: _company,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Company name', prefixIcon: Icon(Icons.apartment)),
-                validator: (v) => Validators.maxLength(v, 200),
-              ),
-              gap,
-              TextFormField(
                 controller: _contact,
                 textCapitalization: TextCapitalization.words,
                 decoration: const InputDecoration(labelText: 'Contact person', prefixIcon: Icon(Icons.person_outline)),
@@ -163,68 +156,80 @@ class _LeadFormState extends State<_LeadForm> {
                 validator: Validators.phone,
               ),
               gap,
-              TextFormField(
-                controller: _whatsapp,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'WhatsApp number',
-                  helperText: 'Include country code, e.g. +91…',
-                  prefixIcon: Icon(Icons.chat_outlined),
-                ),
-                validator: Validators.phone,
-              ),
-              gap,
-              DropdownButtonFormField<LeadSource>(
-                initialValue: _source,
-                decoration: const InputDecoration(labelText: 'Lead source'),
-                items: [for (final s in LeadSource.values) DropdownMenuItem(value: s, child: Text(s.label))],
-                onChanged: (v) => setState(() => _source = v ?? _source),
-              ),
-              gap,
-              Row(
+              _MoreDetails(
+                initiallyExpanded: _isEdit,
                 children: [
-                  Expanded(
-                    child: DropdownButtonFormField<LeadStatus>(
-                      initialValue: _status,
-                      decoration: const InputDecoration(labelText: 'Status'),
-                      items: [for (final s in LeadStatus.values) DropdownMenuItem(value: s, child: Text(s.label))],
-                      onChanged: (v) => setState(() => _status = v ?? _status),
-                    ),
+                  TextFormField(
+                    controller: _company,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(labelText: 'Company name', prefixIcon: Icon(Icons.apartment)),
+                    validator: (v) => Validators.maxLength(v, 200),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: DropdownButtonFormField<LeadPriority>(
-                      initialValue: _priority,
-                      decoration: const InputDecoration(labelText: 'Priority'),
-                      items: [for (final p in LeadPriority.values) DropdownMenuItem(value: p, child: Text(p.label))],
-                      onChanged: (v) => setState(() => _priority = v ?? _priority),
+                  gap,
+                  TextFormField(
+                    controller: _whatsapp,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'WhatsApp number',
+                      helperText: 'Include country code, e.g. +91…',
+                      prefixIcon: Icon(Icons.chat_outlined),
                     ),
+                    validator: Validators.phone,
+                  ),
+                  gap,
+                  DropdownButtonFormField<LeadSource>(
+                    initialValue: _source,
+                    decoration: const InputDecoration(labelText: 'Lead source'),
+                    items: [for (final s in LeadSource.values) DropdownMenuItem(value: s, child: Text(s.label))],
+                    onChanged: (v) => setState(() => _source = v ?? _source),
+                  ),
+                  gap,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<LeadStatus>(
+                          initialValue: _status,
+                          decoration: const InputDecoration(labelText: 'Status'),
+                          items: [for (final s in LeadStatus.values) DropdownMenuItem(value: s, child: Text(s.label))],
+                          onChanged: (v) => setState(() => _status = v ?? _status),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: DropdownButtonFormField<LeadPriority>(
+                          initialValue: _priority,
+                          decoration: const InputDecoration(labelText: 'Priority'),
+                          items: [for (final p in LeadPriority.values) DropdownMenuItem(value: p, child: Text(p.label))],
+                          onChanged: (v) => setState(() => _priority = v ?? _priority),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (canAssign) ...[
+                    gap,
+                    DropdownButtonFormField<String?>(
+                      initialValue: members.any((m) => m.userId == _assignedTo) ? _assignedTo : null,
+                      decoration: const InputDecoration(labelText: 'Assigned sales member'),
+                      items: [
+                        const DropdownMenuItem<String?>(value: null, child: Text('Unassigned')),
+                        for (final m in members) DropdownMenuItem<String?>(value: m.userId, child: Text(m.displayName)),
+                      ],
+                      onChanged: (v) => setState(() => _assignedTo = v),
+                    ),
+                  ],
+                  gap,
+                  TextFormField(
+                    controller: _tags,
+                    decoration: const InputDecoration(labelText: 'Tags', helperText: 'Comma separated, e.g. healthcare, website'),
+                  ),
+                  gap,
+                  TextFormField(
+                    controller: _description,
+                    maxLines: 4,
+                    decoration: const InputDecoration(labelText: 'Description', alignLabelWithHint: true),
+                    validator: (v) => Validators.maxLength(v, 5000),
                   ),
                 ],
-              ),
-              if (canAssign) ...[
-                gap,
-                DropdownButtonFormField<String?>(
-                  initialValue: members.any((m) => m.userId == _assignedTo) ? _assignedTo : null,
-                  decoration: const InputDecoration(labelText: 'Assigned sales member'),
-                  items: [
-                    const DropdownMenuItem<String?>(value: null, child: Text('Unassigned')),
-                    for (final m in members) DropdownMenuItem<String?>(value: m.userId, child: Text(m.displayName)),
-                  ],
-                  onChanged: (v) => setState(() => _assignedTo = v),
-                ),
-              ],
-              gap,
-              TextFormField(
-                controller: _tags,
-                decoration: const InputDecoration(labelText: 'Tags', helperText: 'Comma separated, e.g. healthcare, website'),
-              ),
-              gap,
-              TextFormField(
-                controller: _description,
-                maxLines: 4,
-                decoration: const InputDecoration(labelText: 'Description', alignLabelWithHint: true),
-                validator: (v) => Validators.maxLength(v, 5000),
               ),
               const SizedBox(height: 24),
               BusyButton(label: _isEdit ? 'Save changes' : 'Create lead', icon: Icons.check, onPressed: _save),
@@ -234,4 +239,26 @@ class _LeadFormState extends State<_LeadForm> {
       ),
     );
   }
+}
+
+/// Optional fields, collapsed by default so the form stays short.
+class _MoreDetails extends StatelessWidget {
+  const _MoreDetails({required this.children, this.initiallyExpanded = false});
+  final List<Widget> children;
+  final bool initiallyExpanded;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: ExpansionTile(
+          initiallyExpanded: initiallyExpanded,
+          maintainState: true,
+          leading: const Icon(Icons.tune_rounded),
+          title: const Text('More details'),
+          subtitle: const Text('Company, source, status, tags…'),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          children: children,
+        ),
+      );
 }

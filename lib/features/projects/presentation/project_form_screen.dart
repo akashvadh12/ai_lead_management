@@ -158,68 +158,73 @@ class _ProjectFormState extends State<_ProjectForm> {
                 validator: (v) => Validators.required(v, field: 'Project name') ?? Validators.maxLength(v, 200),
               ),
               gap,
-              Row(children: [
-                Expanded(
-                  child: DropdownButtonFormField<ProjectCategory>(
-                    initialValue: _category,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Category'),
-                    items: [for (final c in ProjectCategory.values) DropdownMenuItem(value: c, child: Text(c.label))],
-                    onChanged: (v) => setState(() => _category = v ?? _category),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: DropdownButtonFormField<ProjectStatus>(
-                    initialValue: _status,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Status'),
-                    items: [for (final s in ProjectStatus.values) DropdownMenuItem(value: s, child: Text(s.label))],
-                    onChanged: (v) => setState(() => _status = v ?? _status),
-                  ),
-                ),
-              ]),
-              gap,
               _multiline(_description, 'Description', 5000),
               gap,
-              _multiline(_objectives, 'Client objectives', 5000),
-              gap,
-              _multiline(_scope, 'Project scope', 5000),
-              gap,
-              _multiline(_deliverables, 'Deliverables', 5000),
-              gap,
-              Row(children: [
-                Expanded(
-                  flex: 2,
-                  child: TextFormField(
-                    controller: _budget,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Budget'),
-                    validator: Validators.budget,
+              _MoreDetails(
+                initiallyExpanded: _isEdit,
+                children: [
+                  Row(children: [
+                    Expanded(
+                      child: DropdownButtonFormField<ProjectCategory>(
+                        initialValue: _category,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Category'),
+                        items: [for (final c in ProjectCategory.values) DropdownMenuItem(value: c, child: Text(c.label))],
+                        onChanged: (v) => setState(() => _category = v ?? _category),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: DropdownButtonFormField<ProjectStatus>(
+                        initialValue: _status,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Status'),
+                        items: [for (final s in ProjectStatus.values) DropdownMenuItem(value: s, child: Text(s.label))],
+                        onChanged: (v) => setState(() => _status = v ?? _status),
+                      ),
+                    ),
+                  ]),
+                  gap,
+                  _multiline(_objectives, 'Client objectives', 5000),
+                  gap,
+                  _multiline(_scope, 'Project scope', 5000),
+                  gap,
+                  _multiline(_deliverables, 'Deliverables', 5000),
+                  gap,
+                  Row(children: [
+                    Expanded(
+                      flex: 2,
+                      child: TextFormField(
+                        controller: _budget,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'Budget'),
+                        validator: Validators.budget,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _currency,
+                        textCapitalization: TextCapitalization.characters,
+                        decoration: const InputDecoration(labelText: 'Currency'),
+                        validator: (v) => (v != null && v.trim().isNotEmpty && !RegExp(r'^[A-Za-z]{3}$').hasMatch(v.trim()))
+                            ? '3-letter code'
+                            : null,
+                      ),
+                    ),
+                  ]),
+                  gap,
+                  TextFormField(
+                    controller: _timeline,
+                    decoration: const InputDecoration(labelText: 'Expected timeline', helperText: 'e.g. 6 weeks, launch by March'),
+                    validator: (v) => Validators.maxLength(v, 200),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _currency,
-                    textCapitalization: TextCapitalization.characters,
-                    decoration: const InputDecoration(labelText: 'Currency'),
-                    validator: (v) => (v != null && v.trim().isNotEmpty && !RegExp(r'^[A-Za-z]{3}$').hasMatch(v.trim()))
-                        ? '3-letter code'
-                        : null,
+                  gap,
+                  TextFormField(
+                    controller: _technologies,
+                    decoration: const InputDecoration(labelText: 'Technologies', helperText: 'Comma separated, e.g. Flutter, Firebase'),
                   ),
-                ),
-              ]),
-              gap,
-              TextFormField(
-                controller: _timeline,
-                decoration: const InputDecoration(labelText: 'Expected timeline', helperText: 'e.g. 6 weeks, launch by March'),
-                validator: (v) => Validators.maxLength(v, 200),
-              ),
-              gap,
-              TextFormField(
-                controller: _technologies,
-                decoration: const InputDecoration(labelText: 'Technologies', helperText: 'Comma separated, e.g. Flutter, Firebase'),
+                ],
               ),
               const SizedBox(height: 24),
               BusyButton(label: _isEdit ? 'Save changes' : 'Create project', icon: Icons.check, onPressed: _save),
@@ -236,5 +241,27 @@ class _ProjectFormState extends State<_ProjectForm> {
         maxLines: 5,
         decoration: InputDecoration(labelText: label, alignLabelWithHint: true),
         validator: (v) => Validators.maxLength(v, max),
+      );
+}
+
+/// Optional fields, collapsed by default so the form stays short.
+class _MoreDetails extends StatelessWidget {
+  const _MoreDetails({required this.children, this.initiallyExpanded = false});
+  final List<Widget> children;
+  final bool initiallyExpanded;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: ExpansionTile(
+          initiallyExpanded: initiallyExpanded,
+          maintainState: true,
+          leading: const Icon(Icons.tune_rounded),
+          title: const Text('More details'),
+          subtitle: const Text('Category, status, scope, budget, timeline…'),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          children: children,
+        ),
       );
 }

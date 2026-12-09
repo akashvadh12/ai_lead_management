@@ -10,37 +10,59 @@ transcription and AI-generated project overviews.
 > `ai_lead_management` is not used anywhere in code. See
 > [Renaming the app](#renaming-the-app).
 
-## Status — Phase 1 (foundation) ✅
+## Main flow — start a meeting
+
+1. **Home → Start a meeting**: type a meeting name and tap **Start**. Recording
+   starts at once (the microphone permission is requested the first time).
+2. While recording: live timer and input level, **Pause / Resume**, **Stop**,
+   **Discard**. The screen stays awake.
+3. **Stop** saves the meeting (`organizations/{orgId}/meetings/{id}`, status
+   *Processing*), then Gemini transcribes and analyses the audio. Results
+   (summary, requirements, decisions, action items, transcript) appear on the
+   meeting. If AI fails, the meeting is kept as *Failed* with the reason and a
+   **Try again** button (the audio stays on the device for retries).
+4. Optional: **Link to a project** before starting (or later from the meeting).
+   Linked results are also saved to the project (Project → *Meetings*) and feed
+   the AI project overview.
+5. Secondary options on the same screen: **Upload audio** (existing recording)
+   and **Paste text** (transcript or notes).
+6. **Meetings** tab lists every meeting with its status and summary.
+
+Recording: AAC (m4a), mono, 16 kHz, 64 kbps (~0.5 MB/min) via the `record`
+package. Audio stays on the device (Firebase Storage needs the Blaze plan).
+
+## Features
 
 | Area | Status |
 |---|---|
-| Feature-based structure, GoRouter (stateful shell), Material 3 light/dark/system themes | done |
-| **State management: Cubit (`flutter_bloc`)** — global `SessionCubit`, `OrganizationCubit`, `ThemeCubit`; per-screen feature Cubits; repositories via `RepositoryProvider` | done |
-| Auth: splash, login, register, forgot password, email verification, logout, persistent session | done |
-| Organizations: create, profile/settings, select & switch, multiple orgs per user | done |
-| Team: invite (in-app invitation), accept/decline, revoke, change role, deactivate/reactivate, remove, per-role permission editor | done (Cloud Functions) |
-| Configurable roles & permissions enforced in Firestore rules **and** Cloud Functions; UI gating mirrors them | done |
-| Leads: create, edit, archive/restore, delete (permission), search, filter (status/priority/source/assignee/archived), assign, notes, details, activity | done |
-| Projects: create/edit/delete under a lead, org-wide list, details with 10 tabs (Overview + Team functional; Meetings, Transcripts, Requirements, Tasks, Documents, Notes, AI Insights, Activity tabs show empty states for later phases — Activity shows real logs) | done |
-| Dashboard with real counts (Firestore aggregate queries) | done |
-| Loading / empty / error states everywhere | done |
-| Activity log written by Firestore triggers | done |
-| Tests: Firestore rules (emulator), Functions unit + end-to-end (emulator), Flutter unit/widget | done |
+| Material 3 theme in the brand palette (light + deep-indigo dark), GoRouter stateful shell (Home, Meetings, Leads, Projects, Profile) | done |
+| State management: Cubit (`flutter_bloc`); repositories via `RepositoryProvider` | done |
+| Auth: login, register, forgot password, email verification, persistent session | done |
+| Organizations: create, settings, select & switch, multiple orgs per user | done |
+| Meetings: record in-app, upload audio, paste transcript; AI transcript + insights; list with status; link to a project | done |
+| Leads: create, edit, archive/restore, delete (client-side cascade), search, filter, assign, notes | done |
+| Projects: create/edit/delete under a lead, org-wide list with status filter, details (Overview, Meetings, Team) | done |
+| Team: member list and details; invitations and role changes need Cloud Functions (Blaze) and are hidden otherwise | partial |
+| Dashboard counts (Firestore aggregate queries) | done |
+| Tests: Firestore rules (emulator), Flutter unit/widget | done |
 
-Not in Phase 1 (by design): meeting upload/recording, Storage rules beyond
-deny-all, AI processing, tasks/requirements/documents CRUD, FCM, Crashlytics,
-Analytics, App Check, org logo upload, email delivery of invitations
-(invitees see pending invitations in the app after signing in with the
-invited email).
+### Spark plan (no Cloud Functions)
+
+The Firebase project is on the free Spark plan. Everything above runs
+client-side under Firestore rules. Features that need Cloud Functions (team
+invitations, role/permission changes, activity log) are hidden or read-only
+with an explanation unless the app is built with
+`--dart-define=CLOUD_FUNCTIONS_ENABLED=true` against a Blaze project with the
+functions deployed.
 
 ## AI (Gemini) — transcripts, voice analysis, meeting intelligence ✅
 
 | Feature | Where in the app |
 |---|---|
-| Transcript from an audio file (English / Hindi / Hinglish), timestamped segments, speaker labels | Project → **AI** tab → **New AI analysis** → *Audio file* |
-| Voice analysis from the audio (mood, energy, each speaker's tone, role and talk share) | Analysis → *Insights* → "Tone & voice analysis" |
-| Meeting intelligence (spec §10): summary, key points, sentiment, objectives, requirements (Confirmed vs Suggested, category, priority), decisions, action items, pending questions, budget, timeline, deliverables, tech stack, integrations, design preferences, risks, dependencies, scope changes | Analysis → *Insights* |
-| Analyse a pasted / typed transcript or notes | **New AI analysis** → *Paste transcript* |
+| Transcript from a recording or audio file (English / Hindi / Hinglish), timestamped segments, speaker labels | **Start a meeting** (record) or *Upload audio* |
+| Voice analysis from the audio (mood, energy, each speaker's tone, role and talk share) | Meeting → *Insights* → "Tone & voice analysis" |
+| Meeting intelligence (spec §10): summary, key points, sentiment, objectives, requirements (Confirmed vs Suggested, category, priority), decisions, action items, pending questions, budget, timeline, deliverables, tech stack, integrations, design preferences, risks, dependencies, scope changes | Meeting → *Insights* |
+| Analyse a pasted / typed transcript or notes | New meeting → *Paste text* |
 | Consolidated project overview generated from all saved analyses (versioned) | Project → *Overview* → **Generate / Refresh overview with AI** |
 | AI management: provider, separate transcription and analysis models (live list from the provider, custom model id), your own API key (verified, stored securely on the device), test connection, remove key | Profile → Settings → **AI management** |
 
@@ -139,8 +161,8 @@ organizations/{orgId}                         org profile, usageLimits, rolePerm
   leads/{leadId}                              client writes validated by rules
     notes/{noteId}
     projects/{projectId}                      client writes validated by rules
-      meetings | transcripts | requirements | tasks | documents | aiOverviews | activityLogs
-                                              (Phase 2+, read-only for now)
+      aiAnalyses/{id}                         meeting results saved to the project
+      recordings | requirements | tasks | …   (reserved, read-only for clients)
 ```
 
 Deviation from spec: `activityLogs` is stored per organization rather than
@@ -235,7 +257,7 @@ and redeploy rules/indexes (and change `REGION`/`AppConfig.functionsRegion` to
 `asia-south1` if you want Functions co-located).
 
 `firebase.json` also contains a `googleSignIn` provider block added by a
-`firebase init` run; Google sign-in is **not** used in Phase 1 and was not enabled.
+`firebase init` run; Google sign-in is **not** used and was not enabled.
 
 ## Renaming the app
 
@@ -265,14 +287,11 @@ Firebase project: `.firebaserc` (`default`), `lib/firebase_options.dart`, the
 google-services files. The emulator project id `demo-lead-intel` appears in
 `AppConfig.emulatorProjectId`, `.firebaserc`, `scripts/` and `tests/firebase/`.
 
-## Remaining work (next phases)
+## Remaining work
 
-- Phase 2: meetings (in-app recording, upload to Storage), Storage rules,
-  transcript editing and version history
-- Phase 3: move AI calls server-side (Cloud Functions + Secret Manager, needs
-  Blaze), automatic processing after upload, requirements/decisions tabs fed
-  from analyses
-- Phase 4: requirements, tasks, documents, notifications (FCM), invitation emails
-- Hardening: App Check, Crashlytics, Analytics, org logo upload, server-side
-  full-text search (current lead search filters the loaded page client-side;
-  status/priority/source/assignee filters are server-side)
+- Team invitations and role management without Cloud Functions (or upgrade
+  to Blaze and deploy `functions/`)
+- Cloud backup of recordings (Firebase Storage, Blaze) and server-side AI
+  (Cloud Functions + Secret Manager) so processing continues if the app closes
+- Requirements / tasks / documents, notifications (FCM), invitation emails
+- Hardening: App Check, Crashlytics, Analytics, server-side full-text search
