@@ -53,7 +53,7 @@ class EmptyState extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final box = compact ? 52.0 : 72.0;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: EdgeInsets.all(compact ? 16 : 32),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 380),
@@ -77,6 +77,8 @@ class EmptyState extends StatelessWidget {
                   message!,
                   style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
                   textAlign: TextAlign.center,
+                  maxLines: compact ? 4 : 8,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
               if (action != null) ...[SizedBox(height: compact ? 14 : 22), action!],
