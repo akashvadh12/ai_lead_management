@@ -48,4 +48,18 @@ class AppConfig {
 
   /// Page size used for list screens (leads, projects).
   static const int pageSize = 50;
+
+  /// Base URL for the unified Next.js `/api/v1` backend.
+  /// Provide via `--dart-define=API_BASE_URL=https://...` in release builds.
+  static const String apiBaseUrlOverride = String.fromEnvironment('API_BASE_URL');
+
+  static String resolvedApiBaseUrl({bool isAndroid = false}) {
+    if (apiBaseUrlOverride.isNotEmpty) {
+      return apiBaseUrlOverride.replaceFirst(RegExp(r'/$'), '');
+    }
+    final host = emulatorHostOverride.isNotEmpty
+        ? emulatorHostOverride
+        : (isAndroid ? '10.0.2.2' : 'localhost');
+    return 'http://$host:3000';
+  }
 }
