@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_stage.dart';
 import '../../../core/permissions/app_permissions.dart';
@@ -126,7 +127,7 @@ class _LeadFormState extends State<_LeadForm> {
         key: _formKey,
         child: ContentWidth(
           child: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: scrollPadding(context, const EdgeInsets.all(16)),
             children: [
               TextFormField(
                 controller: _name,

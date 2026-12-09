@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_stage.dart';
 import '../../../core/permissions/app_permissions.dart';
@@ -139,7 +140,7 @@ class _LeadsViewState extends State<_LeadsView> {
                   }
                   return ContentWidth(
                     child: ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+                      padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 4, 16, 80)),
                       itemCount: leads.length + (state.mayHaveMore ? 1 : 0),
                       itemBuilder: (context, i) {
                         if (i == leads.length) {

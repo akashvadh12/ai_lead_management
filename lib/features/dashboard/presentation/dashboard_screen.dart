@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_stage.dart';
 import '../../../app/theme/app_palette.dart';
@@ -93,7 +94,7 @@ class _DashboardView extends StatelessWidget {
           maxWidth: 900,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 8, 16, 24)),
             children: [
               if (canRecord)
                 _StartMeetingCard(greeting: 'Hello, ${name.split(' ').first}')

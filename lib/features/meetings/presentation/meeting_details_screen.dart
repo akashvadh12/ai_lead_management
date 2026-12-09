@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_stage.dart';
 import '../../../app/theme/app_palette.dart';
@@ -23,6 +24,7 @@ import '../data/meeting_processor.dart';
 import '../data/meeting_repository.dart';
 import '../domain/meeting.dart';
 import 'meeting_cubits.dart';
+import 'widgets/meeting_audio_player.dart';
 import 'widgets/meeting_ui.dart';
 
 /// One meeting: AI insights and transcript, or its processing / failure
@@ -411,7 +413,7 @@ class _MeetingViewState extends State<_MeetingView> {
     final audioFlow = m.source.isAudio;
     return ContentWidth(
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: scrollPadding(context, const EdgeInsets.all(16)),
         children: [
           _LinkCard(meeting: m, canEdit: canEdit, linking: _linking, onLink: _link),
           const SizedBox(height: 16),
@@ -433,7 +435,7 @@ class _MeetingViewState extends State<_MeetingView> {
               ]),
             )
           else if (audioFlow) ...[
-            _AudioCard(meetingId: m.id),
+            MeetingAudioPlayer(meetingId: m.id, defaultName: m.title),
             const SizedBox(height: 16),
             if (!m.isAudioOnly) ...[
               InfoBanner(
@@ -474,43 +476,6 @@ class _MeetingViewState extends State<_MeetingView> {
           ],
         ],
       ),
-    );
-  }
-}
-
-/// The recording stored on this device.
-class _AudioCard extends StatelessWidget {
-  const _AudioCard({required this.meetingId});
-  final String meetingId;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return FutureBuilder<SavedAudio?>(
-      future: context.read<MeetingAudioStore>().infoFor(meetingId),
-      builder: (context, snap) {
-        final info = snap.data;
-        final done = snap.connectionState == ConnectionState.done;
-        return Card(
-          child: ListTile(
-            leading: IconBadge(
-              icon: info != null ? Icons.audiotrack_rounded : Icons.mic_off_outlined,
-              color: info != null ? AppPalette.brand : AppPalette.muted,
-              size: 36,
-            ),
-            title: Text(info != null ? 'Audio saved on this device' : (done ? 'Audio not on this device' : 'Checking audio…')),
-            subtitle: Text(
-              info != null
-                  ? [
-                      if (info.durationSeconds > 0) formatDuration(Duration(seconds: info.durationSeconds)),
-                      '${(info.bytes / (1024 * 1024)).toStringAsFixed(1)} MB',
-                    ].join(' · ')
-                  : (done ? 'It was recorded on another device or deleted, so it cannot be transcribed here.' : ''),
-              style: theme.textTheme.bodySmall,
-            ),
-          ),
-        );
-      },
     );
   }
 }

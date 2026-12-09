@@ -5,6 +5,7 @@ import '../domain/ai_analysis_record.dart';
 import '../domain/ai_exception.dart';
 import '../domain/ai_settings.dart';
 import '../domain/meeting_analysis.dart';
+import '../domain/json_read.dart';
 import '../domain/transcript.dart';
 import 'ai_prompts.dart';
 import 'ai_settings_repository.dart';
@@ -427,11 +428,19 @@ class AiService {
     void Function(MeetingLanguage language)? onLanguage,
   }) async {
     final settings = _settings.loadSettings();
+    // The selected provider transcribes when it can (Gemini or a Whisper
+    // endpoint). Anthropic/Grok have no audio API, so they borrow a Gemini key.
+    if (settings.provider.speechToTextModel != null) {
+      return _transcribeWithWhisper(settings, audio, languages, onProgress: onProgress, onLanguage: onLanguage);
+    }
     final geminiKey = await _settings.activeKey(AiProvider.gemini);
     if (!geminiKey.isConfigured) {
-      throw const AiException(
+      throw AiException(
         AiErrorKind.missingKey,
-        'Transcription needs a Gemini API key. Add one in Settings → AI management (provider: Google Gemini).',
+        settings.provider == AiProvider.gemini
+            ? 'No Google Gemini API key is configured. Add your key in Profile → AI management.'
+            : '${settings.provider.label} has no audio transcription. Switch to OpenAI, Groq, Gemini or a custom '
+                'OpenAI-compatible provider, or add a Gemini key in Profile → AI management just for transcription.',
       );
     }
     GeminiFile? uploaded;
@@ -492,6 +501,86 @@ class AiService {
     } finally {
       if (uploaded != null) await _gemini.deleteFile(geminiKey.key, uploaded.name);
     }
+  }
+
+  static const int whisperMaxBytes = 25 * 1024 * 1024;
+  static const int _rewriteChunk = 40;
+
+  /// OpenAI / Groq / custom: Whisper gives timed text in the spoken language,
+  /// then the provider's chat model converts it to each requested language.
+  Future<Map<MeetingLanguage, Transcript>> _transcribeWithWhisper(
+    AiSettings settings,
+    AudioInput audio,
+    List<MeetingLanguage> languages, {
+    void Function(AiProgress progress)? onProgress,
+    void Function(MeetingLanguage language)? onLanguage,
+  }) async {
+    final r = await _resolve();
+    final baseUrl = _settings.resolvedBaseUrl(settings);
+    if (settings.provider == AiProvider.openai && audio.bytes.length > whisperMaxBytes) {
+      throw const AiException(
+        AiErrorKind.badRequest,
+        'OpenAI transcription accepts files up to 25 MB. Use a shorter recording, or switch to Groq or Gemini.',
+      );
+    }
+    onProgress?.call(AiProgress.transcribing);
+    final raw = await _compat.transcribe(
+      apiKey: r.key.key,
+      baseUrl: baseUrl,
+      model: settings.provider.speechToTextModel!,
+      bytes: audio.bytes,
+      fileName: audio.fileName,
+    );
+    lastTranscriptionModel = settings.provider.speechToTextModel;
+    final segments = raw.segments.isNotEmpty
+        ? [for (final s in raw.segments) TranscriptSegment(text: s.text, start: s.start, end: s.end)]
+        : [if (raw.text.isNotEmpty) TranscriptSegment(text: raw.text)];
+    if (segments.isEmpty) {
+      throw const AiException(AiErrorKind.invalidResponse, 'No speech was found in this recording.');
+    }
+    final model = r.settings.analysisModel.trim().isEmpty ? r.settings.provider.defaultModel : r.settings.analysisModel;
+    final result = <MeetingLanguage, Transcript>{};
+    for (final language in languages) {
+      onLanguage?.call(language);
+      onProgress?.call(AiProgress.transcribing);
+      final converted = <TranscriptSegment>[];
+      for (var from = 0; from < segments.length; from += _rewriteChunk) {
+        final chunk = segments.sublist(from, (from + _rewriteChunk).clamp(0, segments.length));
+        final text = await _completeText(
+          settings: r.settings,
+          key: r.key,
+          model: model,
+          system: AiPrompts.transcriptRewriteSystem(language),
+          user: jsonEncode([
+            for (var i = 0; i < chunk.length; i++) {'i': i, 'text': chunk[i].text},
+          ]),
+          jsonObject: true,
+          temperature: 0,
+          maxOutputTokens: 16384,
+          timeout: const Duration(minutes: 5),
+          onUsed: (m) => lastAnalysisModel = m,
+        );
+        final byIndex = <int, String>{};
+        for (final e in readMapList(decodeModelJson(text)['segments'])) {
+          final i = (e['i'] as num?)?.toInt();
+          final t = readString(e['text']);
+          if (i != null && t.isNotEmpty) byIndex[i] = t;
+        }
+        for (var i = 0; i < chunk.length; i++) {
+          converted.add(TranscriptSegment(
+            text: byIndex[i] ?? chunk[i].text,
+            start: chunk[i].start,
+            end: chunk[i].end,
+          ));
+        }
+      }
+      result[language] = Transcript(
+        fullText: converted.map((s) => s.text).join('\n'),
+        language: raw.language,
+        segments: converted,
+      );
+    }
+    return result;
   }
 
   /// Extracts meeting intelligence (spec §10) from a transcript.

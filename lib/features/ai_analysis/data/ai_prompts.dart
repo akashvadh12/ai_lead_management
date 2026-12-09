@@ -27,6 +27,15 @@ class AiPrompts {
 
   // ---------- transcription ----------
 
+  /// For providers whose speech-to-text returns the spoken language only:
+  /// rewrites already-transcribed segments into the requested language/script.
+  static String transcriptRewriteSystem(MeetingLanguage language) => '''
+You convert meeting transcript segments for a software and digital agency in India.
+${_languageInstruction(language)}
+Keep the meaning exactly; do not summarise, correct or add anything. Keep names, numbers and technical terms.
+You receive a JSON array of {"i": index, "text": "..."}. Reply with a single JSON object only:
+{"segments":[{"i": index, "text": "converted text"}]} with one entry per input, same indexes.''';
+
   static String transcriptionSystem(MeetingLanguage language) => '''
 You are a professional meeting transcriber for a software and digital agency in India.
 Transcribe the audio faithfully, in the language and script requested below. Do not summarise, correct or invent anything.

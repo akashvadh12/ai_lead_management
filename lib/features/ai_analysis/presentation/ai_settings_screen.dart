@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../core/errors/app_exception.dart';
 import '../../../shared/widgets/common.dart';
@@ -39,7 +40,7 @@ class _AiSettingsView extends StatelessWidget {
           ? const Center(child: CircularProgressIndicator())
           : ContentWidth(
               child: ListView(
-                padding: const EdgeInsets.all(16),
+                padding: scrollPadding(context, const EdgeInsets.all(16)),
                 children: [
                   SectionCard(
                     title: 'AI provider',
@@ -61,8 +62,8 @@ class _AiSettingsView extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Used for meeting intelligence and project overviews. '
-                        'Audio transcription always uses Google Gemini.',
+                        'Used for meeting intelligence and project overviews, and for audio transcription '
+                        '(OpenAI and Groq use Whisper, Gemini listens directly).',
                         style: theme.textTheme.bodySmall,
                       ),
                       if (provider == AiProvider.custom) ...[
@@ -76,6 +77,33 @@ class _AiSettingsView extends StatelessWidget {
                     ]),
                   ),
                   const SizedBox(height: 16),
+                  if (!provider.canTranscribeAudio) ...[
+                    SectionCard(
+                      title: 'Gemini key for audio transcription',
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(
+                          state.geminiKeySet
+                              ? 'A Gemini key is saved. Audio transcription will use it.'
+                              : '${provider.label} has no audio transcription. Add a Gemini key just for turning recordings into text, or switch the provider above to OpenAI, Groq, Gemini or Custom.',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(spacing: 8, runSpacing: 8, children: [
+                          FilledButton.icon(
+                            key: const Key('gemini-key-button'),
+                            onPressed: () => _editGeminiKey(context),
+                            icon: const Icon(Icons.key_rounded),
+                            label: Text(state.geminiKeySet ? 'Change Gemini key' : 'Add Gemini key'),
+                          ),
+                          TextButton(
+                            onPressed: () => launchUrl(Uri.parse(AiProvider.gemini.keyHelpUrl), mode: LaunchMode.externalApplication),
+                            child: const Text('Get a Gemini API key'),
+                          ),
+                        ]),
+                      ]),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   SectionCard(
                     title: 'API key',
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -178,7 +206,9 @@ class _AiSettingsView extends StatelessWidget {
                           )
                         else ...[
                           Text(
-                            'Transcription always uses Google Gemini. Switch provider to Gemini to change the transcription model, and keep a Gemini API key for audio features.',
+                            provider.speechToTextModel == null
+                                ? 'Audio transcription uses your Gemini key (see above).'
+                                : 'Audio is transcribed with ${provider.speechToTextModel}; the analysis model below rewrites it into English, Hindi or Hinglish.',
                             style: theme.textTheme.bodySmall,
                           ),
                           if (state.settings.transcriptionModel.isNotEmpty) ...[
@@ -210,6 +240,15 @@ class _AiSettingsView extends StatelessWidget {
               ),
             ),
     );
+  }
+
+  Future<void> _editGeminiKey(BuildContext context) async {
+    final cubit = context.read<AiSettingsCubit>();
+    final message = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => _ApiKeyDialog(providerLabel: AiProvider.gemini.label, onSave: cubit.saveGeminiKey),
+    );
+    if (message != null && context.mounted) showSnack(context, 'Key saved. $message');
   }
 
   Future<void> _editKey(BuildContext context) async {

@@ -8,6 +8,8 @@ import 'package:http/testing.dart';
 import 'package:lead_intel/features/ai_analysis/data/ai_service.dart';
 import 'package:lead_intel/features/ai_analysis/data/ai_settings_repository.dart';
 import 'package:lead_intel/features/ai_analysis/data/gemini_client.dart';
+import 'package:lead_intel/features/ai_analysis/data/openai_compat_client.dart';
+import 'package:lead_intel/features/ai_analysis/domain/ai_analysis_record.dart';
 import 'package:lead_intel/features/ai_analysis/domain/ai_exception.dart';
 import 'package:lead_intel/features/ai_analysis/domain/ai_settings.dart';
 import 'package:lead_intel/features/ai_analysis/domain/transcript.dart';
@@ -212,16 +214,90 @@ void main() {
       expect(t.segments.single.speaker, 'Speaker 1');
     });
 
-    test('STT still needs Gemini key when analysis provider is groq', () async {
+    test('Anthropic has no audio API: needs a Gemini key', () async {
       final repo = await _repo();
-      await repo.saveSettings(const AiSettings(provider: AiProvider.groq, analysisModel: 'llama-3.3-70b-versatile'));
-      await repo.saveUserKey(AiProvider.groq, 'GROQ-KEY-0000000000');
+      await repo.saveSettings(const AiSettings(provider: AiProvider.anthropic, analysisModel: 'claude-sonnet-4-20250514'));
+      await repo.saveUserKey(AiProvider.anthropic, 'ANTHROPIC-KEY-0000000');
       final service = AiService(settings: repo, gemini: GeminiClient(httpClient: MockClient((_) async => _json({}))));
       final audio = AiService.audioInput(bytes: utf8.encode('x'), fileName: 'a.mp3');
       await expectLater(
         service.transcribeAudio(audio),
         throwsA(isA<AiException>().having((e) => e.kind, 'kind', AiErrorKind.missingKey)),
       );
+    });
+
+    test('Groq key alone transcribes with Whisper, then converts to each language', () async {
+      final repo = await _repo();
+      await repo.saveSettings(const AiSettings(provider: AiProvider.groq, analysisModel: 'llama-3.3-70b-versatile'));
+      await repo.saveUserKey(AiProvider.groq, 'GROQ-KEY-0000000000');
+      final paths = <String>[];
+      final systems = <String>[];
+      final client = MockClient((req) async {
+        paths.add(req.url.path);
+        expect(req.headers['Authorization'], 'Bearer GROQ-KEY-0000000000');
+        if (req.url.path.endsWith('/audio/transcriptions')) {
+          expect(req.body, contains('whisper-large-v3-turbo'));
+          return _json({
+            'language': 'hindi',
+            'text': 'namaste',
+            'segments': [
+              {'start': 0.0, 'end': 2.5, 'text': ' नमस्ते '},
+              {'start': 2.5, 'end': 5.0, 'text': ' website chahiye '},
+            ],
+          });
+        }
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        systems.add((body['messages'] as List).first['content'] as String);
+        return _json({
+          'choices': [
+            {
+              'finish_reason': 'stop',
+              'message': {
+                'content': jsonEncode({
+                  'segments': [
+                    {'i': 0, 'text': 'Hello'},
+                    {'i': 1, 'text': 'We need a website'},
+                  ],
+                }),
+              },
+            },
+          ],
+        });
+      });
+      final service = AiService(
+        settings: repo,
+        gemini: GeminiClient(httpClient: client, retryDelay: Duration.zero),
+        openAiCompat: OpenAiCompatClient(httpClient: client, retryDelay: Duration.zero),
+      );
+      final audio = AiService.audioInput(bytes: utf8.encode('fake-audio-bytes'), fileName: 'call.m4a');
+      final result = await service.transcribeAudioLanguages(audio, [MeetingLanguage.english, MeetingLanguage.hindi]);
+
+      expect(paths.where((p) => p.endsWith('/audio/transcriptions')), hasLength(1), reason: 'audio sent once');
+      expect(systems, hasLength(2), reason: 'one conversion per language');
+      expect(systems[0], contains('English'));
+      expect(systems[1], contains('Devanagari'));
+      final en = result[MeetingLanguage.english]!;
+      expect(en.segments.map((s) => s.text), ['Hello', 'We need a website']);
+      expect(en.segments[1].start, 2.5);
+    });
+
+    test('Anthropic plus a Gemini key transcribes through Gemini', () async {
+      final repo = await _repo();
+      await repo.saveSettings(const AiSettings(provider: AiProvider.anthropic, analysisModel: 'claude-sonnet-4-20250514'));
+      await repo.saveUserKey(AiProvider.gemini, 'GEMINI-KEY-000000000');
+      final client = MockClient((req) async {
+        expect(req.headers['x-goog-api-key'], 'GEMINI-KEY-000000000');
+        return _json(_textResponse(jsonEncode({
+          'language': 'English',
+          'segments': [
+            {'start': '00:00', 'end': '00:03', 'speaker': 'Speaker 1', 'text': 'Hello'},
+          ],
+        })));
+      });
+      final service = AiService(settings: repo, gemini: GeminiClient(httpClient: client, retryDelay: Duration.zero));
+      final audio = AiService.audioInput(bytes: utf8.encode('fake-audio-bytes'), fileName: 'call.m4a');
+      final result = await service.transcribeAudioLanguages(audio, [MeetingLanguage.english]);
+      expect(result.values.single.segments.single.speaker, 'Speaker 1');
     });
 
     test('missing key, unsupported file, retries and invalid key errors', () async {

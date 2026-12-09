@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_stage.dart';
 import '../../../app/theme/app_palette.dart';
@@ -304,7 +305,7 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
     final scheme = theme.colorScheme;
     return ContentWidth(
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        padding: scrollPadding(context, const EdgeInsets.fromLTRB(20, 12, 20, 32)),
         children: [
           if (_aiConfigured == false) ...[
             InfoBanner(

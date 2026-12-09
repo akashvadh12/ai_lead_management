@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_stage.dart';
 import '../../../core/permissions/app_permissions.dart';
@@ -109,7 +110,7 @@ class _ProjectsView extends StatelessWidget {
                         )
                       : ContentWidth(
                           child: ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                            padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 8, 16, 80)),
                             itemCount: projects.length + (state.mayHaveMore ? 1 : 0),
                             itemBuilder: (context, i) => i == projects.length
                                 ? OutlinedButton(onPressed: cubit.loadMore, child: const Text('Load more'))
@@ -180,7 +181,7 @@ class _LeadPickerState extends State<_LeadPicker> {
                   );
                 }
                 return ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                  padding: scrollPadding(context, const EdgeInsets.fromLTRB(12, 0, 12, 24)),
                   itemCount: filtered.length,
                   itemBuilder: (context, i) {
                     final l = filtered[i];

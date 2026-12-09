@@ -86,6 +86,44 @@ class OpenAiCompatClient {
     return _parseChat(res.body, apiKey);
   }
 
+  /// Speech-to-text via `/audio/transcriptions` (Whisper). Returns timed
+  /// segments in the spoken language; Whisper does not label speakers.
+  Future<({String language, String text, List<({double start, double end, String text})> segments})> transcribe({
+    required String apiKey,
+    required String baseUrl,
+    required String model,
+    required List<int> bytes,
+    required String fileName,
+    Duration timeout = const Duration(minutes: 10),
+  }) async {
+    final res = await _send(
+      () async {
+        final req = http.MultipartRequest('POST', _uri(baseUrl, '/audio/transcriptions'))
+          ..headers['Authorization'] = 'Bearer $apiKey'
+          ..fields['model'] = model
+          ..fields['response_format'] = 'verbose_json'
+          ..fields['temperature'] = '0'
+          ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: fileName));
+        return http.Response.fromStream(await _http.send(req));
+      },
+      apiKey,
+      timeout: timeout,
+    );
+    final json = _decodeObject(res.body);
+    final segments = <({double start, double end, String text})>[];
+    for (final s in json['segments'] as List? ?? const []) {
+      if (s is! Map) continue;
+      final text = s['text']?.toString().trim() ?? '';
+      if (text.isEmpty) continue;
+      segments.add((
+        start: (s['start'] as num?)?.toDouble() ?? 0,
+        end: (s['end'] as num?)?.toDouble() ?? 0,
+        text: text,
+      ));
+    }
+    return (language: json['language']?.toString() ?? '', text: json['text']?.toString().trim() ?? '', segments: segments);
+  }
+
   CompatTextResponse _parseChat(String body, String apiKey) {
     final json = _decodeObject(body);
     final choices = json['choices'] as List? ?? const [];

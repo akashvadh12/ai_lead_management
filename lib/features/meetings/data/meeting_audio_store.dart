@@ -6,11 +6,14 @@ import 'package:path_provider/path_provider.dart';
 
 /// Where a meeting's recording lives on this device.
 class SavedAudio {
-  const SavedAudio({required this.path, required this.bytes, this.durationSeconds = 0, this.savedAt});
+  const SavedAudio({required this.path, required this.bytes, this.durationSeconds = 0, this.savedAt, this.name = ''});
   final String path;
   final int bytes;
   final int durationSeconds;
   final DateTime? savedAt;
+
+  /// The user's own label for the recording; empty until renamed.
+  final String name;
 }
 
 /// Keeps meeting recordings on the device (Firebase Storage needs the Blaze
@@ -58,7 +61,15 @@ class MeetingAudioStore {
       bytes: (raw['bytes'] as num?)?.toInt() ?? 0,
       durationSeconds: (raw['durationSeconds'] as num?)?.toInt() ?? 0,
       savedAt: savedAt is int ? DateTime.fromMillisecondsSinceEpoch(savedAt) : null,
+      name: (raw['name'] as String?)?.trim() ?? '',
     );
+  }
+
+  /// Renames the recording (display name only; the file keeps its path).
+  Future<void> rename(String meetingId, String name) async {
+    final raw = _box.get(meetingId);
+    if (raw is! Map) return;
+    await _box.put(meetingId, {...raw, 'name': name.trim()});
   }
 
   /// The local recording of [meetingId], if it is still on this device.

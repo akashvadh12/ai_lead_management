@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_config.dart';
 import '../../../app/app_stage.dart';
@@ -55,7 +56,7 @@ class MembersScreen extends StatelessWidget {
                 onRetry: context.read<MembersCubit>().retry,
                 data: (members) => ContentWidth(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                    padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 16, 16, 80)),
                     children: [
                       if (canInvite) const _PendingInvitations(),
                       if (!AppConfig.cloudFunctionsEnabled && orgState.permissions.can(AppPermission.membersInvite))

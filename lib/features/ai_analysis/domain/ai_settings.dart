@@ -86,8 +86,19 @@ enum AiProvider {
   /// OpenAI-compatible chat/completions HTTP API.
   bool get usesOpenAiCompat => this == openai || this == groq || this == grok || this == custom;
 
-  /// Audio → transcript uses Gemini multimodal only.
+  /// Gemini multimodal transcription (speaker labels, voice analysis, model picker).
   bool get supportsAudioTranscription => this == gemini;
+
+  /// Speech-to-text model on the OpenAI-compatible `/audio/transcriptions`
+  /// endpoint, or null when the provider has no audio API (Anthropic, Grok).
+  String? get speechToTextModel => switch (this) {
+        openai || custom => 'whisper-1',
+        groq => 'whisper-large-v3-turbo',
+        _ => null,
+      };
+
+  /// This provider's own key can transcribe audio (Gemini, or a Whisper endpoint).
+  bool get canTranscribeAudio => supportsAudioTranscription || speechToTextModel != null;
 
   static AiProvider fromKey(String? key) =>
       AiProvider.values.firstWhere((p) => p.key == key, orElse: () => AiProvider.gemini);

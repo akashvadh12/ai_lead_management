@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import '../../../../shared/widgets/scroll_padding.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -223,7 +224,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
                   );
                 }
                 return ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                  padding: scrollPadding(context, const EdgeInsets.fromLTRB(12, 0, 12, 24)),
                   itemCount: filtered.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 4),
                   itemBuilder: (context, i) {

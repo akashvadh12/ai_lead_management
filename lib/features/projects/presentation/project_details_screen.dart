@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_stage.dart';
 import '../../../core/permissions/app_permissions.dart';
@@ -136,7 +137,7 @@ class _OverviewTab extends StatelessWidget {
           );
     return ContentWidth(
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: scrollPadding(context, const EdgeInsets.all(16)),
         children: [
           SectionCard(
             padding: const EdgeInsets.all(18),
@@ -295,7 +296,7 @@ class _TeamTab extends StatelessWidget {
           final assigned = members.where((m) => project.assignedTeam.contains(m.userId)).toList();
           return ContentWidth(
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: scrollPadding(context, const EdgeInsets.all(16)),
               children: [
                 Text(
                   'Assigned members can open this project even if their role cannot see all projects '

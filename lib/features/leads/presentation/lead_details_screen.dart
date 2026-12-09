@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_config.dart';
 import '../../../app/app_stage.dart';
@@ -118,7 +119,7 @@ class _LeadDetailsView extends StatelessWidget {
       body: ContentWidth(
         maxWidth: 820,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 8, 16, 24)),
           children: [
             _LeadProfileHeader(
               lead: lead,
@@ -283,7 +284,7 @@ class _LeadProfileSheet extends StatelessWidget {
     return SafeArea(
       child: ListView(
         controller: scrollController,
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 0, 16, 24)),
         children: [
           Row(
             children: [

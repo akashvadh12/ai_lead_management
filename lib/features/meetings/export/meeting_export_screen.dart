@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../../shared/widgets/scroll_padding.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -113,7 +114,7 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
       ),
       body: ContentWidth(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 8, 16, 24)),
           children: [
             Text('Version', style: theme.textTheme.titleSmall),
             const SizedBox(height: 8),

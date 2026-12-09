@@ -55,6 +55,7 @@ dependencies:
   hive_flutter: ^1.1.0
   printing: ^5.15.1
   liquid_glass_bar: ^0.1.1
+  audio_waveforms: ^3.0.0
 
 dev_dependencies:
   flutter_test:

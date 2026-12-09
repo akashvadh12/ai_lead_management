@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_stage.dart';
 import '../../../shared/widgets/common.dart';
@@ -50,7 +51,7 @@ class _CreateOrganizationScreenState extends State<CreateOrganizationScreen> {
         key: _formKey,
         child: ContentWidth(
           child: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: scrollPadding(context, const EdgeInsets.all(16)),
             children: [
               Text(
                 'Enter a name for your workspace. You can add more details later in settings.',

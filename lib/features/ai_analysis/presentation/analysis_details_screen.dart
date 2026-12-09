@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/theme/app_palette.dart';
 import '../../../core/permissions/app_permissions.dart';
@@ -150,7 +151,7 @@ class MeetingInsightsView extends StatelessWidget {
 
     return ContentWidth(
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: scrollPadding(context, const EdgeInsets.all(16)),
         children: [
           if (header != null) ...[header!, const SizedBox(height: 16)],
           SectionCard(
@@ -309,7 +310,7 @@ class TranscriptView extends StatelessWidget {
     }
     if (transcript.segments.isEmpty) {
       return ContentWidth(
-        child: ListView(padding: const EdgeInsets.all(16), children: [SelectableText(transcript.fullText)]),
+        child: ListView(padding: scrollPadding(context, const EdgeInsets.all(16)), children: [SelectableText(transcript.fullText)]),
       );
     }
     final speakers = transcript.speakers;
@@ -321,7 +322,7 @@ class TranscriptView extends StatelessWidget {
 
     return ContentWidth(
       child: ListView.builder(
-        padding: const EdgeInsets.all(16),
+        padding: scrollPadding(context, const EdgeInsets.all(16)),
         itemCount: transcript.segments.length + 1,
         itemBuilder: (context, i) {
           if (i == 0) {

@@ -11,6 +11,7 @@ class AiSettingsState extends Equatable {
     this.settings = const AiSettings(),
     this.activeKey = const ActiveAiKey.none(),
     this.hasEnvironmentKey = false,
+    this.geminiKeySet = false,
     this.loaded = false,
     this.models = const [],
     this.modelsFromProvider = false,
@@ -21,6 +22,9 @@ class AiSettingsState extends Equatable {
   final AiSettings settings;
   final ActiveAiKey activeKey;
   final bool hasEnvironmentKey;
+
+  /// A Gemini key is stored; audio transcription needs it whatever the provider.
+  final bool geminiKeySet;
   final bool loaded;
 
   /// Model ids offered in the pickers (empty until a key loads live models).
@@ -37,6 +41,7 @@ class AiSettingsState extends Equatable {
     AiSettings? settings,
     ActiveAiKey? activeKey,
     bool? hasEnvironmentKey,
+    bool? geminiKeySet,
     bool? loaded,
     List<AiModelInfo>? models,
     bool? modelsFromProvider,
@@ -47,6 +52,7 @@ class AiSettingsState extends Equatable {
         settings: settings ?? this.settings,
         activeKey: activeKey ?? this.activeKey,
         hasEnvironmentKey: hasEnvironmentKey ?? this.hasEnvironmentKey,
+        geminiKeySet: geminiKeySet ?? this.geminiKeySet,
         loaded: loaded ?? this.loaded,
         models: models ?? this.models,
         modelsFromProvider: modelsFromProvider ?? this.modelsFromProvider,
@@ -56,7 +62,7 @@ class AiSettingsState extends Equatable {
 
   @override
   List<Object?> get props =>
-      [settings, activeKey, hasEnvironmentKey, loaded, models, modelsFromProvider, loadingModels, modelsError];
+      [settings, activeKey, hasEnvironmentKey, geminiKeySet, loaded, models, modelsFromProvider, loadingModels, modelsError];
 }
 
 /// Settings → AI management.
@@ -71,10 +77,12 @@ class AiSettingsCubit extends Cubit<AiSettingsState> {
   Future<void> load() async {
     final settings = _repository.loadSettings();
     final key = await _repository.activeKey(settings.provider);
+    final gemini = await _repository.activeKey(AiProvider.gemini);
     if (isClosed) return;
     emit(state.copyWith(
       settings: settings,
       activeKey: key,
+      geminiKeySet: gemini.isConfigured,
       hasEnvironmentKey: _repository.environmentKey(settings.provider).isNotEmpty,
       loaded: true,
     ));
@@ -192,6 +200,18 @@ class AiSettingsCubit extends Cubit<AiSettingsState> {
       modelsError: () => null,
     ));
     return result.message;
+  }
+
+  /// Stores a Gemini key for audio transcription while another provider is
+  /// selected. The key is checked against Gemini's model list first.
+  Future<String> saveGeminiKey(String key) async {
+    final trimmed = key.trim();
+    if (trimmed.isEmpty) throw const AppException('Enter an API key.');
+    final models = await _service.listModels(apiKey: trimmed, provider: AiProvider.gemini);
+    if (models.isEmpty) throw const AppException('No models were returned for this Gemini key. Check the key.');
+    await _repository.saveUserKey(AiProvider.gemini, trimmed);
+    if (!isClosed) emit(state.copyWith(geminiKeySet: true));
+    return 'Gemini key verified (${models.length} models).';
   }
 
   Future<void> removeUserKey() async {
