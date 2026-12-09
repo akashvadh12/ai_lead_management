@@ -127,6 +127,7 @@ class _OverviewTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     Widget text(String label, String value) => value.isEmpty
         ? const SizedBox.shrink()
         : Padding(
@@ -138,13 +139,40 @@ class _OverviewTab extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           SectionCard(
-            title: 'Summary',
-            trailing: StatusChip(label: project.status.label, color: projectStatusColor(project.status)),
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(project.name, style: theme.textTheme.headlineSmall),
+                    ),
+                    StatusChip(label: project.status.label, color: projectStatusColor(project.status)),
+                  ],
+                ),
+                if (project.leadName.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(project.leadName, style: theme.textTheme.bodyMedium),
+                ],
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 8,
+                  children: [
+                    _Meta(icon: Icons.category_outlined, label: project.category.label),
+                    _Meta(icon: Icons.payments_outlined, label: Formatters.money(project.budget, project.currency)),
+                    if (project.timeline.isNotEmpty) _Meta(icon: Icons.schedule, label: project.timeline),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          SectionCard(
+            title: 'Details',
             child: Column(children: [
-              InfoRow(icon: Icons.person_outline, label: 'Lead', value: project.leadName),
-              InfoRow(icon: Icons.category_outlined, label: 'Category', value: project.category.label),
-              InfoRow(icon: Icons.payments_outlined, label: 'Budget', value: Formatters.money(project.budget, project.currency)),
-              InfoRow(icon: Icons.schedule, label: 'Expected timeline', value: project.timeline),
               InfoRow(icon: Icons.event_outlined, label: 'Created', value: Formatters.dateTime(project.createdAt)),
               InfoRow(icon: Icons.update, label: 'Updated', value: Formatters.dateTime(project.updatedAt)),
               if (project.technologies.isNotEmpty)
@@ -166,6 +194,7 @@ class _OverviewTab extends StatelessWidget {
           text('Deliverables', project.deliverables),
           SectionCard(
             title: 'Consolidated overview${project.overviewVersion > 0 ? ' · v${project.overviewVersion}' : ''}',
+            icon: Icons.auto_awesome_outlined,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (project.overview.isEmpty)
                 const EmptyState(
@@ -174,7 +203,7 @@ class _OverviewTab extends StatelessWidget {
                   message: 'Record or analyse meetings (Meetings tab), then generate the consolidated project overview here.',
                 )
               else
-                SelectableText(project.overview),
+                SelectableText(project.overview, style: theme.textTheme.bodyLarge?.copyWith(height: 1.45)),
               if (context.watch<OrganizationCubit>().state.permissions.can(AppPermission.projectsUpdate)) ...[
                 const SizedBox(height: 12),
                 BusyButton(
@@ -188,6 +217,25 @@ class _OverviewTab extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _Meta extends StatelessWidget {
+  const _Meta({required this.icon, required this.label});
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
+        const SizedBox(width: 6),
+        Text(label, style: theme.textTheme.labelMedium),
+      ],
     );
   }
 }

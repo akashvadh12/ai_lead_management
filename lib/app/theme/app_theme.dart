@@ -124,7 +124,8 @@ class AppTheme {
       brightness: scheme.brightness,
       colorScheme: scheme,
       textTheme: text,
-      scaffoldBackgroundColor: scheme.surface,
+      // Soft neumorph reads best on a slightly inset canvas.
+      scaffoldBackgroundColor: isDark ? scheme.surface : const Color(0xFFEDEDF5),
       canvasColor: scheme.surface,
       splashFactory: InkSparkle.splashFactory,
       visualDensity: VisualDensity.standard,
