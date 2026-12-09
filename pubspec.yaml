@@ -54,6 +54,7 @@ dependencies:
   hive: ^2.2.3
   hive_flutter: ^1.1.0
   printing: ^5.15.1
+  liquid_glass_bar: ^0.1.1
 
 dev_dependencies:
   flutter_test:
