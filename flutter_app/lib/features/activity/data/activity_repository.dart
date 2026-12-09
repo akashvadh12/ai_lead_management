@@ -1,31 +1,31 @@
+import '../../../core/network/api_client.dart';
 import '../../../core/utils/firestore_utils.dart';
-import '../../../generated/dataconnect/default.dart';
 import '../domain/activity_log.dart';
 
 class ActivityRepository {
-  ActivityRepository([DefaultConnector? connector]) : _connector = connector;
+  ActivityRepository(this._api);
 
-  final DefaultConnector? _connector;
-  DefaultConnector get _dc => _connector ?? DefaultConnector.instance;
+  final ApiClient _api;
 
-  Stream<List<ActivityLog>> watchOrgActivity(String orgId, {int limit = 50}) => watchSql<List<ActivityLog>>(() async {
-        final res = await _dc.listActivityLogs(organizationId: orgId).execute();
-        return res.data.activityLogs
-            .take(limit)
-            .map(
-              (a) => ActivityLog(
-                id: a.id,
-                action: a.action,
-                entityType: a.entityType,
-                summary: a.summary,
-                entityId: a.entityId,
-                leadId: a.leadId,
-                projectId: a.projectId,
-                actorId: a.actorId,
-                actorName: a.actorName,
-                createdAt: a.createdAt.toDateTime(),
-              ),
-            )
+  ActivityLog _fromMap(Map<String, dynamic> a) => ActivityLog(
+        id: asString(a['id']),
+        action: asString(a['action']),
+        entityType: asString(a['entityType']),
+        summary: asString(a['summary']),
+        entityId: asNullableString(a['entityId']),
+        leadId: asNullableString(a['leadId']),
+        projectId: asNullableString(a['projectId']),
+        actorId: asNullableString(a['actorId']),
+        actorName: asString(a['actorName']),
+        createdAt: asDateTime(a['createdAt']),
+      );
+
+  Stream<List<ActivityLog>> watchOrgActivity(String orgId, {int limit = 50}) =>
+      watchSql<List<ActivityLog>>(() async {
+        final data = await _api.get('/organizations/$orgId/activity', query: {'limit': '$limit'});
+        return (data['items'] as List? ?? const [])
+            .whereType<Map>()
+            .map((a) => _fromMap(Map<String, dynamic>.from(a)))
             .toList();
       }, const ['activity', 'organizations', 'team', 'leads', 'projects']);
 

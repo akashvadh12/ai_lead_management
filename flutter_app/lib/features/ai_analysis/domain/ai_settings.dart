@@ -120,23 +120,33 @@ enum AiKeySource {
 }
 
 /// The key the AI layer will use, after applying precedence (user > env).
+/// After Phase 6, clients usually only hold a server-provided [maskedOverride]
+/// (plaintext stays server-side).
 class ActiveAiKey extends Equatable {
-  const ActiveAiKey({required this.key, required this.source});
+  const ActiveAiKey({required this.key, required this.source, this.maskedOverride});
 
   const ActiveAiKey.none()
       : key = '',
-        source = AiKeySource.none;
+        source = AiKeySource.none,
+        maskedOverride = null;
+
+  const ActiveAiKey.configuredMasked({required String masked, required this.source})
+      : key = '',
+        maskedOverride = masked;
 
   final String key;
   final AiKeySource source;
 
-  bool get isConfigured => key.isNotEmpty;
+  /// Server-masked display string when plaintext is not available on device.
+  final String? maskedOverride;
+
+  bool get isConfigured => key.isNotEmpty || (maskedOverride != null && maskedOverride!.isNotEmpty);
 
   /// e.g. `AQ.A…WsRw`. Never show the raw key in UI or logs.
-  String get masked => maskApiKey(key);
+  String get masked => (maskedOverride != null && maskedOverride!.isNotEmpty) ? maskedOverride! : maskApiKey(key);
 
   @override
-  List<Object?> get props => [key, source];
+  List<Object?> get props => [key, source, maskedOverride];
 }
 
 /// Masks an API key for display: first 4 and last 4 characters only.

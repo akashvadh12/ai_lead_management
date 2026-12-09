@@ -1,48 +1,57 @@
-import 'dart:convert';
-
+import '../../../core/network/api_client.dart';
 import '../../../core/utils/firestore_utils.dart';
-import '../../../generated/dataconnect/default.dart';
 import '../domain/ai_analysis_record.dart';
 import '../domain/meeting_analysis.dart';
 import '../domain/transcript.dart';
 
-/// Saved AI runs stored in Firebase SQL Connect (`AiAnalysis` table).
+/// Saved AI runs via project detail (`analyses` embedded on GET project).
 class AiAnalysisRepository {
-  AiAnalysisRepository([DefaultConnector? connector]) : _connector = connector;
+  AiAnalysisRepository(this._api);
 
-  final DefaultConnector? _connector;
-  DefaultConnector get _dc => _connector ?? DefaultConnector.instance;
+  final ApiClient _api;
 
   static const int maxTranscriptChars = 300000;
   static const int maxSegments = 1500;
 
-  AiAnalysisRecord _fromRow(ListProjectAnalysesAiAnalyses r) => AiAnalysisRecord(
-        id: r.id,
-        organizationId: r.organizationId,
-        leadId: r.leadId,
-        projectId: r.projectId,
-        title: r.title,
-        sourceType: AiSourceType.fromKey(r.sourceType),
-        sourceFileName: r.sourceFileName,
-        language: MeetingLanguage.fromKey(r.language),
-        provider: r.provider,
-        transcriptionModel: r.transcriptionModel,
-        analysisModel: r.analysisModel,
-        transcript: Transcript.fromMap(decodeJsonMap(r.transcriptJson)),
-        analysis: MeetingAnalysis.fromMap(decodeJsonMap(r.analysisJson)),
-        createdBy: r.createdBy,
-        createdByName: r.createdByName,
-        createdAt: r.createdAt.toDateTime(),
-      );
+  AiAnalysisRecord _fromMap(Map<String, dynamic> r, {required String orgId, required String leadId, required String projectId}) {
+    final transcriptRaw = r['transcript'] is Map
+        ? Map<String, dynamic>.from(r['transcript'] as Map)
+        : decodeJsonMap(r['transcriptJson'] as String?);
+    final analysisRaw = r['analysis'] is Map
+        ? Map<String, dynamic>.from(r['analysis'] as Map)
+        : decodeJsonMap(r['analysisJson'] as String?);
+    return AiAnalysisRecord(
+      id: asString(r['id']),
+      organizationId: asString(r['organizationId'], orgId),
+      leadId: asString(r['leadId'], leadId),
+      projectId: asString(r['projectId'], projectId),
+      title: asString(r['title']),
+      sourceType: AiSourceType.fromKey(asString(r['sourceType'])),
+      sourceFileName: asString(r['sourceFileName']),
+      language: MeetingLanguage.fromKey(asString(r['language'])),
+      provider: asString(r['provider']),
+      transcriptionModel: asNullableString(r['transcriptionModel']),
+      analysisModel: asString(r['analysisModel']),
+      transcript: Transcript.fromMap(transcriptRaw),
+      analysis: MeetingAnalysis.fromMap(analysisRaw),
+      createdBy: asString(r['createdBy']),
+      createdByName: asString(r['createdByName']),
+      createdAt: asDateTime(r['createdAt']),
+    );
+  }
+
+  Future<List<AiAnalysisRecord>> _loadAnalyses(String orgId, String leadId, String projectId) async {
+    final data = await _api.get('/organizations/$orgId/projects/$projectId');
+    return (data['analyses'] as List? ?? const [])
+        .whereType<Map>()
+        .map((a) => _fromMap(Map<String, dynamic>.from(a), orgId: orgId, leadId: leadId, projectId: projectId))
+        .toList();
+  }
 
   Stream<List<AiAnalysisRecord>> watchAnalyses(String orgId, String leadId, String projectId, {int limit = 50}) =>
       watchSql<List<AiAnalysisRecord>>(() async {
-        final res = await _dc.listProjectAnalyses(projectId: projectId).execute();
-        return res.data.aiAnalyses
-            .where((a) => a.organizationId == orgId)
-            .take(limit)
-            .map(_fromRow)
-            .toList();
+        final list = await _loadAnalyses(orgId, leadId, projectId);
+        return list.take(limit).toList();
       }, const ['analyses']);
 
   Stream<AiAnalysisRecord?> watchAnalysis(String orgId, String leadId, String projectId, String analysisId) =>
@@ -54,12 +63,8 @@ class AiAnalysisRepository {
       });
 
   Future<List<AiAnalysisRecord>> recentAnalyses(String orgId, String leadId, String projectId, {int limit = 15}) async {
-    final res = await _dc.listProjectAnalyses(projectId: projectId).execute();
-    return res.data.aiAnalyses
-        .where((a) => a.organizationId == orgId)
-        .take(limit)
-        .map(_fromRow)
-        .toList();
+    final list = await _loadAnalyses(orgId, leadId, projectId);
+    return list.take(limit).toList();
   }
 
   static Map<String, dynamic> transcriptForStorage(Transcript t) {
@@ -79,6 +84,8 @@ class AiAnalysisRepository {
     return map;
   }
 
+  /// Analyses are created by the server meeting worker. Client callers that
+  /// previously inserted rows should enqueue `/process` instead.
   Future<String> saveAnalysis({
     required String orgId,
     required String leadId,
@@ -95,31 +102,13 @@ class AiAnalysisRepository {
     String sourceFileName = '',
     String? transcriptionModel,
   }) async {
-    final cleanTitle = title.trim().isNotEmpty
-        ? title.trim()
-        : (analysis.title.isNotEmpty ? analysis.title : 'Meeting analysis');
-    final builder = _dc.createAiAnalysis(
-      organizationId: orgId,
-      leadId: leadId,
-      projectId: projectId,
-      title: cleanTitle.length > 200 ? cleanTitle.substring(0, 200) : cleanTitle,
-      sourceType: sourceType.key,
-      sourceFileName: sourceFileName.length > 300 ? sourceFileName.substring(0, 300) : sourceFileName,
-      language: language.key,
-      provider: provider,
-      analysisModel: analysisModel,
-      transcriptJson: jsonEncode(transcriptForStorage(transcript)),
-      analysisJson: jsonEncode(analysis.toMap()),
-      createdByName: userName.length > 200 ? userName.substring(0, 200) : userName,
-    )..transcriptionModel(transcriptionModel);
-
-    final res = await builder.execute();
-    SqlSyncBus.instance.notify('analyses');
-    return res.data.aiAnalysis_insert.id;
+    throw UnsupportedError(
+      'AI analyses are persisted by the server meeting worker. Use meeting /process.',
+    );
   }
 
   Future<void> deleteAnalysis(String orgId, String leadId, String projectId, String analysisId) async {
-    await _dc.deleteAiAnalysis(id: analysisId).execute();
+    await _api.delete('/organizations/$orgId/projects/$projectId/analyses/$analysisId');
     SqlSyncBus.instance.notify('analyses');
   }
 
@@ -131,10 +120,10 @@ class AiAnalysisRepository {
     required String overview,
     required int currentVersion,
   }) async {
-    final builder = _dc.updateProject(id: projectId)
-      ..overview(overview)
-      ..overviewVersion(currentVersion + 1);
-    await builder.execute();
+    await _api.patch('/organizations/$orgId/projects/$projectId', {
+      'overview': overview,
+      'overviewVersion': currentVersion + 1,
+    });
     SqlSyncBus.instance.notify('projects');
   }
 }

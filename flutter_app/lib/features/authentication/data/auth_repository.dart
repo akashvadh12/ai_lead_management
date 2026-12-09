@@ -1,18 +1,16 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/utils/firestore_utils.dart';
-import '../../../generated/dataconnect/default.dart';
 import '../domain/user_profile.dart';
 
-/// Wraps Firebase Authentication and the `UserProfile` table in SQL Connect.
+/// Wraps Firebase Authentication and `/api/v1/me` profile endpoints.
 class AuthRepository {
-  AuthRepository(this._auth, [DefaultConnector? connector]) : _connector = connector;
+  AuthRepository(this._auth, this._api);
 
   final FirebaseAuth _auth;
-  final DefaultConnector? _connector;
-
-  DefaultConnector get _dc => _connector ?? DefaultConnector.instance;
+  final ApiClient _api;
 
   Stream<User?> authStateChanges() => _auth.userChanges();
 
@@ -55,59 +53,53 @@ class AuthRepository {
     return true;
   }
 
+  /// Server `GET /me` upserts the SQL profile row when missing.
   Future<void> ensureProfile(User user, {String? name}) async {
-    final res = await _dc.getMyProfile().execute();
-    if (res.data.userProfile != null) return;
-    final cleanName = (name ?? user.displayName ?? (user.email ?? '').split('@').first).trim();
-    await _dc
-        .upsertMyProfile(
-          name: cleanName.isEmpty ? 'User' : cleanName,
-          email: (user.email ?? '').toLowerCase(),
-          phone: '',
-        )
-        .execute();
+    await _api.get('/me');
+    if (name != null && name.trim().isNotEmpty) {
+      await _api.patch('/me/preferences', {'name': name.trim()});
+    }
     SqlSyncBus.instance.notify('profile');
   }
 
+  UserProfile? _profileFromMe(Map<String, dynamic> data) {
+    final p = data['profile'];
+    if (p is! Map) return null;
+    final map = Map<String, dynamic>.from(p);
+    return UserProfile(
+      id: asString(map['uid']),
+      name: asString(map['name']),
+      email: asString(map['email']),
+      phone: asString(map['phone']),
+      photoUrl: asNullableString(map['photoUrl']),
+      themeMode: asString(map['themeMode'], 'system'),
+      lastOrganizationId: asNullableString(map['activeOrganizationId']),
+      createdAt: asDateTime(map['createdAt']),
+      updatedAt: asDateTime(map['updatedAt']),
+    );
+  }
+
   Stream<UserProfile?> watchProfile(String uid) => watchSql<UserProfile?>(() async {
-        final res = await _dc.getMyProfile().execute();
-        final p = res.data.userProfile;
-        if (p == null) return null;
-        return UserProfile(
-          id: p.uid,
-          name: p.name,
-          email: p.email,
-          phone: p.phone,
-          photoUrl: p.photoUrl,
-          themeMode: p.themeMode,
-          lastOrganizationId: p.activeOrganizationId,
-          createdAt: p.createdAt.toDateTime(),
-          updatedAt: p.updatedAt.toDateTime(),
-        );
+        final data = await _api.get('/me');
+        return _profileFromMe(data);
       }, const ['profile']);
 
   Future<void> updateProfile({required String uid, required String name, required String phone}) async {
-    final current = await _dc.getMyProfile().execute();
-    final email = current.data.userProfile?.email ?? (_auth.currentUser?.email ?? '').toLowerCase();
-    final builder = _dc.upsertMyProfile(
-      name: name.trim(),
-      email: email,
-      phone: phone.trim(),
-    )..photoUrl(current.data.userProfile?.photoUrl);
-    await builder.execute();
+    await _api.patch('/me/preferences', {
+      'name': name.trim(),
+      'phone': phone.trim(),
+    });
     await _auth.currentUser?.updateDisplayName(name.trim());
     SqlSyncBus.instance.notify('profile');
   }
 
   Future<void> setLastOrganization(String uid, String? organizationId) async {
-    final builder = _dc.updateMyPreferences()..activeOrganizationId(organizationId);
-    await builder.execute();
+    await _api.patch('/me/preferences', {'activeOrganizationId': organizationId});
     SqlSyncBus.instance.notify('profile');
   }
 
   Future<void> setThemeMode(String uid, String themeMode) async {
-    final builder = _dc.updateMyPreferences()..themeMode(themeMode);
-    await builder.execute();
+    await _api.patch('/me/preferences', {'themeMode': themeMode});
     SqlSyncBus.instance.notify('profile');
   }
 

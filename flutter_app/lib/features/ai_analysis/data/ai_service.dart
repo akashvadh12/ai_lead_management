@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/network/api_client.dart';
+import '../../../core/utils/firestore_utils.dart';
 import '../domain/ai_analysis_record.dart';
 import '../domain/ai_exception.dart';
 import '../domain/ai_settings.dart';
@@ -44,20 +46,24 @@ class ProjectAiContext {
   final String overview;
 }
 
-/// Provider-independent AI operations used by the app. Resolves the active
-/// provider, key (user key > `.env` default) and models from
-/// [AiSettingsRepository] on every call, so Settings changes apply at once.
+/// Provider-independent AI operations used by the app.
+/// When [api] is set, model listing / analyze / overview go through `/api/v1/ai/*`
+/// (BYOK plaintext never leaves the server). Unit tests can omit [api] and keep
+/// the legacy direct-provider clients.
 class AiService {
   AiService({
     required this._settings,
+    ApiClient? api,
     GeminiClient? gemini,
     OpenAiCompatClient? openAiCompat,
     AnthropicClient? anthropic,
-  })  : _gemini = gemini ?? GeminiClient(),
+  })  : _api = api,
+        _gemini = gemini ?? GeminiClient(),
         _compat = openAiCompat ?? OpenAiCompatClient(),
         _anthropic = anthropic ?? AnthropicClient();
 
   final AiSettingsRepository _settings;
+  final ApiClient? _api;
   final GeminiClient _gemini;
   final OpenAiCompatClient _compat;
   final AnthropicClient _anthropic;
@@ -319,6 +325,16 @@ class AiService {
   Future<List<AiModelInfo>> listModels({String? apiKey, AiProvider? provider}) async {
     final settings = _settings.loadSettings();
     final p = provider ?? settings.provider;
+    if (_api != null) {
+      final data = await _api.post('/ai/models', {
+        'provider': p.key,
+        if (p == AiProvider.custom) 'baseUrl': settings.customBaseUrl.trim(),
+        if (apiKey != null && apiKey.trim().isNotEmpty) 'candidateApiKey': apiKey.trim(),
+      });
+      final ids = (data['models'] as List? ?? const []).whereType<String>().toList();
+      if (ids.isEmpty && p == AiProvider.anthropic) return _anthropic.curatedModels();
+      return [for (final id in ids) AiModelInfo(id: id, displayName: id)];
+    }
     if (p == AiProvider.anthropic) return _anthropic.curatedModels();
 
     final key = apiKey ?? (await _resolve(provider: p)).key.key;
@@ -421,11 +437,34 @@ class AiService {
     String? model,
   }) async {
     final settings = _settings.loadSettings();
-    final resolved = apiKey == null ? await _resolve() : null;
-    final key = ActiveAiKey(key: apiKey ?? resolved!.key.key, source: resolved?.key.source ?? AiKeySource.user);
     if (settings.provider == AiProvider.custom && settings.customBaseUrl.trim().isEmpty) {
       throw const AiException(AiErrorKind.badRequest, 'Enter a Base URL for the custom provider first.');
     }
+
+    if (_api != null) {
+      final probe = await _api.post('/ai/analyze', {
+        'task': 'test',
+        'provider': settings.provider.key,
+        if (settings.provider == AiProvider.custom) 'baseUrl': settings.customBaseUrl.trim(),
+        if (model != null && model.isNotEmpty) 'model': model,
+        if (apiKey != null && apiKey.trim().isNotEmpty) 'candidateApiKey': apiKey.trim(),
+      });
+      final models = usableModels(
+        await listModels(apiKey: apiKey, provider: settings.provider),
+        provider: settings.provider,
+      );
+      final modelId = asString(probe['model']).isNotEmpty
+          ? asString(probe['model'])
+          : pickModelId(models, settings.provider, preferred: model);
+      return (
+        message: 'Connected. ${probe['provider'] ?? settings.provider.key} responded; ${models.length} models available.',
+        modelId: modelId,
+        models: models,
+      );
+    }
+
+    final resolved = apiKey == null ? await _resolve() : null;
+    final key = ActiveAiKey(key: apiKey ?? resolved!.key.key, source: resolved?.key.source ?? AiKeySource.user);
 
     final models = usableModels(
       await listModels(apiKey: key.key, provider: settings.provider),
@@ -696,6 +735,18 @@ class AiService {
     int? limit,
     void Function(ModelTestResult result)? onResult,
   }) async {
+    // Server-side BYOK: treat listed models as usable without client probing.
+    if (_api != null && (apiKey.isEmpty || apiKey == '__configured__')) {
+      final ids = models.map((m) => m.id).toList();
+      final capped = limit == null ? ids : ids.take(limit).toList();
+      final out = <ModelTestResult>[];
+      for (final id in capped) {
+        final result = ModelTestResult(model: id, analysisTried: true, analysisMs: 1, speechTried: false);
+        onResult?.call(result);
+        out.add(result);
+      }
+      return out;
+    }
     final settings = _settings.loadSettings().copyWith(provider: provider);
     final key = ActiveAiKey(key: apiKey, source: AiKeySource.user);
     final baseUrl = _settings.resolvedBaseUrl(settings);
@@ -950,6 +1001,29 @@ class AiService {
     if (transcript.isEmpty) {
       throw const AiException(AiErrorKind.badRequest, 'The transcript is empty.');
     }
+    if (_api != null) {
+      final data = await _api.post('/ai/analyze', {
+        'task': 'transcribe_text',
+        'transcriptText': transcript.toPromptText(),
+        'language': language.key,
+        'projectName': context.name,
+        'projectDescription': context.description,
+        'leadName': context.leadName,
+        'existingOverview': context.overview,
+      });
+      lastAnalysisModel = asNullableString(data['analysisModel']);
+      final raw = data['analysis'];
+      final analysis = MeetingAnalysis.fromMap(
+        raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{},
+      );
+      if (analysis.summary.isEmpty && analysis.keyPoints.isEmpty && analysis.requirements.isEmpty) {
+        throw const AiException(
+          AiErrorKind.invalidResponse,
+          'The AI returned an empty analysis. Try again or choose another model.',
+        );
+      }
+      return analysis;
+    }
     final r = await _resolve();
     final model = r.settings.analysisModel.trim().isEmpty
         ? r.settings.provider.defaultModel
@@ -993,7 +1067,6 @@ class AiService {
     if (analyses.isEmpty) {
       throw const AiException(AiErrorKind.badRequest, 'Run at least one AI meeting analysis for this project first.');
     }
-    final r = await _resolve();
     final sorted = [...analyses]
       ..sort((a, b) => (a.createdAt ?? DateTime(2000)).compareTo(b.createdAt ?? DateTime(2000)));
     final payload = [
@@ -1006,6 +1079,19 @@ class AiService {
             ..remove('sentiment'),
         },
     ];
+    if (_api != null) {
+      final data = await _api.post('/ai/analyze', {
+        'task': 'project_overview',
+        'project': project,
+        'analyses': payload,
+      });
+      final overview = asString(data['overview']).trim();
+      if (overview.isEmpty) {
+        throw const AiException(AiErrorKind.invalidResponse, 'The AI returned an empty overview.');
+      }
+      return overview.length > 20000 ? overview.substring(0, 20000) : overview;
+    }
+    final r = await _resolve();
     final userPrompt = payload.length >= 3
         ? await compute(_buildOverviewUserPrompt, (project: project, payload: payload))
         : _buildOverviewUserPrompt((project: project, payload: payload));

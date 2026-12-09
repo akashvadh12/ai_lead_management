@@ -7,6 +7,8 @@ import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 export const updatePreferencesSchema = z.object({
   themeMode: z.enum(['system', 'light', 'dark']).optional(),
   activeOrganizationId: z.string().uuid().nullable().optional(),
+  name: z.string().trim().min(1).max(120).optional(),
+  phone: z.string().trim().max(40).optional(),
 });
 
 interface MeQueryResult {
@@ -154,11 +156,25 @@ export async function updateMyPreferences(
   if (input.activeOrganizationId !== undefined) {
     variables.activeOrganizationId = input.activeOrganizationId;
   }
+  if (input.name !== undefined) variables.name = input.name;
+  if (input.phone !== undefined) variables.phone = input.phone;
   await gqlWrite(
-    `mutation ServerUpdatePrefs($uid: String!, $themeMode: String, $activeOrganizationId: String) {
+    `mutation ServerUpdatePrefs(
+      $uid: String!
+      $themeMode: String
+      $activeOrganizationId: String
+      $name: String
+      $phone: String
+    ) {
       userProfile_update(
         key: { uid: $uid }
-        data: { themeMode: $themeMode, activeOrganizationId: $activeOrganizationId, updatedAt_expr: "request.time" }
+        data: {
+          themeMode: $themeMode
+          activeOrganizationId: $activeOrganizationId
+          name: $name
+          phone: $phone
+          updatedAt_expr: "request.time"
+        }
       )
     }`,
     variables,

@@ -1,99 +1,78 @@
-import 'dart:convert';
-
+import '../../../core/network/api_client.dart';
 import '../../../core/utils/firestore_utils.dart';
-import '../../../generated/dataconnect/default.dart';
 import '../../ai_analysis/data/ai_analysis_repository.dart';
 import '../../ai_analysis/domain/ai_analysis_record.dart';
 import '../../ai_analysis/domain/meeting_analysis.dart';
 import '../../ai_analysis/domain/transcript.dart';
 import '../domain/meeting.dart';
 
-/// Meetings stored in Firebase SQL Connect (`Meeting` table).
+/// Meetings via `/api/v1/organizations/{orgId}/meetings`.
 class MeetingRepository {
-  MeetingRepository([DefaultConnector? connector]) : _connector = connector;
+  MeetingRepository(this._api);
 
-  final DefaultConnector? _connector;
-  DefaultConnector get _dc => _connector ?? DefaultConnector.instance;
+  final ApiClient _api;
 
   static String _clip(String s, int max) => s.length > max ? s.substring(0, max) : s;
 
-  static Map<MeetingLanguage, Transcript> _decodeTranscripts(String? raw) {
-    final stored = decodeJsonMap(raw);
+  static String sourceToApi(MeetingSource source) => switch (source) {
+        MeetingSource.recording => 'recording',
+        MeetingSource.audio => 'upload',
+        MeetingSource.text => 'transcript',
+      };
+
+  static MeetingSource sourceFromApi(String? key) => switch (key) {
+        'upload' || 'audio' => MeetingSource.audio,
+        'transcript' || 'text' => MeetingSource.text,
+        _ => MeetingSource.recording,
+      };
+
+  static Map<MeetingLanguage, Transcript> _decodeTranscripts(dynamic raw) {
+    final stored = raw is Map
+        ? Map<String, dynamic>.from(raw)
+        : decodeJsonMap(raw is String ? raw : null);
     return {
       for (final l in transcriptLanguages)
         if (stored[l.key] is Map) l: Transcript.fromMap(Map<String, dynamic>.from(stored[l.key] as Map)),
     };
   }
 
-  Meeting _fromOrgRow(ListOrgMeetingsMeetings m) {
-    final tMap = decodeJsonMap(m.transcriptJson);
-    final aMap = decodeJsonMap(m.analysisJson);
+  Meeting _fromMap(Map<String, dynamic> m) {
+    final tMap = m['transcript'] is Map
+        ? Map<String, dynamic>.from(m['transcript'] as Map)
+        : decodeJsonMap(m['transcriptJson'] as String?);
+    final aMap = m['analysis'] is Map
+        ? Map<String, dynamic>.from(m['analysis'] as Map)
+        : decodeJsonMap(m['analysisJson'] as String?);
     return Meeting(
-      id: m.id,
-      organizationId: m.organizationId,
-      title: m.title,
-      status: MeetingStatus.fromKey(m.status),
-      source: MeetingSource.fromKey(m.source),
-      language: MeetingLanguage.fromKey(m.language),
-      durationSeconds: m.durationSeconds,
+      id: asString(m['id']),
+      organizationId: asString(m['organizationId']),
+      title: asString(m['title'], 'Meeting'),
+      status: MeetingStatus.fromKey(asString(m['status'])),
+      source: sourceFromApi(asString(m['source'])),
+      language: MeetingLanguage.fromKey(asString(m['language'])),
+      durationSeconds: (m['durationSeconds'] as num?)?.toInt() ?? 0,
       link: MeetingLink(
-        leadId: m.leadId,
-        leadName: m.leadName,
-        projectId: m.projectId,
-        projectName: m.projectName,
+        leadId: asNullableString(m['leadId']),
+        leadName: asString(m['leadName']),
+        projectId: asNullableString(m['projectId']),
+        projectName: asString(m['projectName']),
       ),
-      analysisId: m.analysisId,
-      summary: m.summary,
-      errorMessage: m.errorMessage,
+      analysisId: asNullableString(m['analysisId']),
+      summary: asString(m['summary']),
+      errorMessage: asString(m['errorMessage']),
       transcript: tMap.isEmpty ? null : Transcript.fromMap(tMap),
-      transcripts: _decodeTranscripts(m.transcriptsJson),
+      transcripts: _decodeTranscripts(m['transcripts'] ?? m['transcriptsJson']),
       analysis: aMap.isEmpty ? null : MeetingAnalysis.fromMap(aMap),
-      transcriptionModel: m.transcriptionModel,
-      analysisModel: m.analysisModel,
-      audioStoragePath: m.audioStoragePath,
-      audioFileName: m.audioFileName,
-      audioMimeType: m.audioMimeType,
-      audioBytes: m.audioBytes,
-      createdBy: m.createdBy,
-      createdByName: m.createdByName,
-      createdAt: m.createdAt.toDateTime(),
-      updatedAt: m.updatedAt.toDateTime(),
-    );
-  }
-
-  Meeting _fromSingleRow(GetMeetingMeeting m) {
-    final tMap = decodeJsonMap(m.transcriptJson);
-    final aMap = decodeJsonMap(m.analysisJson);
-    return Meeting(
-      id: m.id,
-      organizationId: m.organizationId,
-      title: m.title,
-      status: MeetingStatus.fromKey(m.status),
-      source: MeetingSource.fromKey(m.source),
-      language: MeetingLanguage.fromKey(m.language),
-      durationSeconds: m.durationSeconds,
-      link: MeetingLink(
-        leadId: m.leadId,
-        leadName: m.leadName,
-        projectId: m.projectId,
-        projectName: m.projectName,
-      ),
-      analysisId: m.analysisId,
-      summary: m.summary,
-      errorMessage: m.errorMessage,
-      transcript: tMap.isEmpty ? null : Transcript.fromMap(tMap),
-      transcripts: _decodeTranscripts(m.transcriptsJson),
-      analysis: aMap.isEmpty ? null : MeetingAnalysis.fromMap(aMap),
-      transcriptionModel: m.transcriptionModel,
-      analysisModel: m.analysisModel,
-      audioStoragePath: m.audioStoragePath,
-      audioFileName: m.audioFileName,
-      audioMimeType: m.audioMimeType,
-      audioBytes: m.audioBytes,
-      createdBy: m.createdBy,
-      createdByName: m.createdByName,
-      createdAt: m.createdAt.toDateTime(),
-      updatedAt: m.updatedAt.toDateTime(),
+      transcriptionModel: asNullableString(m['transcriptionModel']),
+      analysisModel: asNullableString(m['analysisModel']),
+      audioStoragePath: asNullableString(m['audioStoragePath']),
+      audioFileName: asNullableString(m['audioFileName']),
+      audioMimeType: asNullableString(m['audioMimeType']),
+      audioBytes: (m['audioBytes'] as num?)?.toInt(),
+      createdBy: asString(m['createdBy']),
+      createdByName: asString(m['createdByName']),
+      createdAt: asDateTime(m['createdAt']),
+      updatedAt: asDateTime(m['updatedAt']),
     );
   }
 
@@ -104,20 +83,24 @@ class MeetingRepository {
     int limit = 50,
   }) =>
       watchSql<List<Meeting>>(() async {
-        final res = await _dc.listOrgMeetings(organizationId: orgId).execute();
-        return res.data.meetings
-            .map(_fromOrgRow)
+        final data = await _api.get('/organizations/$orgId/meetings', query: {'limit': '$limit'});
+        return (data['items'] as List? ?? const [])
+            .whereType<Map>()
+            .map((m) => _fromMap(Map<String, dynamic>.from(m)))
             .where((m) => canViewAll || m.createdBy == uid)
-            .take(limit)
             .toList();
       }, const ['meetings']);
 
   Stream<Meeting?> watchMeeting(String orgId, String meetingId) => watchSql<Meeting?>(() async {
-        final res = await _dc.getMeeting(id: meetingId).execute();
-        final row = res.data.meeting;
-        if (row == null || row.organizationId != orgId) return null;
-        return _fromSingleRow(row);
+        final data = await _api.get('/organizations/$orgId/meetings/$meetingId');
+        if (asString(data['id']).isEmpty) return null;
+        return _fromMap(data);
       }, const ['meetings']);
+
+  Future<Meeting> getMeeting(String orgId, String meetingId) async {
+    final data = await _api.get('/organizations/$orgId/meetings/$meetingId');
+    return _fromMap(data);
+  }
 
   Future<String> create({
     required String orgId,
@@ -132,32 +115,31 @@ class MeetingRepository {
     MeetingStatus status = MeetingStatus.processing,
   }) async {
     final cleanTitle = title.trim().isEmpty ? 'Meeting' : title.trim();
-    final builder = _dc.createMeeting(
-      organizationId: orgId,
-      leadName: link.leadName,
-      projectName: link.projectName,
-      title: _clip(cleanTitle, 200),
-      status: status.key,
-      source: source.key,
-      language: language.key,
-      durationSeconds: durationSeconds,
-      provider: 'gemini',
-      createdByName: _clip(userName, 200),
-    )
-      ..leadId(link.leadId)
-      ..projectId(link.projectId)
-      ..transcriptJson(transcript == null ? null : jsonEncode(AiAnalysisRepository.transcriptForStorage(transcript)));
-
-    final res = await builder.execute();
+    final res = await _api.post('/organizations/$orgId/meetings', {
+      'title': _clip(cleanTitle, 200),
+      'source': sourceToApi(source),
+      'language': language.key,
+      'durationSeconds': durationSeconds,
+      'leadId': link.leadId,
+      'leadName': link.leadName,
+      'projectId': link.projectId,
+      'projectName': link.projectName,
+      if (transcript != null) 'transcript': AiAnalysisRepository.transcriptForStorage(transcript),
+      'provider': 'gemini',
+    });
+    // Align client status if caller wants processing immediately.
+    if (status == MeetingStatus.processing && asString(res['status']) != MeetingStatus.processing.key) {
+      await markProcessing(orgId: orgId, meetingId: asString(res['id']), uid: uid);
+    }
     SqlSyncBus.instance.notify('meetings');
-    return res.data.meeting_insert.id;
+    return asString(res['id']);
   }
 
   Future<void> markProcessing({required String orgId, required String meetingId, required String uid}) async {
-    final builder = _dc.updateMeeting(id: meetingId)
-      ..status(MeetingStatus.processing.key)
-      ..errorMessage('');
-    await builder.execute();
+    await _api.patch('/organizations/$orgId/meetings/$meetingId', {
+      'status': MeetingStatus.processing.key,
+      'errorMessage': '',
+    });
     SqlSyncBus.instance.notify('meetings');
   }
 
@@ -170,12 +152,7 @@ class MeetingRepository {
     required String mimeType,
     required int bytes,
   }) async {
-    final builder = _dc.updateMeeting(id: meetingId)
-      ..audioStoragePath(_clip(storagePath, 500))
-      ..audioFileName(_clip(fileName, 300))
-      ..audioMimeType(_clip(mimeType, 100))
-      ..audioBytes(bytes);
-    await builder.execute();
+    // Metadata is confirmed via signed-upload confirm endpoint.
     SqlSyncBus.instance.notify('meetings');
   }
 
@@ -190,19 +167,17 @@ class MeetingRepository {
     String? analysisId,
     Map<MeetingLanguage, Transcript>? transcripts,
   }) async {
-    final builder = _dc.updateMeeting(id: meetingId)
-      ..status(MeetingStatus.completed.key)
-      ..transcriptJson(jsonEncode(AiAnalysisRepository.transcriptForStorage(transcript)))
-      ..analysisJson(jsonEncode(analysis.toMap()))
-      ..summary(_clip(analysis.summary, 4000))
-      ..errorMessage('')
-      ..transcriptionModel(transcriptionModel)
-      ..analysisModel(analysisModel)
-      ..analysisId(analysisId);
-    if (transcripts != null) {
-      builder.transcriptsJson(jsonEncode(transcriptsForStorage(transcripts)));
-    }
-    await builder.execute();
+    await _api.patch('/organizations/$orgId/meetings/$meetingId', {
+      'status': MeetingStatus.completed.key,
+      'transcript': AiAnalysisRepository.transcriptForStorage(transcript),
+      'analysis': analysis.toMap(),
+      'summary': _clip(analysis.summary, 4000),
+      'errorMessage': '',
+      'transcriptionModel': transcriptionModel,
+      'analysisModel': analysisModel,
+      'analysisId': analysisId,
+      if (transcripts != null) 'transcripts': transcriptsForStorage(transcripts),
+    });
     SqlSyncBus.instance.notify('meetings');
   }
 
@@ -225,20 +200,20 @@ class MeetingRepository {
     required Transcript primary,
     String? transcriptionModel,
   }) async {
-    final builder = _dc.updateMeeting(id: meetingId)
-      ..transcriptJson(jsonEncode(AiAnalysisRepository.transcriptForStorage(primary)))
-      ..transcriptsJson(jsonEncode(transcriptsForStorage(transcripts)))
-      ..transcriptionModel(transcriptionModel)
-      ..errorMessage('');
-    await builder.execute();
+    await _api.patch('/organizations/$orgId/meetings/$meetingId', {
+      'transcript': AiAnalysisRepository.transcriptForStorage(primary),
+      'transcripts': transcriptsForStorage(transcripts),
+      'transcriptionModel': transcriptionModel,
+      'errorMessage': '',
+    });
     SqlSyncBus.instance.notify('meetings');
   }
 
   Future<void> markRecorded({required String orgId, required String meetingId, required String uid, String message = ''}) async {
-    final builder = _dc.updateMeeting(id: meetingId)
-      ..status(MeetingStatus.recorded.key)
-      ..errorMessage(message);
-    await builder.execute();
+    await _api.patch('/organizations/$orgId/meetings/$meetingId', {
+      'status': MeetingStatus.recorded.key,
+      'errorMessage': message,
+    });
     SqlSyncBus.instance.notify('meetings');
   }
 
@@ -248,17 +223,17 @@ class MeetingRepository {
     required String uid,
     required String message,
   }) async {
-    final builder = _dc.updateMeeting(id: meetingId)
-      ..status(MeetingStatus.failed.key)
-      ..errorMessage(_clip(message, 1000));
-    await builder.execute();
+    await _api.patch('/organizations/$orgId/meetings/$meetingId', {
+      'status': MeetingStatus.failed.key,
+      'errorMessage': _clip(message, 1000),
+    });
     SqlSyncBus.instance.notify('meetings');
   }
 
   Future<void> rename({required String orgId, required String meetingId, required String uid, required String title}) async {
-    final builder = _dc.updateMeeting(id: meetingId)
-      ..title(_clip(title.trim().isEmpty ? 'Meeting' : title.trim(), 200));
-    await builder.execute();
+    await _api.patch('/organizations/$orgId/meetings/$meetingId', {
+      'title': _clip(title.trim().isEmpty ? 'Meeting' : title.trim(), 200),
+    });
     SqlSyncBus.instance.notify('meetings');
   }
 
@@ -269,18 +244,35 @@ class MeetingRepository {
     required MeetingLink link,
     String? analysisId,
   }) async {
-    final builder = _dc.updateMeeting(id: meetingId)
-      ..leadId(link.leadId)
-      ..leadName(link.leadName)
-      ..projectId(link.projectId)
-      ..projectName(link.projectName)
-      ..analysisId(analysisId);
-    await builder.execute();
+    await _api.patch('/organizations/$orgId/meetings/$meetingId', {
+      'leadId': link.leadId,
+      'leadName': link.leadName,
+      'projectId': link.projectId,
+      'projectName': link.projectName,
+      'analysisId': analysisId,
+    });
     SqlSyncBus.instance.notify('meetings');
   }
 
   Future<void> delete(String orgId, String meetingId) async {
-    await _dc.deleteMeeting(id: meetingId).execute();
+    await _api.delete('/organizations/$orgId/meetings/$meetingId');
     SqlSyncBus.instance.notify('meetings');
   }
+
+  /// Enqueue async worker and return job payload.
+  Future<Map<String, dynamic>> enqueueProcess({
+    required String orgId,
+    required String meetingId,
+    String? idempotencyKey,
+  }) =>
+      _api.post('/organizations/$orgId/meetings/$meetingId/process', {
+        if (idempotencyKey != null) 'idempotencyKey': idempotencyKey,
+      });
+
+  Future<Map<String, dynamic>> getJob({
+    required String orgId,
+    required String meetingId,
+    required String jobId,
+  }) =>
+      _api.get('/organizations/$orgId/meetings/$meetingId/jobs/$jobId');
 }

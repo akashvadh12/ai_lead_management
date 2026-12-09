@@ -1,6 +1,5 @@
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -19,8 +18,7 @@ import '../../features/meetings/data/meeting_storage_service.dart';
 import '../../features/organizations/data/organization_repository.dart';
 import '../../features/projects/data/project_repository.dart';
 import '../../features/team/data/team_repository.dart';
-import '../../generated/dataconnect/default.dart';
-import 'callable_client.dart';
+import '../network/api_client.dart';
 
 class AppDependencies {
   AppDependencies({
@@ -37,36 +35,43 @@ class AppDependencies {
     required this.meetings,
     required this.meetingAudio,
     required this.meetingStorage,
+    required this.api,
   });
 
   static Future<AppDependencies> firebase() async {
     final auth = FirebaseAuth.instance;
-    final connector = DefaultConnector.instance;
-    final callable = FirebaseCallableClient(
-      FirebaseFunctions.instanceFor(region: AppConfig.functionsRegion),
+    final api = ApiClient(
+      baseUrl: AppConfig.resolvedApiBaseUrl(isAndroid: defaultTargetPlatform == TargetPlatform.android),
+      tokenProvider: ({bool forceRefresh = false}) async {
+        final user = auth.currentUser;
+        if (user == null) return null;
+        return user.getIdToken(forceRefresh);
+      },
     );
-    final aiSettings = AiSettingsRepository(callable: callable, connector: connector);
+    final aiSettings = AiSettingsRepository(api: api);
     if (auth.currentUser != null) {
       await aiSettings.syncFromSql();
     }
-    final ai = AiService(settings: aiSettings);
+    final ai = AiService(settings: aiSettings, api: api);
     return AppDependencies(
-      auth: AuthRepository(auth, connector),
-      organizations: OrganizationRepository(callable, connector),
-      team: TeamRepository(callable, connector),
-      leads: LeadRepository(callable, connector),
-      projects: ProjectRepository(callable, connector),
-      activity: ActivityRepository(connector),
-      dashboard: DashboardRepository(connector),
+      api: api,
+      auth: AuthRepository(auth, api),
+      organizations: OrganizationRepository(api),
+      team: TeamRepository(api),
+      leads: LeadRepository(api),
+      projects: ProjectRepository(api),
+      activity: ActivityRepository(api),
+      dashboard: DashboardRepository(api),
       aiSettings: aiSettings,
       ai: ai,
-      aiAnalyses: AiAnalysisRepository(connector),
-      meetings: MeetingRepository(connector),
+      aiAnalyses: AiAnalysisRepository(api),
+      meetings: MeetingRepository(api),
       meetingAudio: MeetingAudioStore(),
-      meetingStorage: MeetingStorageService(FirebaseStorage.instance),
+      meetingStorage: MeetingStorageService(api),
     );
   }
 
+  final ApiClient api;
   final AuthRepository auth;
   final OrganizationRepository organizations;
   final TeamRepository team;
@@ -86,6 +91,7 @@ class AppDependencies {
 
   Widget provide({required Widget child}) => MultiRepositoryProvider(
     providers: [
+      RepositoryProvider.value(value: api),
       RepositoryProvider.value(value: auth),
       RepositoryProvider.value(value: organizations),
       RepositoryProvider.value(value: team),

@@ -1,16 +1,16 @@
+import '../../../core/errors/app_exception.dart';
+import '../../../core/utils/firestore_utils.dart';
 import '../../ai_analysis/data/ai_analysis_repository.dart';
 import '../../ai_analysis/data/ai_service.dart';
 import '../../ai_analysis/domain/ai_analysis_record.dart';
+import '../../ai_analysis/domain/ai_exception.dart';
 import '../../ai_analysis/domain/meeting_analysis.dart';
 import '../../ai_analysis/domain/transcript.dart';
-import '../../../core/errors/app_exception.dart';
-import '../../ai_analysis/domain/ai_exception.dart';
 import '../domain/meeting.dart';
 import 'meeting_repository.dart';
 
-/// Runs Gemini on a saved meeting: transcription (audio) → meeting analysis →
-/// save results on the meeting → copy to the linked project's AI analyses.
-/// On failure the meeting is marked `failed` with a readable message.
+/// Enqueues server-side meeting processing (`/process`) and polls job status.
+/// Text-only runs attach the transcript first, then reuse the same worker path.
 class MeetingProcessor {
   MeetingProcessor({required this.ai, required this.meetings, required this.analyses});
 
@@ -32,45 +32,27 @@ class MeetingProcessor {
     void Function(AiProgress progress)? onProgress,
   }) async {
     try {
-      final Transcript text;
+      onProgress?.call(AiProgress.preparing);
       if (audio != null) {
-        text = await ai.transcribeAudio(audio, language: language, onProgress: onProgress);
+        onProgress?.call(AiProgress.uploading);
       } else if (transcript != null && !transcript.isEmpty) {
-        text = transcript;
+        await meetings.saveTranscripts(
+          orgId: orgId,
+          meetingId: meetingId,
+          uid: uid,
+          transcripts: {language == MeetingLanguage.auto ? MeetingLanguage.english : language: transcript},
+          primary: transcript,
+        );
       } else {
         throw const AppException('There is nothing to analyse in this meeting.');
       }
-      onProgress?.call(AiProgress.analyzing);
-      final analysis = await ai.analyzeTranscript(text, language: language, context: context);
+
+      onProgress?.call(AiProgress.processing);
+      await meetings.markProcessing(orgId: orgId, meetingId: meetingId, uid: uid);
+      await _enqueueAndWait(orgId: orgId, meetingId: meetingId, onProgress: onProgress);
       onProgress?.call(AiProgress.saving);
-      final transcriptionModel = audio != null ? ai.lastTranscriptionModel : null;
-      final analysisModel = ai.lastAnalysisModel ?? '';
-      final analysisId = link.hasProject
-          ? await saveToProject(
-              orgId: orgId,
-              uid: uid,
-              userName: userName,
-              title: title,
-              language: language,
-              link: link,
-              source: audio != null ? AiSourceType.audio : AiSourceType.text,
-              sourceFileName: audio?.fileName ?? '',
-              transcript: text,
-              analysis: analysis,
-              transcriptionModel: transcriptionModel,
-              analysisModel: analysisModel,
-            )
-          : null;
-      await meetings.saveResults(
-        orgId: orgId,
-        meetingId: meetingId,
-        uid: uid,
-        transcript: text,
-        analysis: analysis,
-        transcriptionModel: transcriptionModel,
-        analysisModel: analysisModel.isEmpty ? 'gemini' : analysisModel,
-        analysisId: analysisId,
-      );
+      SqlSyncBus.instance.notify('meetings');
+      SqlSyncBus.instance.notify('analyses');
     } catch (e) {
       try {
         await meetings.markFailed(orgId: orgId, meetingId: meetingId, uid: uid, message: describeAiError(e));
@@ -79,11 +61,6 @@ class MeetingProcessor {
     }
   }
 
-  /// Transcribes a saved recording in each of [languages] (one upload) and
-  /// stores a transcript per language. When the meeting has no analysis yet,
-  /// the English transcript (or the first available) is analysed once and,
-  /// for a linked project, copied to its AI analyses. Re-transcribing a
-  /// meeting that already has an analysis only replaces the transcripts.
   Future<void> transcribeMeeting({
     required String orgId,
     required String meetingId,
@@ -100,53 +77,15 @@ class MeetingProcessor {
     void Function(MeetingLanguage language)? onLanguage,
   }) async {
     try {
-      final fresh = await ai.transcribeAudioLanguages(audio, languages, onProgress: onProgress, onLanguage: onLanguage);
-      final transcriptionModel = ai.lastTranscriptionModel;
-      final all = {...existingTranscripts, ...fresh};
-      final primary = all[MeetingLanguage.english] ?? all.values.first;
-      if (existingAnalysis != null) {
-        onProgress?.call(AiProgress.saving);
-        await meetings.saveTranscripts(
-          orgId: orgId,
-          meetingId: meetingId,
-          uid: uid,
-          transcripts: all,
-          primary: primary,
-          transcriptionModel: transcriptionModel,
-        );
-        return;
+      onProgress?.call(AiProgress.processing);
+      for (final language in languages) {
+        onLanguage?.call(language);
       }
-      onProgress?.call(AiProgress.analyzing);
-      final analysis = await ai.analyzeTranscript(primary, language: MeetingLanguage.english, context: context);
+      await meetings.markProcessing(orgId: orgId, meetingId: meetingId, uid: uid);
+      await _enqueueAndWait(orgId: orgId, meetingId: meetingId, onProgress: onProgress);
       onProgress?.call(AiProgress.saving);
-      final analysisModel = ai.lastAnalysisModel ?? '';
-      final analysisId = link.hasProject
-          ? await saveToProject(
-              orgId: orgId,
-              uid: uid,
-              userName: userName,
-              title: title,
-              language: MeetingLanguage.english,
-              link: link,
-              source: AiSourceType.audio,
-              sourceFileName: audio.fileName,
-              transcript: primary,
-              analysis: analysis,
-              transcriptionModel: transcriptionModel,
-              analysisModel: analysisModel,
-            )
-          : null;
-      await meetings.saveResults(
-        orgId: orgId,
-        meetingId: meetingId,
-        uid: uid,
-        transcript: primary,
-        transcripts: all,
-        analysis: analysis,
-        transcriptionModel: transcriptionModel,
-        analysisModel: analysisModel.isEmpty ? 'gemini' : analysisModel,
-        analysisId: analysisId,
-      );
+      SqlSyncBus.instance.notify('meetings');
+      SqlSyncBus.instance.notify('analyses');
     } catch (e) {
       if (existingAnalysis == null) {
         try {
@@ -157,8 +96,40 @@ class MeetingProcessor {
     }
   }
 
-  /// Saves the meeting results as an AI analysis under the linked project
-  /// (feeds the project overview). Returns the analysis id.
+  Future<void> _enqueueAndWait({
+    required String orgId,
+    required String meetingId,
+    void Function(AiProgress progress)? onProgress,
+  }) async {
+    final enqueued = await meetings.enqueueProcess(orgId: orgId, meetingId: meetingId);
+    final job = enqueued['job'];
+    final jobId = job is Map ? (job['id'] as String?) : null;
+    if (jobId == null || jobId.isEmpty) {
+      throw const AppException('Processing job was not created.');
+    }
+
+    const pollEvery = Duration(seconds: 2);
+    const timeout = Duration(minutes: 15);
+    final started = DateTime.now();
+    while (true) {
+      if (DateTime.now().difference(started) > timeout) {
+        throw const AppException('Meeting processing timed out. Check the meeting status and try again.');
+      }
+      final status = await meetings.getJob(orgId: orgId, meetingId: meetingId, jobId: jobId);
+      final state = (status['status'] as String? ?? '').toLowerCase();
+      if (state == 'completed' || state == 'succeeded' || state == 'done') {
+        return;
+      }
+      if (state == 'failed' || state == 'error') {
+        final msg = (status['errorMessage'] as String?)?.trim();
+        throw AppException(msg == null || msg.isEmpty ? 'Meeting processing failed.' : msg);
+      }
+      onProgress?.call(AiProgress.analyzing);
+      await Future<void>.delayed(pollEvery);
+    }
+  }
+
+  /// Analyses are now created by the async worker; kept for API compatibility.
   Future<String> saveToProject({
     required String orgId,
     required String uid,

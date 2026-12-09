@@ -146,8 +146,9 @@ class _MeetingViewState extends State<_MeetingView> {
         final storage = context.read<MeetingStorageService>();
         setState(() => _retrying = AiProgress.preparing);
         final saved = await storage.downloadToLocal(
-          storagePath: m.audioStoragePath!,
+          orgId: m.organizationId,
           meetingId: m.id,
+          storagePath: m.audioStoragePath!,
           audioStore: store,
           fileName: m.audioFileName,
           durationSeconds: m.durationSeconds,
@@ -458,6 +459,7 @@ class _MeetingViewState extends State<_MeetingView> {
             )
           else if (audioFlow) ...[
             MeetingAudioPlayer(
+              orgId: m.organizationId,
               meetingId: m.id,
               defaultName: m.title,
               audioStoragePath: m.audioStoragePath,

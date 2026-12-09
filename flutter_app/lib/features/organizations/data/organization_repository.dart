@@ -1,101 +1,106 @@
 import '../../../core/errors/app_exception.dart';
-import '../../../core/firebase/callable_client.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/utils/firestore_utils.dart';
-import '../../../generated/dataconnect/default.dart';
 import '../domain/invitation.dart';
 import '../domain/membership.dart';
 import '../domain/org_member.dart';
 import '../domain/organization.dart';
 
-/// Organization data access backed by Firebase SQL Connect + Cloud Functions.
+/// Organization data access via `/api/v1`.
 class OrganizationRepository {
-  OrganizationRepository(this._callable, [DefaultConnector? connector]) : _connector = connector;
+  OrganizationRepository(this._api);
 
-  final CallableClient _callable;
-  final DefaultConnector? _connector;
+  final ApiClient _api;
 
-  DefaultConnector get _dc => _connector ?? DefaultConnector.instance;
+  Organization _orgFromMap(Map<String, dynamic> o) {
+    final rawRoleMap = o['rolePermissions'] is Map
+        ? Map<String, dynamic>.from(o['rolePermissions'] as Map)
+        : decodeJsonMap(o['rolePermissionsJson'] as String?);
+    final rolePerms = <String, List<String>>{};
+    rawRoleMap.forEach((key, value) {
+      rolePerms[key] = asStringList(value);
+    });
+    return Organization(
+      id: asString(o['id']),
+      name: asString(o['name']),
+      slug: asString(o['slug']),
+      ownerId: asString(o['ownerId']),
+      description: asString(o['description']),
+      industry: asString(o['industry']),
+      website: asString(o['website']),
+      phone: asString(o['phone']),
+      address: asString(o['address']),
+      logoUrl: asNullableString(o['logoUrl']),
+      plan: asString(o['plan'], 'free'),
+      status: asString(o['status'], 'active'),
+      memberCount: (o['memberCount'] as num?)?.toInt() ?? 0,
+      maxMembers: (o['maxMembers'] as num?)?.toInt() ?? 25,
+      rolePermissions: rolePerms,
+      createdAt: asDateTime(o['createdAt']),
+      updatedAt: asDateTime(o['updatedAt']),
+    );
+  }
 
   Stream<List<Membership>> watchMemberships(String uid) => watchSql<List<Membership>>(() async {
-        final res = await _dc.listMyMemberships().execute();
-        final list = res.data.organizationMembers
-            .map(
-              (m) => Membership(
-                organizationId: m.organization.id,
-                organizationName: m.organization.name,
-                role: OrgRole.fromKey(m.role),
-                status: m.status,
-                joinedAt: m.joinedAt.toDateTime(),
-              ),
-            )
+        final data = await _api.get('/me');
+        final list = (data['memberships'] as List? ?? const [])
+            .whereType<Map>()
+            .map((m) {
+              final map = Map<String, dynamic>.from(m);
+              return Membership(
+                organizationId: asString(map['organizationId']),
+                organizationName: asString(map['organizationName']),
+                role: OrgRole.fromKey(asString(map['role'])),
+                status: asString(map['status'], 'active'),
+                joinedAt: asDateTime(map['joinedAt']),
+              );
+            })
             .toList()
           ..sort((a, b) => a.organizationName.toLowerCase().compareTo(b.organizationName.toLowerCase()));
         return list;
       }, const ['organizations', 'team']);
 
   Stream<Organization?> watchOrganization(String orgId) => watchSql<Organization?>(() async {
-        final res = await _dc.getOrganization(id: orgId).execute();
-        final o = res.data.organization;
-        if (o == null) return null;
-        final rawRoleMap = decodeJsonMap(o.rolePermissionsJson);
-        final rolePerms = <String, List<String>>{};
-        rawRoleMap.forEach((key, value) {
-          rolePerms[key] = asStringList(value);
-        });
-        return Organization(
-          id: o.id,
-          name: o.name,
-          slug: o.slug,
-          ownerId: o.ownerId,
-          description: o.description,
-          industry: o.industry,
-          website: o.website,
-          phone: o.phone,
-          address: o.address,
-          logoUrl: o.logoUrl,
-          plan: o.plan,
-          status: o.status,
-          memberCount: o.memberCount,
-          maxMembers: o.maxMembers,
-          rolePermissions: rolePerms,
-          createdAt: o.createdAt.toDateTime(),
-          updatedAt: o.updatedAt.toDateTime(),
-        );
+        final data = await _api.get('/organizations/$orgId');
+        return _orgFromMap(data);
       }, const ['organizations']);
 
   Stream<OrgMember?> watchMember(String orgId, String uid) => watchSql<OrgMember?>(() async {
-        final res = await _dc.getMyOrgMember(organizationId: orgId).execute();
-        final m = res.data.organizationMember;
-        if (m == null) return null;
+        final data = await _api.get('/organizations/$orgId');
+        final membership = data['membership'];
+        if (membership is! Map) return null;
+        final m = Map<String, dynamic>.from(membership);
         return OrgMember(
-          userId: m.userUid,
-          name: m.name,
-          email: m.email,
-          role: OrgRole.fromKey(m.role),
-          permissions: decodeStringList(m.permissionsJson),
-          status: m.status,
-          invitedBy: m.invitedBy,
-          joinedAt: m.joinedAt.toDateTime(),
+          userId: uid,
+          name: '',
+          email: '',
+          role: OrgRole.fromKey(asString(m['role'])),
+          permissions: asStringList(m['permissions']),
+          status: asString(m['status'], 'active'),
+          invitedBy: null,
+          joinedAt: null,
         );
       }, const ['organizations', 'team']);
 
   Stream<List<Invitation>> watchMyInvitations(String email) => watchSql<List<Invitation>>(() async {
-        final res = await _dc.listMyPendingInvitations().execute();
-        return res.data.invitations
-            .map(
-              (i) => Invitation(
-                id: i.id,
-                organizationId: i.organizationId,
-                organizationName: i.organizationName,
-                email: i.email,
-                role: OrgRole.fromKey(i.role),
-                status: i.status,
-                invitedByName: i.invitedByName,
-                createdAt: i.createdAt.toDateTime(),
-                expiresAt: i.expiresAt.toDateTime(),
-              ),
-            )
+        final data = await _api.get('/me');
+        return (data['pendingInvitations'] as List? ?? const [])
+            .whereType<Map>()
+            .map((i) {
+              final map = Map<String, dynamic>.from(i);
+              return Invitation(
+                id: asString(map['id']),
+                organizationId: asString(map['organizationId']),
+                organizationName: asString(map['organizationName']),
+                email: asString(map['email']),
+                role: OrgRole.fromKey(asString(map['role'])),
+                status: asString(map['status'], 'pending'),
+                invitedByName: asString(map['invitedByName']),
+                createdAt: asDateTime(map['createdAt']),
+                expiresAt: asDateTime(map['expiresAt']),
+              );
+            })
             .where((i) => i.isPending)
             .toList();
       }, const ['organizations', 'team']);
@@ -112,7 +117,7 @@ class OrganizationRepository {
     if (trimmedName.isEmpty) {
       throw const AppException('Organization name is required.');
     }
-    final res = await _callable.call('createOrganization', {
+    final res = await _api.post('/organizations', {
       'name': trimmedName,
       'industry': industry.trim(),
       'website': website.trim(),
@@ -122,7 +127,7 @@ class OrganizationRepository {
     });
     SqlSyncBus.instance.notify('organizations');
     SqlSyncBus.instance.notify('profile');
-    return (res['organizationId'] as String?) ?? '';
+    return asString(res['id']);
   }
 
   Future<void> updateProfile({
@@ -135,35 +140,26 @@ class OrganizationRepository {
     required String address,
     required String description,
   }) async {
-    await _dc
-        .updateOrganizationProfile(
-          id: orgId,
-          name: name.trim(),
-          industry: industry.trim(),
-          website: website.trim(),
-          phone: phone.trim(),
-          address: address.trim(),
-          description: description.trim(),
-        )
-        .execute();
+    await _api.patch('/organizations/$orgId', {
+      'name': name.trim(),
+      'industry': industry.trim(),
+      'website': website.trim(),
+      'phone': phone.trim(),
+      'address': address.trim(),
+      'description': description.trim(),
+    });
     SqlSyncBus.instance.notify('organizations');
   }
 
   Future<void> acceptInvitation(Invitation invitation) async {
-    await _callable.call('acceptInvitation', {
-      'organizationId': invitation.organizationId,
-      'invitationId': invitation.id,
-    });
+    await _api.post('/invitations/${invitation.id}/accept');
     SqlSyncBus.instance.notify('organizations');
     SqlSyncBus.instance.notify('team');
     SqlSyncBus.instance.notify('profile');
   }
 
   Future<void> declineInvitation(Invitation invitation) async {
-    await _callable.call('declineInvitation', {
-      'organizationId': invitation.organizationId,
-      'invitationId': invitation.id,
-    });
+    await _api.post('/invitations/${invitation.id}/decline');
     SqlSyncBus.instance.notify('organizations');
   }
 }

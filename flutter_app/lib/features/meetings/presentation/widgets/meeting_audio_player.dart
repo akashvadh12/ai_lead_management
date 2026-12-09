@@ -16,12 +16,14 @@ import 'meeting_ui.dart';
 class MeetingAudioPlayer extends StatefulWidget {
   const MeetingAudioPlayer({
     super.key,
+    required this.orgId,
     required this.meetingId,
     required this.defaultName,
     this.audioStoragePath,
     this.audioFileName,
     this.durationSeconds = 0,
   });
+  final String orgId;
   final String meetingId;
   final String defaultName;
   final String? audioStoragePath;
@@ -57,8 +59,9 @@ class _MeetingAudioPlayerState extends State<MeetingAudioPlayer> {
     if (info == null && widget.audioStoragePath != null && widget.audioStoragePath!.isNotEmpty && storage != null) {
       try {
         info = await storage.downloadToLocal(
-          storagePath: widget.audioStoragePath!,
+          orgId: widget.orgId,
           meetingId: widget.meetingId,
+          storagePath: widget.audioStoragePath!,
           audioStore: store,
           fileName: widget.audioFileName,
           durationSeconds: widget.durationSeconds,

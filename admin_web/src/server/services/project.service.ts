@@ -444,3 +444,51 @@ export async function deleteProjectCascade(
 
   return { deleted: true };
 }
+
+export async function deleteAiAnalysis(
+  ctx: AuthContext,
+  organizationId: string,
+  projectId: string,
+  analysisId: string,
+) {
+  await requireOrgPermission(ctx, organizationId, 'projects.update');
+  const res = await gqlRead<{
+    project: { id: string; organizationId: string } | null;
+    aiAnalysis: { id: string; projectId: string; organizationId: string; title: string } | null;
+  }>(
+    `query CheckAnalysisDelete($projectId: UUID!, $analysisId: UUID!) {
+      project(id: $projectId) { id organizationId }
+      aiAnalysis(id: $analysisId) { id projectId organizationId title }
+    }`,
+    { projectId, analysisId },
+  );
+  if (!res.project || res.project.organizationId !== organizationId) {
+    throw new ApiError(404, 'NOT_FOUND', 'Project not found.');
+  }
+  if (
+    !res.aiAnalysis ||
+    res.aiAnalysis.projectId !== projectId ||
+    res.aiAnalysis.organizationId !== organizationId
+  ) {
+    throw new ApiError(404, 'NOT_FOUND', 'Analysis not found.');
+  }
+
+  await gqlWrite(
+    `mutation ServerDeleteAiAnalysis($id: UUID!) {
+      aiAnalysis_delete(id: $id)
+    }`,
+    { id: analysisId },
+  );
+
+  await recordActivity(organizationId, {
+    action: 'analysis.deleted',
+    entityType: 'analysis',
+    entityId: analysisId,
+    projectId,
+    actorId: ctx.uid,
+    actorName: ctx.name,
+    summary: `${ctx.name} deleted AI analysis "${res.aiAnalysis.title}"`,
+  });
+
+  return { deleted: true };
+}

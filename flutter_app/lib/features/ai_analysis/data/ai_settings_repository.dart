@@ -1,6 +1,5 @@
 import '../../../app/app_config.dart';
-import '../../../core/firebase/callable_client.dart';
-import '../../../generated/dataconnect/default.dart';
+import '../../../core/network/api_client.dart';
 import '../domain/ai_settings.dart';
 
 /// Minimal secret storage interface so key handling can be unit-tested.
@@ -20,53 +19,51 @@ class MemorySecretStore implements SecretStore {
   Future<void> delete(String key) async => values.remove(key);
 }
 
-/// AI preferences and encrypted BYOK keys managed in Firebase SQL Connect
-/// (no Hive, no SharedPreferences). Keys are AES-256-GCM encrypted with a
-/// per-record salt + userId via Cloud Functions.
+/// AI preferences + masked BYOK key metadata via `/api/v1/ai/*`.
+/// Plaintext keys never leave the server after save.
 class AiSettingsRepository {
   AiSettingsRepository({
-    CallableClient? callable,
-    DefaultConnector? connector,
+    ApiClient? api,
     SecretStore? secrets,
     Map<AiProvider, String>? environmentKeys,
-  })  : _callable = callable,
-        _connector = connector,
+  })  : _api = api,
         _secrets = secrets ?? MemorySecretStore(),
         _envKeys = environmentKeys ?? {AiProvider.gemini: AppConfig.geminiApiKey};
 
-  final CallableClient? _callable;
-  final DefaultConnector? _connector;
+  final ApiClient? _api;
   final SecretStore _secrets;
   final Map<AiProvider, String> _envKeys;
 
   AiSettings _cached = const AiSettings();
+  final Map<AiProvider, ({bool configured, String masked})> _maskedKeys = {};
   bool _syncedFromServer = false;
 
   static String _keyName(AiProvider p) => 'ai.${p.key}.apiKey';
 
   Future<void> syncFromSql() async {
-    if (_connector == null && _callable == null) return;
+    if (_api == null) return;
     try {
-      final dc = _connector ?? DefaultConnector.instance;
-      final profileRes = await dc.getMyProfile().execute();
-      final p = profileRes.data.userProfile;
-      if (p != null) {
-        _cached = AiSettings(
-          provider: AiProvider.fromKey(p.aiProvider),
-          transcriptionModel: p.aiTranscriptionModel.trim(),
-          analysisModel: p.aiAnalysisModel.trim(),
-          customBaseUrl: p.aiBaseUrl.trim(),
-          speechModel: p.aiSpeechModel.trim(),
-        );
-      }
-      if (_callable != null) {
-        final res = await _callable.call('getDecryptedApiKeys', {});
-        final keys = res['keys'];
-        if (keys is Map) {
-          for (final provider in AiProvider.values) {
-            final v = keys[provider.key];
-            if (v is String && v.trim().isNotEmpty) {
-              await _secrets.write(_keyName(provider), v.trim());
+      final data = await _api.get('/ai/settings');
+      _cached = AiSettings(
+        provider: AiProvider.fromKey(asStr(data['provider'])),
+        transcriptionModel: asStr(data['transcriptionModel']).trim(),
+        analysisModel: asStr(data['analysisModel']).trim(),
+        customBaseUrl: asStr(data['baseUrl']).trim(),
+        speechModel: asStr(data['speechModel']).trim(),
+      );
+      _maskedKeys.clear();
+      final keys = data['keys'];
+      if (keys is Map) {
+        for (final provider in AiProvider.values) {
+          final row = keys[provider.key];
+          if (row is Map) {
+            final configured = row['configured'] == true;
+            final masked = asStr(row['masked']);
+            _maskedKeys[provider] = (configured: configured, masked: masked);
+            if (configured) {
+              // Keep a non-secret placeholder so older unit tests that inspect
+              // SecretStore still see "something was configured".
+              await _secrets.write(_keyName(provider), '__configured__');
             } else {
               await _secrets.delete(_keyName(provider));
             }
@@ -79,6 +76,7 @@ class AiSettingsRepository {
 
   void clearCache() {
     _cached = const AiSettings();
+    _maskedKeys.clear();
     _syncedFromServer = false;
     if (_secrets is MemorySecretStore) _secrets.values.clear();
   }
@@ -87,51 +85,59 @@ class AiSettingsRepository {
 
   Future<void> setProvider(AiProvider provider) async {
     _cached = _cached.copyWith(provider: provider);
-    if (_connector == null && _callable == null) return;
+    if (_api == null) return;
     try {
-      final dc = _connector ?? DefaultConnector.instance;
-      await (dc.updateMyPreferences()..aiProvider(provider.key)).execute();
+      await _api.patch('/ai/settings', {'provider': provider.key});
     } catch (_) {}
   }
 
   Future<void> saveSettings(AiSettings settings) async {
     _cached = settings;
-    if (_connector == null && _callable == null) return;
+    if (_api == null) return;
     try {
-      final dc = _connector ?? DefaultConnector.instance;
-      final builder = dc.updateMyPreferences()
-        ..aiProvider(settings.provider.key)
-        ..aiBaseUrl(settings.customBaseUrl.trim())
-        ..aiTranscriptionModel(settings.transcriptionModel.trim())
-        ..aiAnalysisModel(settings.analysisModel.trim())
-        ..aiSpeechModel(settings.speechModel.trim());
-      await builder.execute();
+      await _api.patch('/ai/settings', {
+        'provider': settings.provider.key,
+        'baseUrl': settings.customBaseUrl.trim(),
+        'transcriptionModel': settings.transcriptionModel.trim(),
+        'analysisModel': settings.analysisModel.trim(),
+        'speechModel': settings.speechModel.trim(),
+      });
     } catch (_) {}
   }
 
   String environmentKey(AiProvider provider) => (_envKeys[provider] ?? '').trim();
 
   Future<String?> readUserKey(AiProvider provider) async {
-    if (!_syncedFromServer && (_connector != null || _callable != null)) {
+    if (!_syncedFromServer && _api != null) {
       await syncFromSql();
     }
+    // Never return plaintext from server; only local test/env paths may have one.
     final key = (await _secrets.read(_keyName(provider)))?.trim();
-    return key == null || key.isEmpty ? null : key;
+    if (key == null || key.isEmpty || key == '__configured__') return null;
+    return key;
   }
 
   Future<void> saveUserKey(AiProvider provider, String key) async {
     final trimmed = key.trim();
     if (trimmed.isEmpty) return removeUserKey(provider);
-    if (_callable != null) {
-      await _callable.call('saveUserApiKey', {'provider': provider.key, 'apiKey': trimmed});
+    if (_api != null) {
+      final res = await _api.put('/ai/keys/${provider.key}', {'apiKey': trimmed});
+      _maskedKeys[provider] = (
+        configured: true,
+        masked: asStr(res['masked']),
+      );
+    } else {
+      await _secrets.write(_keyName(provider), trimmed);
+      _maskedKeys[provider] = (configured: true, masked: maskApiKey(trimmed));
     }
-    await _secrets.write(_keyName(provider), trimmed);
+    await _secrets.write(_keyName(provider), '__configured__');
   }
 
   Future<void> removeUserKey(AiProvider provider) async {
-    if (_callable != null) {
-      await _callable.call('deleteUserApiKey', {'provider': provider.key});
+    if (_api != null) {
+      await _api.delete('/ai/keys/${provider.key}');
     }
+    _maskedKeys[provider] = (configured: false, masked: '');
     await _secrets.delete(_keyName(provider));
   }
 
@@ -141,10 +147,21 @@ class AiSettingsRepository {
   }
 
   Future<ActiveAiKey> activeKey(AiProvider provider) async {
-    final user = await readUserKey(provider);
-    if (user != null) return ActiveAiKey(key: user, source: AiKeySource.user);
+    if (!_syncedFromServer && _api != null) {
+      await syncFromSql();
+    }
+    final userPlain = await readUserKey(provider);
+    if (userPlain != null) {
+      return ActiveAiKey(key: userPlain, source: AiKeySource.user);
+    }
+    final masked = _maskedKeys[provider];
+    if (masked != null && masked.configured) {
+      return ActiveAiKey.configuredMasked(masked: masked.masked, source: AiKeySource.user);
+    }
     final env = environmentKey(provider);
     if (env.isNotEmpty) return ActiveAiKey(key: env, source: AiKeySource.environment);
     return const ActiveAiKey.none();
   }
 }
+
+String asStr(Object? v) => v is String ? v : '';
