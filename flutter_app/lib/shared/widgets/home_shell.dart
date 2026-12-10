@@ -58,7 +58,6 @@ class _HomeShellState extends State<HomeShell> {
 
   static const _items = [
     LiquidGlassBarItem(iconData: Icons.home_rounded, label: 'Home'),
-    LiquidGlassBarItem(iconData: Icons.graphic_eq_rounded, label: 'Meetings'),
     LiquidGlassBarItem(iconData: Icons.people_alt_rounded, label: 'Leads'),
     LiquidGlassBarItem(iconData: Icons.folder_rounded, label: 'Projects'),
     LiquidGlassBarItem(iconData: Icons.person_rounded, label: 'Profile'),
@@ -259,10 +258,9 @@ class _AppDrawer extends StatelessWidget {
                 children: [
                   section('Main'),
                   tabTile(index: 0, icon: Icons.home_rounded, label: 'Home'),
-                  tabTile(index: 1, icon: Icons.graphic_eq_rounded, label: 'Meetings'),
-                  tabTile(index: 2, icon: Icons.people_alt_rounded, label: 'Leads'),
-                  tabTile(index: 3, icon: Icons.folder_rounded, label: 'Projects'),
-                  tabTile(index: 4, icon: Icons.person_rounded, label: 'Profile'),
+                  tabTile(index: 1, icon: Icons.people_alt_rounded, label: 'Leads'),
+                  tabTile(index: 2, icon: Icons.folder_rounded, label: 'Projects'),
+                  tabTile(index: 3, icon: Icons.person_rounded, label: 'Profile'),
                   section('Workspace'),
                   if (p.can(AppPermission.membersView))
                     routeTile(icon: Icons.group_outlined, label: 'Team members', route: AppRoutes.team),
