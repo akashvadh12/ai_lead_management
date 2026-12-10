@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/firebase/app_dependencies.dart';
 import '../core/firebase/firebase_bootstrap.dart';
+import '../core/utils/firestore_utils.dart';
 import '../features/authentication/presentation/session_cubit.dart';
 import '../features/authentication/presentation/setup_required_screen.dart';
 import '../features/organizations/presentation/organization_cubit.dart';
@@ -29,7 +30,7 @@ class App extends StatefulWidget {
   State<App> createState() => _AppState();
 }
 
-class _AppState extends State<App> {
+class _AppState extends State<App> with WidgetsBindingObserver {
   late final ThemeCubit _theme = ThemeCubit(widget.dependencies?.auth);
   SessionCubit? _session;
   OrganizationCubit? _organization;
@@ -39,6 +40,7 @@ class _AppState extends State<App> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final deps = widget.dependencies;
     if (widget.status.isReady && deps != null) {
       _session = SessionCubit(deps.auth);
@@ -53,9 +55,21 @@ class _AppState extends State<App> {
     }
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final deps = widget.dependencies;
+    if (state == AppLifecycleState.resumed &&
+        deps != null &&
+        _session?.state.status == SessionStatus.signedIn) {
+      unawaited(deps.aiSettings.syncFromSql().catchError((_) {}));
+      SqlSyncBus.instance.notifyAll();
+    }
+  }
+
   void _syncUserState(SessionState s, AppDependencies deps) {
     if (s.status == SessionStatus.signedIn && s.uid != null) {
       _theme.applyFromName(s.profile?.themeMode);
+      unawaited(deps.aiSettings.syncFromSql().catchError((_) {}));
     } else if (s.status == SessionStatus.signedOut) {
       deps.aiSettings.clearCache();
       _theme.applyFromName('system');
@@ -64,6 +78,7 @@ class _AppState extends State<App> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sessionSub?.cancel();
     _router?.disposeAll();
     _organization?.close();

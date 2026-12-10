@@ -422,6 +422,7 @@ export async function issueMeetingUploadUrl(
   organizationId: string,
   meetingId: string,
   input: z.infer<typeof requestUploadUrlSchema>,
+  origin?: string,
 ) {
   await requireOrgPermission(ctx, organizationId, 'meetings.record');
   await getMeetingDetail(ctx, organizationId, meetingId);
@@ -431,7 +432,7 @@ export async function issueMeetingUploadUrl(
   const safeName = sanitizeAudioFileName(input.fileName);
   const storagePath = buildMeetingAudioPath(organizationId, meetingId, safeName);
 
-  const signed = await createSignedUploadUrlForPath(storagePath, normalizedMime);
+  const signed = await createSignedUploadUrlForPath(storagePath, normalizedMime, origin);
   return {
     ...signed,
     fileName: safeName,
@@ -505,6 +506,7 @@ export async function issueMeetingDownloadUrl(
   ctx: AuthContext,
   organizationId: string,
   meetingId: string,
+  origin?: string,
 ) {
   const member = await requireOrgMembership(ctx, organizationId);
   const meeting = await getMeetingDetail(ctx, organizationId, meetingId);
@@ -521,5 +523,5 @@ export async function issueMeetingDownloadUrl(
     throw new ApiError(404, 'NOT_FOUND', 'This meeting has no attached audio recording.');
   }
 
-  return createSignedDownloadUrlForPath(meeting.audioStoragePath);
+  return createSignedDownloadUrlForPath(meeting.audioStoragePath, origin);
 }

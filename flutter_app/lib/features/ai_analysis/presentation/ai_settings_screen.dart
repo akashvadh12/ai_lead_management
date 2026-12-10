@@ -32,11 +32,22 @@ class _AiSettingsView extends StatelessWidget {
     final key = state.activeKey;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Gemini AI settings')),
+      appBar: AppBar(
+        title: const Text('Gemini AI settings'),
+        actions: [
+          IconButton(
+            tooltip: 'Sync from server',
+            icon: const Icon(Icons.sync),
+            onPressed: cubit.load,
+          ),
+        ],
+      ),
       body: !state.loaded
           ? const Center(child: CircularProgressIndicator())
           : ContentWidth(
-              child: ListView(
+              child: RefreshIndicator(
+                onRefresh: cubit.load,
+                child: ListView(
                 padding: scrollPadding(context, const EdgeInsets.all(16)),
                 children: [
                   SectionCard(
@@ -131,6 +142,7 @@ class _AiSettingsView extends StatelessWidget {
                           ]),
                   ),
                 ],
+                ),
               ),
             ),
     );

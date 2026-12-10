@@ -72,8 +72,8 @@ class AiSettingsRepository {
     });
   }
 
-  Future<String?> readUserKey(AiProvider provider) async {
-    if (!_syncedFromServer && _api != null) await syncFromSql();
+  Future<String?> readUserKey(AiProvider provider, {bool forceRefresh = false}) async {
+    if ((forceRefresh || !_syncedFromServer) && _api != null) await syncFromSql();
     return _maskedKey?.configured == true ? '__configured__' : null;
   }
 
@@ -97,8 +97,8 @@ class AiSettingsRepository {
     await _secrets.delete(_keyName);
   }
 
-  Future<ActiveAiKey> activeKey(AiProvider provider) async {
-    if (!_syncedFromServer && _api != null) await syncFromSql();
+  Future<ActiveAiKey> activeKey(AiProvider provider, {bool forceRefresh = false}) async {
+    if ((forceRefresh || !_syncedFromServer) && _api != null) await syncFromSql();
     final masked = _maskedKey;
     if (masked?.configured == true) return ActiveAiKey.configuredMasked(masked: masked!.masked);
     if (_api == null) {

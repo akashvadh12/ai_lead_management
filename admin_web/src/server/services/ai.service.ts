@@ -18,7 +18,6 @@ import {
   type ResolvedAiExecutionConfig,
 } from '../ai/provider.ts';
 
-const modelEnum = z.enum(['gemini-3.5-transcribe', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']);
 const providerEnum = z.literal('gemini');
 
 export const updateAiSettingsSchema = z.object({
@@ -43,7 +42,7 @@ export const transcribeAudioSchema = z.object({
 export const analyzeAiSchema = z.discriminatedUnion('task', [
   z.object({
     task: z.literal('test'),
-    model: modelEnum.optional(),
+    model: z.string().trim().max(120).optional(),
     candidateApiKey: z.string().trim().max(500).optional(),
   }),
   z.object({

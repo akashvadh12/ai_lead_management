@@ -54,6 +54,14 @@ class SqlSyncBus {
       controller.add(null);
     }
   }
+
+  void notifyAll() {
+    for (final controller in _channels.values) {
+      if (!controller.isClosed) {
+        controller.add(null);
+      }
+    }
+  }
 }
 
 /// Emits the initial [loader] result immediately, then re-runs whenever

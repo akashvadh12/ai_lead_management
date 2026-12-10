@@ -86,13 +86,13 @@ class AiSettingsCubit extends Cubit<AiSettingsState> {
   Future<void>? get pendingModelCheck => Future<void>.value();
 
   Future<void> load() async {
-    final settings = _repository.loadSettings();
     ActiveAiKey key;
     try {
-      key = await _repository.activeKey(AiProvider.gemini);
+      key = await _repository.activeKey(AiProvider.gemini, forceRefresh: true);
     } catch (_) {
       key = const ActiveAiKey.none();
     }
+    final settings = _repository.loadSettings();
     if (isClosed) return;
     emit(state.copyWith(settings: settings, activeKey: key, loaded: true));
     await refreshModels();

@@ -138,8 +138,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const isDark = resolved === 'dark';
 
   return (
-    <div className="min-h-screen bg-[var(--bg-ground)] p-3 sm:p-5">
-      <div className="app-frame mx-auto flex min-h-[calc(100vh-2.5rem)] max-w-[1480px] flex-col p-4 sm:p-6">
+    <div className="min-h-screen w-full bg-[var(--bg-surface)]">
+      <div className="app-frame flex min-h-screen w-full flex-col px-3 py-3 sm:px-4 sm:py-3">
         {/* Top bar */}
         <header className="flex flex-wrap items-center justify-between gap-3">
           <Link href="/" className="pill flex items-center gap-2.5 py-2 pr-5 pl-2">
@@ -250,7 +250,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <div className="mt-6 flex flex-1 gap-5">
+        <div className="mt-4 flex flex-1 gap-4">
           {/* Left icon rail */}
           <aside className="hidden w-[60px] shrink-0 flex-col items-center gap-3 md:flex">
             <div className="pill flex flex-col gap-1 p-1.5">

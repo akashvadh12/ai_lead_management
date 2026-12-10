@@ -14,6 +14,7 @@ import '../../ai_analysis/data/ai_service.dart';
 import '../../ai_analysis/data/ai_settings_repository.dart';
 import '../../ai_analysis/domain/ai_analysis_record.dart';
 import '../../ai_analysis/domain/ai_exception.dart';
+import '../../ai_analysis/domain/ai_settings.dart';
 import '../../ai_analysis/presentation/ai_settings_screen.dart';
 import '../../authentication/presentation/session_cubit.dart';
 import '../../organizations/presentation/organization_cubit.dart';
@@ -115,7 +116,12 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
 
   Future<void> _checkAi() async {
     final repo = context.read<AiSettingsRepository>();
-    final key = await repo.activeKey(repo.loadSettings().provider);
+    ActiveAiKey key;
+    try {
+      key = await repo.activeKey(repo.loadSettings().provider, forceRefresh: true);
+    } catch (_) {
+      key = const ActiveAiKey.none();
+    }
     if (mounted) setState(() => _aiConfigured = key.isConfigured);
   }
 

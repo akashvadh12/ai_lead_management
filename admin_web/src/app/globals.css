@@ -76,10 +76,10 @@ body {
   background: #3b82f6;
 }
 
-/* App frame: the whole workspace sits inside a large rounded off-white container */
+/* App frame: full-bleed workspace container */
 .app-frame {
   background: var(--bg-surface);
-  border-radius: 32px;
+  border-radius: 0;
 }
 
 /* Diagonal hatch used for "profit" bars and progress remainders */
