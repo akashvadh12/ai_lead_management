@@ -35,7 +35,6 @@ class _AppState extends State<App> {
   OrganizationCubit? _organization;
   GoRouter? _router;
   StreamSubscription<SessionState>? _sessionSub;
-  String? _lastSyncedUid;
 
   @override
   void initState() {
@@ -57,12 +56,7 @@ class _AppState extends State<App> {
   void _syncUserState(SessionState s, AppDependencies deps) {
     if (s.status == SessionStatus.signedIn && s.uid != null) {
       _theme.applyFromName(s.profile?.themeMode);
-      if (_lastSyncedUid != s.uid) {
-        _lastSyncedUid = s.uid;
-        unawaited(deps.aiSettings.syncFromSql());
-      }
     } else if (s.status == SessionStatus.signedOut) {
-      _lastSyncedUid = null;
       deps.aiSettings.clearCache();
       _theme.applyFromName('system');
     }

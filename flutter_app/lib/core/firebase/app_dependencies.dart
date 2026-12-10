@@ -51,9 +51,6 @@ class AppDependencies {
       },
     );
     final aiSettings = AiSettingsRepository(api: api);
-    if (auth.currentUser != null) {
-      await aiSettings.syncFromSql();
-    }
     final ai = AiService(settings: aiSettings, api: api);
     return AppDependencies(
       api: api,

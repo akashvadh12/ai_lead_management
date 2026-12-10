@@ -56,8 +56,14 @@ export function errorToResponse(err: unknown, requestId: string): NextResponse {
       details: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
     });
   }
-  const message = err instanceof Error ? err.message : 'Unexpected server error.';
-  return fail(500, 'INTERNAL_ERROR', message, { requestId });
+  if (process.env.NODE_ENV !== 'production') {
+    console.error('Unhandled API route error', {
+      requestId,
+      name: err instanceof Error ? err.name : 'UnknownError',
+      message: err instanceof Error ? err.message : 'Unexpected server error.',
+    });
+  }
+  return fail(500, 'INTERNAL_ERROR', 'An unexpected server error occurred.', { requestId });
 }
 
 export type RouteHandlerFn<TContext = unknown> = (

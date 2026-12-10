@@ -7,6 +7,25 @@ import { ApiError, assertCsrfOrigin } from '../http/response.ts';
 export const SESSION_COOKIE_NAME = '__session';
 export const SESSION_EXPIRES_IN_MS = 5 * 24 * 60 * 60 * 1000;
 
+const invalidFirebaseTokenCodes = new Set([
+  'auth/argument-error',
+  'auth/invalid-id-token',
+  'auth/id-token-expired',
+  'auth/id-token-revoked',
+  'auth/user-disabled',
+  'auth/invalid-session-cookie',
+  'auth/session-cookie-expired',
+  'auth/session-cookie-revoked',
+]);
+
+function authVerificationError(error: unknown, message: string): ApiError {
+  const code = (error as { code?: unknown })?.code;
+  if (typeof code === 'string' && invalidFirebaseTokenCodes.has(code)) {
+    return new ApiError(401, 'UNAUTHENTICATED', message);
+  }
+  return new ApiError(503, 'SERVICE_UNAVAILABLE', 'Firebase authentication is temporarily unavailable.');
+}
+
 export interface AuthContext {
   uid: string;
   email: string;
@@ -44,8 +63,12 @@ export async function getAuthContextFromRequest(
     try {
       const decoded = await adminAuth.verifyIdToken(token, Boolean(opts.checkRevoked));
       return toAuthContext(decoded, 'bearer_token');
-    } catch {
-      throw new ApiError(401, 'UNAUTHENTICATED', 'Invalid or expired Firebase ID token.');
+    } catch (error) {
+      console.warn('Firebase bearer token verification failed', {
+        projectId: adminAuth.app.options.projectId,
+        code: (error as { code?: string })?.code,
+      });
+      throw authVerificationError(error, 'Invalid or expired Firebase ID token.');
     }
   }
 
@@ -56,8 +79,12 @@ export async function getAuthContextFromRequest(
   try {
     const decoded = await adminAuth.verifySessionCookie(sessionCookie, Boolean(opts.checkRevoked));
     return toAuthContext(decoded, 'session_cookie');
-  } catch {
-    throw new ApiError(401, 'UNAUTHENTICATED', 'Session expired or revoked. Please sign in again.');
+  } catch (error) {
+    console.warn('Firebase session cookie verification failed', {
+      projectId: adminAuth.app.options.projectId,
+      code: (error as { code?: string })?.code,
+    });
+    throw authVerificationError(error, 'Session expired or revoked. Please sign in again.');
   }
 }
 

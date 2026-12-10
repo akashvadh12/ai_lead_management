@@ -45,13 +45,15 @@ class AppConfig {
   static const int pageSize = 50;
 
   /// Base URL for the unified Next.js `/api/v1` backend.
-  /// Provide via `--dart-define=API_BASE_URL=https://...` in release builds.
+  /// Override with `--dart-define=API_BASE_URL=https://...` when building.
   static const String apiBaseUrlOverride = String.fromEnvironment('API_BASE_URL');
+  static const String defaultApiBaseUrl = 'https://screening-jerusalem-same-schedule.trycloudflare.com';
 
   static String resolvedApiBaseUrl({bool isAndroid = false}) {
     if (apiBaseUrlOverride.isNotEmpty) {
       return apiBaseUrlOverride.replaceFirst(RegExp(r'/$'), '');
     }
+    if (!useEmulator) return defaultApiBaseUrl;
     final host = emulatorHostOverride.isNotEmpty
         ? emulatorHostOverride
         : (isAndroid ? '10.0.2.2' : 'localhost');

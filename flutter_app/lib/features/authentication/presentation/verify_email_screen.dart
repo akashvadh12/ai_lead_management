@@ -61,7 +61,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
     final email = context.select<SessionCubit, String?>((c) => c.state.email) ?? 'your email';
     return AuthLayout(
       title: 'Verify your email',
-      subtitle: 'We sent a verification link to $email. Open it, then come back here.',
+      subtitle: 'We sent a verification link to $email. Check your spam or promotions folder if it is missing. Open the link, then come back here.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

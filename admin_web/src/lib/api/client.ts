@@ -1,5 +1,7 @@
 'use client';
 
+import { auth } from '@/app/firebase';
+
 export class ApiClientError extends Error {
   readonly status: number;
   readonly code: string;
@@ -24,17 +26,25 @@ export async function apiRequest<T>(
   path: string,
   init: RequestInit & { json?: unknown } = {},
 ): Promise<{ data: T; meta: { requestId?: string; nextCursor?: string | null; total?: number } }> {
-  const headers = new Headers(init.headers);
-  if (init.json !== undefined) {
-    headers.set('Content-Type', 'application/json');
-  }
+  const currentUser = auth.currentUser;
   const url = path.startsWith('/api/') ? path : `/api/v1${path.startsWith('/') ? path : `/${path}`}`;
-  const res = await fetch(url, {
-    ...init,
-    headers,
-    credentials: 'same-origin',
-    body: init.json !== undefined ? JSON.stringify(init.json) : init.body,
-  });
+  const send = async (forceRefresh: boolean) => {
+    const headers = new Headers(init.headers);
+    if (init.json !== undefined) headers.set('Content-Type', 'application/json');
+    if (currentUser) {
+      headers.set('Authorization', `Bearer ${await currentUser.getIdToken(forceRefresh)}`);
+    } else {
+      headers.delete('Authorization');
+    }
+    return fetch(url, {
+      ...init,
+      headers,
+      credentials: 'same-origin',
+      body: init.json !== undefined ? JSON.stringify(init.json) : init.body,
+    });
+  };
+  let res = await send(false);
+  if (res.status === 401 && currentUser) res = await send(true);
 
   const payload = (await res.json().catch(() => ({}))) as ApiEnvelope<T>;
   if (!res.ok || payload.ok === false) {

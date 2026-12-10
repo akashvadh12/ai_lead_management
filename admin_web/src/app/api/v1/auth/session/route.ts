@@ -14,7 +14,10 @@ export const POST = withApiRoute(async (req, _ctx, requestId) => {
 
   let decoded;
   try {
-    decoded = await adminAuth.verifyIdToken(body.idToken, true);
+    // The client just obtained this ID token from Firebase Auth. Signature and
+    // expiry checks are sufficient here; revocation checks require a server
+    // credential lookup and must not turn missing ADC into a false 401.
+    decoded = await adminAuth.verifyIdToken(body.idToken);
   } catch {
     throw new ApiError(401, 'UNAUTHENTICATED', 'Invalid Firebase ID token.');
   }

@@ -26,8 +26,10 @@ class AuthRepository {
     final credential = await _auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
     final user = credential.user!;
     await user.updateDisplayName(name.trim());
-    await ensureProfile(user, name: name.trim());
+    // Send the verification email before profile/API setup so a backend
+    // hiccup cannot leave a newly-created account without its verification link.
     await user.sendEmailVerification();
+    await ensureProfile(user, name: name.trim());
   }
 
   static bool _googleReady = false;
