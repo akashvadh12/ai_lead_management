@@ -1,17 +1,21 @@
 import 'server-only';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ALL_PERMISSIONS } from '../../lib/permissions.ts';
 import { requireSuperadmin, type AuthContext } from '../auth/context.ts';
 import {
-  defaultRolePermissionsMap,
   isOrgRole,
   resolveEffectivePermissions,
+  roleRowsToOverrideMap,
 } from '../authorization/rbac.ts';
 import { adminAuth, ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { recordActivity } from './activity.service.ts';
-import { propagateOrganizationName } from './organization.service.ts';
+import {
+  hydrateMeetingDto,
+  type RawMeetingRow,
+  type RawRolePermRow,
+} from './hydration.ts';
 
 export const superadminCreateOrgSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -79,15 +83,6 @@ function slugify(name: string): string {
   return base || 'org';
 }
 
-function parseNullableJson<T>(raw: string | null | undefined): T | null {
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
-}
-
 export async function getSuperadminOverview(ctx: AuthContext) {
   await requireSuperadmin(ctx);
 
@@ -111,20 +106,22 @@ export async function getSuperadminOverview(ctx: AuthContext) {
       plan: string;
       status: string;
       industry: string;
-      memberCount: number;
       maxMembers: number;
       maxLeads: number;
       createdAt: string;
+      organizationMembers_on_organization: Array<{ userUid: string }>;
     }>;
     recentMeetings: Array<{
       id: string;
       organizationId: string;
+      organization: { name: string } | null;
       title: string;
       status: string;
       source: string;
       durationSeconds: number;
-      provider: string;
       createdAt: string;
+      meetingTranscripts_on_meeting: Array<{ isPrimary: boolean; provider: string }>;
+      aiAnalyses_on_meeting: Array<{ provider: string }>;
     }>;
   }>(
     `query ServerSuperadminOverview {
@@ -141,15 +138,18 @@ export async function getSuperadminOverview(ctx: AuthContext) {
       meetings { _count }
       completedMeetings: meetings(where: { status: { eq: "completed" } }) { _count }
       recentOrgs: organizations(orderBy: [{ createdAt: DESC }], limit: 15) {
-        id name slug plan status industry memberCount maxMembers maxLeads createdAt
+        id name slug plan status industry maxMembers maxLeads createdAt
+        organizationMembers_on_organization { userUid }
       }
       recentMeetings: meetings(orderBy: [{ createdAt: DESC }], limit: 15) {
-        id organizationId title status source durationSeconds provider createdAt
+        id organizationId title status source durationSeconds createdAt
+        organization { name }
+        meetingTranscripts_on_meeting { isPrimary provider }
+        aiAnalyses_on_meeting(orderBy: [{ createdAt: DESC }], limit: 1) { provider }
       }
     }`,
   );
 
-  const orgNameMap = new Map((counts.recentOrgs ?? []).map((o) => [o.id, o.name]));
   const totalOrgs = counts.organizations?.[0]?._count ?? 0;
 
   return {
@@ -169,11 +169,34 @@ export async function getSuperadminOverview(ctx: AuthContext) {
       pro: counts.proOrgs?.[0]?._count ?? 0,
       enterprise: counts.enterpriseOrgs?.[0]?._count ?? 0,
     },
-    recentOrganizations: counts.recentOrgs ?? [],
-    recentMeetings: (counts.recentMeetings ?? []).map((m) => ({
-      ...m,
-      organizationName: orgNameMap.get(m.organizationId) ?? 'Organization',
+    recentOrganizations: (counts.recentOrgs ?? []).map((o) => ({
+      id: o.id,
+      name: o.name,
+      slug: o.slug,
+      plan: o.plan,
+      status: o.status,
+      industry: o.industry,
+      memberCount: o.organizationMembers_on_organization?.length ?? 0,
+      maxMembers: o.maxMembers,
+      maxLeads: o.maxLeads,
+      createdAt: o.createdAt,
     })),
+    recentMeetings: (counts.recentMeetings ?? []).map((m) => {
+      const primaryTranscript =
+        m.meetingTranscripts_on_meeting?.find((t) => t.isPrimary) ??
+        m.meetingTranscripts_on_meeting?.[0];
+      return {
+        id: m.id,
+        organizationId: m.organizationId,
+        organizationName: m.organization?.name ?? 'Organization',
+        title: m.title,
+        status: m.status,
+        source: m.source,
+        durationSeconds: m.durationSeconds,
+        provider: m.aiAnalyses_on_meeting?.[0]?.provider ?? primaryTranscript?.provider ?? 'gemini',
+        createdAt: m.createdAt,
+      };
+    }),
   };
 }
 
@@ -190,23 +213,24 @@ export async function listSuperadminOrganizations(
       id: string;
       name: string;
       slug: string;
-      ownerId: string;
+      ownerUid: string;
       plan: string;
       status: string;
       industry: string;
       website: string;
       maxMembers: number;
       maxLeads: number;
-      memberCount: number;
       createdAt: string;
       updatedAt: string;
+      organizationMembers_on_organization: Array<{ userUid: string }>;
       leads_on_organization: Array<{ _count: number }>;
       meetings_on_organization: Array<{ _count: number }>;
     }>;
   }>(
     `query ServerSuperadminOrgsPage($limit: Int!, $offset: Int!) {
       organizations(orderBy: [{ createdAt: DESC }], limit: $limit, offset: $offset) {
-        id name slug ownerId plan status industry website maxMembers maxLeads memberCount createdAt updatedAt
+        id name slug ownerUid plan status industry website maxMembers maxLeads createdAt updatedAt
+        organizationMembers_on_organization { userUid }
         leads_on_organization { _count }
         meetings_on_organization { _count }
       }
@@ -235,12 +259,12 @@ export async function listSuperadminOrganizations(
       id: o.id,
       name: o.name,
       slug: o.slug,
-      ownerId: o.ownerId,
+      ownerId: o.ownerUid,
       plan: o.plan,
       status: o.status,
       industry: o.industry,
       website: o.website,
-      memberCount: o.memberCount,
+      memberCount: o.organizationMembers_on_organization?.length ?? 0,
       leadCount: o.leads_on_organization?.[0]?._count ?? 0,
       meetingCount: o.meetings_on_organization?.[0]?._count ?? 0,
       usageLimits: { maxMembers: o.maxMembers, maxLeads: o.maxLeads },
@@ -271,52 +295,67 @@ export async function superadminCreateOrganization(
   }
 
   await ensureUserProfileRow(ownerUid, { email: ownerEmail, name: ownerName });
+  const orgId = randomUUID();
   const slug = `${slugify(input.name)}-${randomBytes(3).toString('hex')}`;
+  const memberPerms = ALL_PERMISSIONS.map((permission) => ({
+    organizationId: orgId,
+    userUid: ownerUid,
+    permission,
+    allowed: true,
+  }));
 
-  const created = await gqlWrite<{ organization_insert: { id: string } }>(
-    `mutation ServerSuperadminCreateOrg(
-      $name: String! $slug: String! $ownerId: String! $plan: String! $status: String!
-      $industry: String! $website: String! $maxMembers: Int! $maxLeads: Int!
-      $rolePermsJson: String! $updatedBy: String!
-    ) {
+  await gqlWrite(
+    `mutation ServerSuperadminCreateOrgTx(
+      $orgId: UUID!
+      $name: String!
+      $slug: String!
+      $ownerUid: String!
+      $plan: String!
+      $status: String!
+      $industry: String!
+      $website: String!
+      $maxMembers: Int!
+      $maxLeads: Int!
+      $updatedByUid: String!
+      $memberPerms: [OrganizationMemberPermission_Data!]!
+    ) @transaction {
       organization_insert(data: {
-        name: $name slug: $slug ownerId: $ownerId plan: $plan status: $status
-        industry: $industry website: $website phone: "" address: "" description: ""
-        maxMembers: $maxMembers maxLeads: $maxLeads memberCount: 1
-        rolePermissionsJson: $rolePermsJson updatedBy: $updatedBy
+        id: $orgId
+        name: $name
+        slug: $slug
+        ownerUid: $ownerUid
+        plan: $plan
+        status: $status
+        industry: $industry
+        website: $website
+        phone: ""
+        address: ""
+        description: ""
+        maxMembers: $maxMembers
+        maxLeads: $maxLeads
+        updatedByUid: $updatedByUid
       })
+      organizationMember_upsert(data: {
+        organizationId: $orgId
+        userUid: $ownerUid
+        role: "owner"
+        status: "active"
+      })
+      organizationMemberPermission_insertMany(data: $memberPerms)
     }`,
     {
+      orgId,
       name: input.name,
       slug,
-      ownerId: ownerUid,
+      ownerUid,
       plan: input.plan,
       status: input.status,
       industry: input.industry,
       website: input.website,
       maxMembers: input.maxMembers,
       maxLeads: input.maxLeads,
-      rolePermsJson: JSON.stringify(defaultRolePermissionsMap()),
-      updatedBy: ctx.uid,
-    },
-  );
-
-  const orgId = created.organization_insert.id;
-  await gqlWrite(
-    `mutation ServerSuperadminSeedOwner(
-      $orgId: UUID! $uid: String! $name: String! $email: String! $permsJson: String!
-    ) {
-      organizationMember_upsert(data: {
-        organizationId: $orgId userUid: $uid name: $name email: $email
-        role: "owner" permissionsJson: $permsJson status: "active"
-      })
-    }`,
-    {
-      orgId,
-      uid: ownerUid,
-      name: ownerName,
-      email: ownerEmail,
-      permsJson: JSON.stringify([...ALL_PERMISSIONS]),
+      updatedByUid: ctx.uid,
+      memberPerms,
     },
   );
 
@@ -324,8 +363,7 @@ export async function superadminCreateOrganization(
     action: 'organization.created',
     entityType: 'organization',
     entityId: orgId,
-    actorId: ctx.uid,
-    actorName: ctx.name,
+    actorUid: ctx.uid,
     summary: `Superadmin provisioned organization "${input.name}" (${input.plan})`,
   });
 
@@ -338,7 +376,7 @@ export async function superadminUpdateOrganization(
   input: z.infer<typeof superadminUpdateOrgSchema>,
 ) {
   await requireSuperadmin(ctx);
-  const vars: Record<string, unknown> = { id: organizationId, updatedBy: ctx.uid };
+  const vars: Record<string, unknown> = { id: organizationId, updatedByUid: ctx.uid };
   if (input.name !== undefined) vars.name = input.name;
   if (input.plan !== undefined) vars.plan = input.plan;
   if (input.status !== undefined) vars.status = input.status;
@@ -350,26 +388,22 @@ export async function superadminUpdateOrganization(
   await gqlWrite(
     `mutation ServerSuperadminUpdateOrg(
       $id: UUID! $name: String $plan: String $status: String $industry: String
-      $website: String $maxMembers: Int $maxLeads: Int $updatedBy: String!
+      $website: String $maxMembers: Int $maxLeads: Int $updatedByUid: String!
     ) {
       organization_update(id: $id, data: {
         name: $name plan: $plan status: $status industry: $industry
         website: $website maxMembers: $maxMembers maxLeads: $maxLeads
-        updatedBy: $updatedBy updatedAt_expr: "request.time"
+        updatedByUid: $updatedByUid updatedAt_expr: "request.time"
       })
     }`,
     vars,
   );
 
-  if (input.name) {
-    await propagateOrganizationName(organizationId, input.name);
-  }
   await recordActivity(organizationId, {
     action: 'organization.updated',
     entityType: 'organization',
     entityId: organizationId,
-    actorId: ctx.uid,
-    actorName: ctx.name,
+    actorUid: ctx.uid,
     summary: `Superadmin updated organization settings`,
   });
   return { updated: true, organizationId };
@@ -384,7 +418,7 @@ export async function listSuperadminUsers(
   const authPage = await adminAuth.listUsers(pageSize, opts.pageToken);
 
   const sql = await gqlRead<{
-    platformAdmins: Array<{ uid: string; active: boolean }>;
+    userProfiles: Array<{ uid: string; isPlatformAdmin: boolean }>;
     organizationMembers: Array<{
       userUid: string;
       organizationId: string;
@@ -394,7 +428,10 @@ export async function listSuperadminUsers(
     }>;
   }>(
     `query ServerSuperadminUsersMeta {
-      platformAdmins { uid active }
+      userProfiles(where: { isPlatformAdmin: { eq: true } }) {
+        uid
+        isPlatformAdmin
+      }
       organizationMembers {
         userUid organizationId role status
         organization { name }
@@ -402,7 +439,7 @@ export async function listSuperadminUsers(
     }`,
   );
 
-  const adminMap = new Map((sql.platformAdmins ?? []).map((a) => [a.uid, a.active]));
+  const adminSet = new Set((sql.userProfiles ?? []).filter((u) => u.isPlatformAdmin).map((u) => u.uid));
   const membershipByUid = new Map<
     string,
     Array<{ orgId: string; organizationName: string; role: string; status: string }>
@@ -428,7 +465,7 @@ export async function listSuperadminUsers(
       phone: u.phoneNumber || '',
       emailVerified: u.emailVerified,
       disabled: u.disabled,
-      isSuperadmin: claims.superadmin === true || adminMap.get(u.uid) === true,
+      isSuperadmin: claims.superadmin === true || adminSet.has(u.uid),
       createdAt: u.metadata.creationTime || null,
       lastSignInTime: u.metadata.lastSignInTime || null,
       memberships: membershipByUid.get(u.uid) ?? [],
@@ -455,14 +492,22 @@ async function assignUserToOrganizationInternal(
   if (!target) throw new ApiError(404, 'NOT_FOUND', 'User not found.');
 
   const orgRes = await gqlRead<{
-    organization: { id: string; memberCount: number; rolePermissionsJson: string } | null;
-    organizationMember: { userUid: string } | null;
+    organization: {
+      id: string;
+      organizationRolePermissions_on_organization: RawRolePermRow[];
+    } | null;
   }>(
-    `query LoadOrgForAssign($orgId: UUID!, $uid: String!) {
-      organization(id: $orgId) { id memberCount rolePermissionsJson }
-      organizationMember(key: { organizationId: $orgId, userUid: $uid }) { userUid }
+    `query LoadOrgForAssign($orgId: UUID!) {
+      organization(id: $orgId) {
+        id
+        organizationRolePermissions_on_organization {
+          role
+          permission
+          allowed
+        }
+      }
     }`,
-    { orgId: organizationId, uid: targetUid },
+    { orgId: organizationId },
   );
   if (!orgRes.organization) throw new ApiError(404, 'NOT_FOUND', 'Organization not found.');
 
@@ -473,38 +518,81 @@ async function assignUserToOrganizationInternal(
   const perms = resolveEffectivePermissions({
     role,
     status: 'active',
-    orgRoleOverrides: parseNullableJson<Record<string, unknown>>(orgRes.organization.rolePermissionsJson) ?? {},
+    orgRoleOverrides: roleRowsToOverrideMap(
+      orgRes.organization.organizationRolePermissions_on_organization ?? [],
+    ),
   });
 
-  const isNewMember = !orgRes.organizationMember;
-  await gqlWrite(
-    `mutation ServerSuperadminUpsertMember(
-      $orgId: UUID! $uid: String! $name: String! $email: String!
-      $role: String! $permsJson: String! $status: String! $invitedBy: String!
-    ) {
-      organizationMember_upsert(data: {
-        organizationId: $orgId userUid: $uid name: $name email: $email
-        role: $role permissionsJson: $permsJson status: $status invitedBy: $invitedBy updatedAt_expr: "request.time"
-      })
-    }`,
-    {
-      orgId: organizationId,
-      uid: targetUid,
-      name,
-      email,
-      role,
-      permsJson: JSON.stringify(perms),
-      status,
-      invitedBy: actor.uid,
-    },
-  );
+  const activePerms =
+    status === 'active'
+      ? perms.map((permission) => ({
+          organizationId,
+          userUid: targetUid,
+          permission,
+          allowed: true,
+        }))
+      : [];
 
-  if (isNewMember) {
+  if (activePerms.length > 0) {
     await gqlWrite(
-      `mutation IncOrgMemberCount($orgId: UUID!, $nextCount: Int!, $actor: String!) {
-        organization_update(id: $orgId, data: { memberCount: $nextCount, updatedBy: $actor, updatedAt_expr: "request.time" })
+      `mutation ServerSuperadminUpsertMemberTx(
+        $orgId: UUID!
+        $uid: String!
+        $role: String!
+        $status: String!
+        $invitedByUid: String!
+        $memberPerms: [OrganizationMemberPermission_Data!]!
+      ) @transaction {
+        organizationMember_upsert(data: {
+          organizationId: $orgId
+          userUid: $uid
+          role: $role
+          status: $status
+          invitedByUid: $invitedByUid
+          updatedAt_expr: "request.time"
+        })
+        organizationMemberPermission_deleteMany(
+          where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
+        )
+        organizationMemberPermission_insertMany(data: $memberPerms)
       }`,
-      { orgId: organizationId, nextCount: (orgRes.organization.memberCount ?? 0) + 1, actor: actor.uid },
+      {
+        orgId: organizationId,
+        uid: targetUid,
+        role,
+        status,
+        invitedByUid: actor.uid,
+        memberPerms: activePerms,
+      },
+    );
+  } else {
+    await gqlWrite(
+      `mutation ServerSuperadminUpsertMemberInactiveTx(
+        $orgId: UUID!
+        $uid: String!
+        $role: String!
+        $status: String!
+        $invitedByUid: String!
+      ) @transaction {
+        organizationMember_upsert(data: {
+          organizationId: $orgId
+          userUid: $uid
+          role: $role
+          status: $status
+          invitedByUid: $invitedByUid
+          updatedAt_expr: "request.time"
+        })
+        organizationMemberPermission_deleteMany(
+          where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
+        )
+      }`,
+      {
+        orgId: organizationId,
+        uid: targetUid,
+        role,
+        status,
+        invitedByUid: actor.uid,
+      },
     );
   }
 }
@@ -558,21 +646,18 @@ export async function superadminManageUser(
     else delete nextClaims.superadmin;
     await adminAuth.setCustomUserClaims(targetUid, nextClaims);
     await adminAuth.revokeRefreshTokens(targetUid);
+    await ensureUserProfileRow(targetUid, {
+      email: (target.email || '').toLowerCase(),
+      name: target.displayName || (target.email || '').split('@')[0] || 'User',
+    });
     await gqlWrite(
-      `mutation ServerUpsertPlatformAdmin(
-        $uid: String! $email: String! $name: String! $active: Boolean! $updatedBy: String!
-      ) {
-        platformAdmin_upsert(data: {
-          uid: $uid email: $email name: $name active: $active updatedBy: $updatedBy updatedAt_expr: "request.time"
-        })
+      `mutation ServerSetPlatformAdminFlag($uid: String!, $isPlatformAdmin: Boolean!) {
+        userProfile_update(
+          key: { uid: $uid }
+          data: { isPlatformAdmin: $isPlatformAdmin, updatedAt_expr: "request.time" }
+        )
       }`,
-      {
-        uid: targetUid,
-        email: (target.email || '').toLowerCase(),
-        name: target.displayName || (target.email || '').split('@')[0] || 'User',
-        active: grant,
-        updatedBy: ctx.uid,
-      },
+      { uid: targetUid, isPlatformAdmin: grant },
     );
     return { uid: targetUid, isSuperadmin: grant };
   }
@@ -595,34 +680,91 @@ export async function superadminManageUser(
   }
 
   if (input.action === 'set_org_status') {
-    await gqlWrite(
-      `mutation ServerSuperadminMemberStatus($orgId: UUID!, $uid: String!, $status: String!) {
-        organizationMember_update(
-          key: { organizationId: $orgId, userUid: $uid }
-          data: { status: $status, updatedAt_expr: "request.time" }
-        )
+    const memberRes = await gqlRead<{
+      organization: {
+        organizationRolePermissions_on_organization: RawRolePermRow[];
+      } | null;
+      organizationMember: { role: string } | null;
+    }>(
+      `query ServerLoadMemberForStatus($orgId: UUID!, $uid: String!) {
+        organization(id: $orgId) {
+          organizationRolePermissions_on_organization { role permission allowed }
+        }
+        organizationMember(key: { organizationId: $orgId, userUid: $uid }) { role }
       }`,
-      { orgId: input.organizationId, uid: targetUid, status: input.status },
+      { orgId: input.organizationId, uid: targetUid },
     );
+    if (!memberRes.organizationMember) {
+      throw new ApiError(404, 'NOT_FOUND', 'Member not found.');
+    }
+    const restoredPerms =
+      input.status === 'active'
+        ? resolveEffectivePermissions({
+            role: memberRes.organizationMember.role,
+            status: 'active',
+            orgRoleOverrides: roleRowsToOverrideMap(
+              memberRes.organization?.organizationRolePermissions_on_organization ?? [],
+            ),
+          }).map((permission) => ({
+            organizationId: input.organizationId,
+            userUid: targetUid,
+            permission,
+            allowed: true,
+          }))
+        : [];
+
+    if (restoredPerms.length > 0) {
+      await gqlWrite(
+        `mutation ServerSuperadminMemberActiveTx(
+          $orgId: UUID!
+          $uid: String!
+          $status: String!
+          $memberPerms: [OrganizationMemberPermission_Data!]!
+        ) @transaction {
+          organizationMember_update(
+            key: { organizationId: $orgId, userUid: $uid }
+            data: { status: $status, updatedAt_expr: "request.time" }
+          )
+          organizationMemberPermission_deleteMany(
+            where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
+          )
+          organizationMemberPermission_insertMany(data: $memberPerms)
+        }`,
+        {
+          orgId: input.organizationId,
+          uid: targetUid,
+          status: input.status,
+          memberPerms: restoredPerms,
+        },
+      );
+    } else {
+      await gqlWrite(
+        `mutation ServerSuperadminMemberInactiveTx($orgId: UUID!, $uid: String!, $status: String!) @transaction {
+          organizationMember_update(
+            key: { organizationId: $orgId, userUid: $uid }
+            data: { status: $status, updatedAt_expr: "request.time" }
+          )
+          organizationMemberPermission_deleteMany(
+            where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
+          )
+        }`,
+        { orgId: input.organizationId, uid: targetUid, status: input.status },
+      );
+    }
     return { uid: targetUid, organizationId: input.organizationId, status: input.status };
   }
 
   // remove_from_org
-  const orgRes = await gqlRead<{ organization: { memberCount: number } | null }>(
-    `query LoadOrgDec($orgId: UUID!) { organization(id: $orgId) { memberCount } }`,
-    { orgId: input.organizationId },
-  );
   await gqlWrite(
-    `mutation ServerSuperadminRemoveMember($orgId: UUID!, $uid: String!, $nextCount: Int!, $actor: String!) {
-      organizationMemberPermission_deleteMany(where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } })
+    `mutation ServerSuperadminRemoveMemberTx($orgId: UUID!, $uid: String!) @transaction {
+      organizationMemberPermission_deleteMany(
+        where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
+      )
       organizationMember_delete(key: { organizationId: $orgId, userUid: $uid })
-      organization_update(id: $orgId, data: { memberCount: $nextCount, updatedBy: $actor, updatedAt_expr: "request.time" })
     }`,
     {
       orgId: input.organizationId,
       uid: targetUid,
-      nextCount: Math.max(1, (orgRes.organization?.memberCount ?? 1) - 1),
-      actor: ctx.uid,
     },
   );
   return { uid: targetUid, organizationId: input.organizationId, removed: true };
@@ -637,50 +779,50 @@ export async function listSuperadminMeetings(
   const offset = Math.max(opts.offset ?? 0, 0);
 
   const res = await gqlRead<{
-    organizations: Array<{ id: string; name: string }>;
-    meetings: Array<{
-      id: string;
-      organizationId: string;
-      leadId: string | null;
-      leadName: string;
-      projectId: string | null;
-      projectName: string;
-      title: string;
-      status: string;
-      source: string;
-      language: string;
-      durationSeconds: number;
-      analysisId: string | null;
-      summary: string;
-      errorMessage: string;
-      provider: string;
-      transcriptionModel: string | null;
-      analysisModel: string | null;
-      audioStoragePath: string | null;
-      audioFileName: string | null;
-      audioMimeType: string | null;
-      audioBytes: number | null;
-      transcriptJson: string | null;
-      transcriptsJson: string | null;
-      analysisJson: string | null;
-      createdBy: string;
-      createdByName: string;
-      createdAt: string;
-    }>;
+    meetings: Array<RawMeetingRow & { organization: { name: string } | null }>;
   }>(
     `query ServerSuperadminMeetingsPage($limit: Int!, $offset: Int!) {
-      organizations { id name }
       meetings(orderBy: [{ createdAt: DESC }], limit: $limit, offset: $offset) {
-        id organizationId leadId leadName projectId projectName title status source
-        language durationSeconds analysisId summary errorMessage provider transcriptionModel
-        analysisModel audioStoragePath audioFileName audioMimeType audioBytes
-        transcriptJson transcriptsJson analysisJson createdBy createdByName createdAt
+        id
+        organizationId
+        organization { name }
+        leadId
+        lead { name }
+        projectId
+        project { name }
+        title
+        status
+        source
+        language
+        durationSeconds
+        summary
+        errorMessage
+        audioStoragePath
+        audioFileName
+        audioMimeType
+        audioBytes
+        createdByUid
+        createdBy { name }
+        createdAt
+        meetingTranscripts_on_meeting {
+          language
+          isPrimary
+          transcript
+          provider
+          model
+        }
+        aiAnalyses_on_meeting(orderBy: [{ createdAt: DESC }], limit: 1) {
+          id
+          analysis
+          provider
+          transcriptionModel
+          analysisModel
+        }
       }
     }`,
     { limit: limit + 1, offset },
   );
 
-  const orgMap = new Map((res.organizations ?? []).map((o) => [o.id, o.name]));
   let rows = res.meetings ?? [];
   const hasMore = rows.length > limit;
   if (hasMore) rows = rows.slice(0, limit);
@@ -689,34 +831,8 @@ export async function listSuperadminMeetings(
 
   return {
     items: rows.map((m) => ({
-      id: m.id,
-      organizationId: m.organizationId,
-      organizationName: orgMap.get(m.organizationId) ?? 'Organization',
-      leadId: m.leadId,
-      leadName: m.leadName,
-      projectId: m.projectId,
-      projectName: m.projectName,
-      title: m.title,
-      status: m.status,
-      source: m.source,
-      language: m.language,
-      durationSeconds: m.durationSeconds,
-      analysisId: m.analysisId,
-      summary: m.summary,
-      errorMessage: m.errorMessage,
-      provider: m.provider,
-      transcriptionModel: m.transcriptionModel,
-      analysisModel: m.analysisModel,
-      audioStoragePath: m.audioStoragePath,
-      audioFileName: m.audioFileName,
-      audioMimeType: m.audioMimeType,
-      audioBytes: m.audioBytes,
-      transcript: parseNullableJson(m.transcriptJson),
-      transcripts: parseNullableJson(m.transcriptsJson),
-      analysis: parseNullableJson(m.analysisJson),
-      createdBy: m.createdBy,
-      createdByName: m.createdByName,
-      createdAt: m.createdAt,
+      ...hydrateMeetingDto(m),
+      organizationName: m.organization?.name ?? 'Organization',
     })),
     nextCursor: hasMore ? String(offset + limit) : null,
   };
