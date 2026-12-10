@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildKeyChain, isKeyError, isQuotaError, keyChainExhaustedError, splitKeyList } from './key-chain.ts';
 import { extractJson } from './extract-json.ts';
-import { chunkItems, generateAcrossModelsWithThinkingFallback } from './generate-core.ts';
+import { chunkItems, generateAcrossModelsWithThinkingFallback, resetOverloadedModelsForTest } from './generate-core.ts';
 
 test('splitKeyList / buildKeyChain dedupe and keep user key first', () => {
   assert.deepEqual(splitKeyList(' k1, k2,k1,, '), ['k1', 'k2']);
@@ -69,7 +69,8 @@ test('generateAcrossModelsWithThinkingFallback advances model chain on 404 model
   assert.equal(res.model, 'gemini-3.5-flash-lite');
 });
 
-test('generateAcrossModelsWithThinkingFallback advances model chain on 503 high-demand overload', async () => {
+test('generateAcrossModelsWithThinkingFallback advances model chain on 503 high-demand overload and cools down overloaded model', async () => {
+  resetOverloadedModelsForTest();
   const triedModels: string[] = [];
   const res = await generateAcrossModelsWithThinkingFallback({
     models: ['gemini-3.8-flash', 'gemini-3.6-flash'],
@@ -84,4 +85,18 @@ test('generateAcrossModelsWithThinkingFallback advances model chain on 503 high-
   });
   assert.deepEqual(triedModels, ['gemini-3.8-flash', 'gemini-3.6-flash']);
   assert.equal(res.model, 'gemini-3.6-flash');
+
+  // Second call immediately tries healthy model first without waiting on overloaded gemini-3.8-flash
+  const secondTried: string[] = [];
+  const res2 = await generateAcrossModelsWithThinkingFallback({
+    models: ['gemini-3.8-flash', 'gemini-3.6-flash'],
+    thinkingLevel: 'low',
+    invoke: async (model) => {
+      secondTried.push(model);
+      return { text: '{"summary":"fast"}' };
+    },
+  });
+  assert.deepEqual(secondTried, ['gemini-3.6-flash']);
+  assert.equal(res2.model, 'gemini-3.6-flash');
+  resetOverloadedModelsForTest();
 });

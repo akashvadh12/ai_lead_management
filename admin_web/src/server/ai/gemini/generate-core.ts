@@ -26,34 +26,75 @@ export function chunkItems<T>(items: ReadonlyArray<T>, batchSize: number): T[][]
   return out;
 }
 
+const OVERLOAD_COOLDOWN_MS = 5 * 60 * 1000;
+const overloadedUntil = new Map<string, number>();
+
+export function markModelOverloaded(model: string, now: number = Date.now()): void {
+  overloadedUntil.set(model, now + OVERLOAD_COOLDOWN_MS);
+}
+
+export function resetOverloadedModelsForTest(): void {
+  overloadedUntil.clear();
+}
+
+function orderModelsByHealth(models: ReadonlyArray<string>, now: number = Date.now()): string[] {
+  const healthy: string[] = [];
+  const cooling: string[] = [];
+  for (const m of models) {
+    const until = overloadedUntil.get(m);
+    if (until && until > now) {
+      cooling.push(m);
+    } else {
+      if (until) overloadedUntil.delete(m);
+      healthy.push(m);
+    }
+  }
+  return [...healthy, ...cooling];
+}
+
 export async function generateAcrossModelsWithThinkingFallback(opts: {
   models: ReadonlyArray<string>;
   thinkingLevel?: GeminiThinkingLevel;
   thinkingBudget?: number;
-  invoke: (model: string, thinkingConfig: ThinkingConfigValue | undefined) => Promise<ModelInvocationOutput>;
+  invoke: (
+    model: string,
+    thinkingConfig: ThinkingConfigValue | undefined,
+    meta: { hasFallback: boolean },
+  ) => Promise<ModelInvocationOutput>;
 }): Promise<ModelInvocationOutput & { model: string }> {
+  const ordered = orderModelsByHealth(opts.models);
   let lastError: unknown = null;
-  for (const model of opts.models) {
+  for (let i = 0; i < ordered.length; i++) {
+    const model = ordered[i]!;
+    const hasFallback = i < ordered.length - 1;
     const thinkingConfig = buildGeminiThinkingConfig(model, {
       thinkingLevel: opts.thinkingLevel,
       thinkingBudget: opts.thinkingBudget,
     });
     try {
-      const res = await opts.invoke(model, thinkingConfig);
+      const res = await opts.invoke(model, thinkingConfig, { hasFallback });
       return { ...res, model };
     } catch (err) {
       lastError = err;
       if (thinkingConfig && isThinkingConfigRejection(err)) {
         try {
-          const retryRes = await opts.invoke(model, undefined);
+          const retryRes = await opts.invoke(model, undefined, { hasFallback });
           return { ...retryRes, model };
         } catch (retryErr) {
           lastError = retryErr;
-          if (isModelRejection(retryErr) || isTransientModelOverload(retryErr)) continue;
+          if (isTransientModelOverload(retryErr)) {
+            markModelOverloaded(model);
+            continue;
+          }
+          if (isModelRejection(retryErr)) continue;
           throw retryErr;
         }
       }
-      if (isModelRejection(err) || isTransientModelOverload(err)) continue;
+      if (isTransientModelOverload(err)) {
+        markModelOverloaded(model);
+        continue;
+      }
+      if (isModelRejection(err)) continue;
       throw err;
     }
   }

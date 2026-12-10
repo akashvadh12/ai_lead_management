@@ -64,13 +64,6 @@ function scheduleNonBlocking(task: () => Promise<void>): void {
   }
 }
 
-async function assertCanProcess(ctx: AuthContext, organizationId: string, createdBy: string) {
-  const member = await requireOrgMembership(ctx, organizationId);
-  if (!member.permissions.includes('meetings.record') && createdBy !== ctx.uid) {
-    throw new ApiError(403, 'FORBIDDEN', 'Missing meetings.record permission.');
-  }
-}
-
 async function loadProjectContext(
   organizationId: string,
   projectId: string | null | undefined,
@@ -140,10 +133,14 @@ export async function transcribeMeeting(
   meetingId: string,
   input: z.infer<typeof transcribeMeetingSchema>,
 ) {
-  const meeting = await getMeetingDetail(ctx, organizationId, meetingId);
-  await assertCanProcess(ctx, organizationId, meeting.createdBy);
-
-  const cfg = await resolveServerAiConfigForUser(ctx.uid);
+  const [meeting, member, cfg] = await Promise.all([
+    getMeetingDetail(ctx, organizationId, meetingId),
+    requireOrgMembership(ctx, organizationId),
+    resolveServerAiConfigForUser(ctx.uid),
+  ]);
+  if (!member.permissions.includes('meetings.record') && meeting.createdBy !== ctx.uid) {
+    throw new ApiError(403, 'FORBIDDEN', 'Missing meetings.record permission.');
+  }
   const existingTranscript = meeting.transcript as TranscriptData | null;
 
   // Fast path: translate missing languages from stored primary transcript without touching audio.
@@ -213,11 +210,11 @@ export async function transcribeMeeting(
 
   const requestedPrimary = (input.language ?? meeting.language ?? 'auto') as MeetingLanguage;
   const requestedExtras = (input.languages ?? []) as Array<'en' | 'hi' | 'hinglish'>;
-  await setStatus(meetingId, 'transcribing', '', ctx.uid);
 
   try {
-    // Download audio and load project context concurrently.
-    const [{ buffer, contentType }, project] = await Promise.all([
+    // Update status, download audio, and load project context concurrently.
+    const [, { buffer, contentType }, project] = await Promise.all([
+      setStatus(meetingId, 'transcribing', '', ctx.uid),
       downloadStorageObject(meeting.audioStoragePath),
       input.analyze ? loadProjectContext(organizationId, meeting.projectId) : Promise.resolve(null),
     ]);
@@ -252,8 +249,9 @@ export async function transcribeMeeting(
             return { ...tx, language: primaryLang };
           },
           analyzeTranscript: async (tx, routing) => {
-            const modelOverride = routing.complexity === 'light' ? GEMINI_FAST_MODEL : cfg.analysisModel;
-            const thinkingLevel = routing.complexity === 'light' ? 'minimal' : 'low';
+            const useFast = routing.complexity !== 'dense' && tx.fullText.length <= 12_000;
+            const modelOverride = useFast ? GEMINI_FAST_MODEL : cfg.analysisModel;
+            const thinkingLevel = useFast ? 'minimal' : 'low';
             return analyzeTranscriptServer({
               cfg,
               transcriptText: tx.fullText,
@@ -353,15 +351,17 @@ export async function transcribeMeeting(
                   uid: ctx.uid,
                 },
               );
-              await recordActivity(organizationId, {
-                action: 'meeting.analyzed',
-                entityType: 'analysis',
-                entityId: analysisId,
-                leadId: meeting.leadId,
-                projectId: meeting.projectId,
-                actorUid: ctx.uid,
-                summary: `${ctx.name} generated the transcript & analysis for "${meeting.title}"`,
-              });
+              scheduleNonBlocking(() =>
+                recordActivity(organizationId, {
+                  action: 'meeting.analyzed',
+                  entityType: 'analysis',
+                  entityId: analysisId,
+                  leadId: meeting.leadId,
+                  projectId: meeting.projectId,
+                  actorUid: ctx.uid,
+                  summary: `${ctx.name} generated the transcript & analysis for "${meeting.title}"`,
+                }).catch(() => undefined),
+              );
             } else {
               await gqlWrite(
                 `mutation ServerSaveTranscriptsTx(
@@ -383,15 +383,17 @@ export async function transcribeMeeting(
                 }`,
                 { id: meetingId, rows: [row], uid: ctx.uid },
               );
-              await recordActivity(organizationId, {
-                action: 'meeting.transcribed',
-                entityType: 'meeting',
-                entityId: meetingId,
-                leadId: meeting.leadId,
-                projectId: meeting.projectId,
-                actorUid: ctx.uid,
-                summary: `${ctx.name} generated the transcript for "${meeting.title}"`,
-              });
+              scheduleNonBlocking(() =>
+                recordActivity(organizationId, {
+                  action: 'meeting.transcribed',
+                  entityType: 'meeting',
+                  entityId: meetingId,
+                  leadId: meeting.leadId,
+                  projectId: meeting.projectId,
+                  actorUid: ctx.uid,
+                  summary: `${ctx.name} generated the transcript for "${meeting.title}"`,
+                }).catch(() => undefined),
+              );
             }
           },
           scheduleBackground: scheduleNonBlocking,
@@ -447,18 +449,23 @@ export async function analyzeMeeting(
   meetingId: string,
   input: z.infer<typeof analyzeMeetingSchema>,
 ) {
-  const meeting = await getMeetingDetail(ctx, organizationId, meetingId);
-  await assertCanProcess(ctx, organizationId, meeting.createdBy);
+  const [meeting, member, cfg] = await Promise.all([
+    getMeetingDetail(ctx, organizationId, meetingId),
+    requireOrgMembership(ctx, organizationId),
+    resolveServerAiConfigForUser(ctx.uid),
+  ]);
+  if (!member.permissions.includes('meetings.record') && meeting.createdBy !== ctx.uid) {
+    throw new ApiError(403, 'FORBIDDEN', 'Missing meetings.record permission.');
+  }
   const transcript = meeting.transcript as TranscriptData | null;
   if (!transcript?.fullText?.trim()) {
     throw new ApiError(400, 'BAD_REQUEST', 'Generate the transcript first.');
   }
   const language = (input.language ?? meeting.language ?? 'auto') as MeetingLanguage;
 
-  await setStatus(meetingId, 'analyzing', '', ctx.uid);
   try {
-    const [cfg, project] = await Promise.all([
-      resolveServerAiConfigForUser(ctx.uid),
+    const [, project] = await Promise.all([
+      setStatus(meetingId, 'analyzing', '', ctx.uid),
       loadProjectContext(organizationId, meeting.projectId),
     ]);
     const keys = cfg.geminiKeys?.length ? cfg.geminiKeys : [cfg.apiKey];
@@ -467,13 +474,14 @@ export async function analyzeMeeting(
       transcriptText: transcript.fullText,
       requestedLanguage: language,
     });
-    const modelOverride = routing.useFastModel ? GEMINI_FAST_MODEL : cfg.analysisModel;
+    const useFast = routing.useFastModel || (routing.complexity !== 'dense' && transcript.fullText.length <= 12_000);
+    const modelOverride = useFast ? GEMINI_FAST_MODEL : cfg.analysisModel;
     const analysis = await analyzeTranscriptServer({
       cfg,
       transcriptText: transcript.fullText,
       language: routing.detectedLanguage,
       modelOverride,
-      thinkingLevel: routing.thinkingLevel,
+      thinkingLevel: useFast ? 'minimal' : routing.thinkingLevel,
       context: {
         projectName: project?.name || meeting.projectName || undefined,
         projectDescription: project?.description || undefined,

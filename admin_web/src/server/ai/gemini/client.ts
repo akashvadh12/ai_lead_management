@@ -218,8 +218,14 @@ export async function geminiGenerate(opts: GeminiGenerateOptions): Promise<Gemin
         models: geminiModelChain(opts.model || DEFAULT_GEMINI_MODEL),
         thinkingLevel: opts.thinkingLevel,
         thinkingBudget: opts.thinkingBudget,
-        invoke: async (model, thinkingConfig) => {
+        invoke: async (model, thinkingConfig, { hasFallback }) => {
           const sdkThinking = toSdkThinkingConfig(thinkingConfig);
+          // When another fallback model is available, cap each attempt at 15s
+          // so an overloaded model (e.g. 503 stall) fails over fast instead of
+          // burning 30-60s of the user's request budget.
+          const attemptTimeoutMs = hasFallback ? 15_000 : 90_000;
+          const timeoutSignal = AbortSignal.timeout(attemptTimeoutMs);
+          const signal = opts.signal ? AbortSignal.any([opts.signal, timeoutSignal]) : timeoutSignal;
           const out = await client.models.generateContent({
             model,
             contents: [{ role: 'user', parts }],
@@ -230,7 +236,7 @@ export async function geminiGenerate(opts: GeminiGenerateOptions): Promise<Gemin
               ...(sdkThinking ? { thinkingConfig: sdkThinking } : {}),
               ...(wantsJson ? { responseMimeType: 'application/json' } : {}),
               ...(opts.responseSchema ? { responseSchema: opts.responseSchema as Schema } : {}),
-              ...(opts.signal ? { abortSignal: opts.signal } : {}),
+              abortSignal: signal,
             },
           });
           const text = (out.text ?? '').trim();

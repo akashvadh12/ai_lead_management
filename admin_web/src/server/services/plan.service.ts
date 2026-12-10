@@ -278,30 +278,48 @@ export async function generateProjectPlan(
   input: z.infer<typeof generatePlanSchema>,
 ) {
   await requireOrgPermission(ctx, organizationId, 'projects.update');
-  const project = await getProjectDetail(ctx, organizationId, projectId);
 
-  // Inputs: saved project analyses + latest analyses linked to the project's meetings.
-  const meetingsRes = await gqlRead<{
-    meetings: Array<{
-      id: string;
-      title: string;
-      createdAt: string;
-      aiAnalyses_on_meeting: Array<{ id: string; analysis: unknown }>;
-    }>;
-  }>(
-    `query ServerPlanMeetings($orgId: UUID!, $projectId: UUID!) {
-      meetings(where: { organizationId: { eq: $orgId }, projectId: { eq: $projectId } }, orderBy: [{ createdAt: DESC }], limit: 100) {
-        id
-        title
-        createdAt
-        aiAnalyses_on_meeting(orderBy: [{ createdAt: DESC }], limit: 1) {
+  const [project, meetingsRes, prevPlanRow, team, cfg] = await Promise.all([
+    getProjectDetail(ctx, organizationId, projectId),
+    gqlRead<{
+      meetings: Array<{
+        id: string;
+        title: string;
+        createdAt: string;
+        aiAnalyses_on_meeting: Array<{ id: string; analysis: unknown }>;
+      }>;
+    }>(
+      `query ServerPlanMeetings($orgId: UUID!, $projectId: UUID!) {
+        meetings(where: { organizationId: { eq: $orgId }, projectId: { eq: $projectId } }, orderBy: [{ createdAt: DESC }], limit: 100) {
           id
-          analysis
+          title
+          createdAt
+          aiAnalyses_on_meeting(orderBy: [{ createdAt: DESC }], limit: 1) {
+            id
+            analysis
+          }
         }
-      }
-    }`,
-    { orgId: organizationId, projectId },
-  );
+      }`,
+      { orgId: organizationId, projectId },
+    ),
+    input.reviseFromPlanId
+      ? loadPlanRow(organizationId, projectId, input.reviseFromPlanId)
+      : Promise.resolve(null),
+    gqlRead<{
+      organizationMembers: Array<{ userUid: string; role: string; user: { name: string } | null }>;
+    }>(
+      `query ServerPlanTeam($orgId: UUID!) {
+        organizationMembers(where: { organizationId: { eq: $orgId }, status: { eq: "active" } }) {
+          userUid
+          role
+          user { name }
+        }
+      }`,
+      { orgId: organizationId },
+    ),
+    resolveServerAiConfigForUser(ctx.uid),
+  ]);
+
   let meetings = (meetingsRes.meetings ?? []).filter((m) => m.aiAnalyses_on_meeting?.[0]?.analysis != null);
   if (input.meetingIds?.length) meetings = meetings.filter((m) => input.meetingIds!.includes(m.id));
 
@@ -328,31 +346,13 @@ export async function generateProjectPlan(
     );
   }
 
-  let previousPlan: unknown;
-  let parentPlanId: string | null = null;
-  if (input.reviseFromPlanId) {
-    const prev = await loadPlanRow(organizationId, projectId, input.reviseFromPlanId);
-    previousPlan = prev.plan ?? null;
-    parentPlanId = prev.id;
-  }
+  const previousPlan: unknown = prevPlanRow ? (prevPlanRow.plan ?? null) : undefined;
+  const parentPlanId: string | null = prevPlanRow ? prevPlanRow.id : null;
 
-  const team = await gqlRead<{
-    organizationMembers: Array<{ userUid: string; role: string; user: { name: string } | null }>;
-  }>(
-    `query ServerPlanTeam($orgId: UUID!) {
-      organizationMembers(where: { organizationId: { eq: $orgId }, status: { eq: "active" } }) {
-        userUid
-        role
-        user { name }
-      }
-    }`,
-    { orgId: organizationId },
-  );
   const teamMembers = (team.organizationMembers ?? [])
     .filter((m) => project.assignedTeam.includes(m.userUid))
     .map((m) => ({ name: m.user?.name ?? '', role: m.role }));
 
-  const cfg = await resolveServerAiConfigForUser(ctx.uid);
   const keys = cfg.geminiKeys?.length ? cfg.geminiKeys : [cfg.apiKey];
   const payloadSummary = [
     `Project: ${project.name} (${project.category || 'general'})`,

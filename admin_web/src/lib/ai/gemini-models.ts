@@ -24,11 +24,11 @@ export type GeminiThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
 export type CanonicalMeetingLanguage = 'en' | 'hi' | 'hinglish';
 
 /** Tried in order (same key) when Google rejects the model id itself. */
-export const GEMINI_FALLBACK_MODELS = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'] as const;
+export const GEMINI_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'] as const;
 
 /** Deprecated id → the replacement Google documents for it. */
 const RETIRED_GEMINI_MODELS: Record<string, string> = {
-  'gemini-3.5-transcribe': 'gemini-3.6-flash',
+  'gemini-3.5-transcribe': 'gemini-3.5-flash-lite',
   'gemini-3.5-flash': 'gemini-3.6-flash',
   'gemini-3.7-flash': 'gemini-3.8-flash',
   'gemini-2.5-flash': 'gemini-3.5-flash-lite',
@@ -175,12 +175,13 @@ export function isModelRejection(err: unknown): boolean {
  * worth failing over to the next model in the chain on the same key.
  */
 export function isTransientModelOverload(err: unknown): boolean {
-  const e = err as { status?: number; code?: number; message?: string; error?: { status?: string; message?: string } } | null;
+  const e = err as { name?: string; status?: number; code?: number; message?: string; error?: { status?: string; message?: string } } | null;
   if (!e) return false;
+  if (e.name === 'TimeoutError' || e.name === 'AbortError') return true;
   const status = e.status ?? e.code;
   if (status === 500 || status === 502 || status === 503 || status === 504) return true;
   const text = `${e.error?.status ?? ''} ${e.error?.message ?? ''} ${e.message ?? ''}`;
-  return /\b(UNAVAILABLE|OVERLOADED|DEADLINE_EXCEEDED|INTERNAL)\b|high demand|temporarily unavailable|try again later/i.test(
+  return /\b(UNAVAILABLE|OVERLOADED|DEADLINE_EXCEEDED|INTERNAL)\b|high demand|temporarily unavailable|try again later|timed out|aborted/i.test(
     text,
   );
 }
