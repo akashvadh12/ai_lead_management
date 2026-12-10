@@ -7,8 +7,7 @@ class AdminInsertActivityLogVariablesBuilder {
   Optional<String> _entityId = Optional.optional(nativeFromJson, nativeToJson);
   Optional<String> _leadId = Optional.optional(nativeFromJson, nativeToJson);
   Optional<String> _projectId = Optional.optional(nativeFromJson, nativeToJson);
-  Optional<String> _actorId = Optional.optional(nativeFromJson, nativeToJson);
-  String actorName;
+  Optional<String> _actorUid = Optional.optional(nativeFromJson, nativeToJson);
   String summary;
 
   final FirebaseDataConnect _dataConnect;  AdminInsertActivityLogVariablesBuilder entityId(String? t) {
@@ -23,12 +22,12 @@ class AdminInsertActivityLogVariablesBuilder {
    _projectId.value = t;
    return this;
   }
-  AdminInsertActivityLogVariablesBuilder actorId(String? t) {
-   _actorId.value = t;
+  AdminInsertActivityLogVariablesBuilder actorUid(String? t) {
+   _actorUid.value = t;
    return this;
   }
 
-  AdminInsertActivityLogVariablesBuilder(this._dataConnect, {required  this.organizationId,required  this.action,required  this.entityType,required  this.actorName,required  this.summary,});
+  AdminInsertActivityLogVariablesBuilder(this._dataConnect, {required  this.organizationId,required  this.action,required  this.entityType,required  this.summary,});
   Deserializer<AdminInsertActivityLogData> dataDeserializer = (dynamic json)  => AdminInsertActivityLogData.fromJson(jsonDecode(json));
   Serializer<AdminInsertActivityLogVariables> varsSerializer = (AdminInsertActivityLogVariables vars) => jsonEncode(vars.toJson());
   Future<OperationResult<AdminInsertActivityLogData, AdminInsertActivityLogVariables>> execute() {
@@ -36,7 +35,7 @@ class AdminInsertActivityLogVariablesBuilder {
   }
 
   MutationRef<AdminInsertActivityLogData, AdminInsertActivityLogVariables> ref() {
-    AdminInsertActivityLogVariables vars= AdminInsertActivityLogVariables(organizationId: organizationId,action: action,entityType: entityType,entityId: _entityId,leadId: _leadId,projectId: _projectId,actorId: _actorId,actorName: actorName,summary: summary,);
+    AdminInsertActivityLogVariables vars= AdminInsertActivityLogVariables(organizationId: organizationId,action: action,entityType: entityType,entityId: _entityId,leadId: _leadId,projectId: _projectId,actorUid: _actorUid,summary: summary,);
     return _dataConnect.mutation("AdminInsertActivityLog", dataDeserializer, varsSerializer, vars);
   }
 }
@@ -117,8 +116,7 @@ class AdminInsertActivityLogVariables {
   late final Optional<String>entityId;
   late final Optional<String>leadId;
   late final Optional<String>projectId;
-  late final Optional<String>actorId;
-  final String actorName;
+  late final Optional<String>actorUid;
   final String summary;
   @Deprecated('fromJson is deprecated for Variable classes as they are no longer required for deserialization.')
   AdminInsertActivityLogVariables.fromJson(Map<String, dynamic> json):
@@ -126,7 +124,6 @@ class AdminInsertActivityLogVariables {
   organizationId = nativeFromJson<String>(json['organizationId']),
   action = nativeFromJson<String>(json['action']),
   entityType = nativeFromJson<String>(json['entityType']),
-  actorName = nativeFromJson<String>(json['actorName']),
   summary = nativeFromJson<String>(json['summary']) {
   
   
@@ -145,9 +142,8 @@ class AdminInsertActivityLogVariables {
     projectId.value = json['projectId'] == null ? null : nativeFromJson<String>(json['projectId']);
   
   
-    actorId = Optional.optional(nativeFromJson, nativeToJson);
-    actorId.value = json['actorId'] == null ? null : nativeFromJson<String>(json['actorId']);
-  
+    actorUid = Optional.optional(nativeFromJson, nativeToJson);
+    actorUid.value = json['actorUid'] == null ? null : nativeFromJson<String>(json['actorUid']);
   
   
   }
@@ -167,13 +163,12 @@ class AdminInsertActivityLogVariables {
     entityId == otherTyped.entityId && 
     leadId == otherTyped.leadId && 
     projectId == otherTyped.projectId && 
-    actorId == otherTyped.actorId && 
-    actorName == otherTyped.actorName && 
+    actorUid == otherTyped.actorUid && 
     summary == otherTyped.summary;
     
   }
   @override
-  int get hashCode => Object.hashAll([organizationId.hashCode, action.hashCode, entityType.hashCode, entityId.hashCode, leadId.hashCode, projectId.hashCode, actorId.hashCode, actorName.hashCode, summary.hashCode]);
+  int get hashCode => Object.hashAll([organizationId.hashCode, action.hashCode, entityType.hashCode, entityId.hashCode, leadId.hashCode, projectId.hashCode, actorUid.hashCode, summary.hashCode]);
   
 
   Map<String, dynamic> toJson() {
@@ -190,10 +185,9 @@ class AdminInsertActivityLogVariables {
     if(projectId.state == OptionalState.set) {
       json['projectId'] = projectId.toJson();
     }
-    if(actorId.state == OptionalState.set) {
-      json['actorId'] = actorId.toJson();
+    if(actorUid.state == OptionalState.set) {
+      json['actorUid'] = actorUid.toJson();
     }
-    json['actorName'] = nativeToJson<String>(actorName);
     json['summary'] = nativeToJson<String>(summary);
     return json;
   }
@@ -205,8 +199,7 @@ class AdminInsertActivityLogVariables {
     required this.entityId,
     required this.leadId,
     required this.projectId,
-    required this.actorId,
-    required this.actorName,
+    required this.actorUid,
     required this.summary,
   });
 }

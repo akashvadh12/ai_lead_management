@@ -7,17 +7,17 @@ const connectorConfig = {
 };
 exports.connectorConfig = connectorConfig;
 
-const upsertMyProfileRef = (dcOrVars, vars) => {
+const adminUpsertUserProfileRef = (dcOrVars, vars) => {
   const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
   dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'UpsertMyProfile', inputVars);
+  return mutationRef(dcInstance, 'AdminUpsertUserProfile', inputVars);
 }
-upsertMyProfileRef.operationName = 'UpsertMyProfile';
-exports.upsertMyProfileRef = upsertMyProfileRef;
+adminUpsertUserProfileRef.operationName = 'AdminUpsertUserProfile';
+exports.adminUpsertUserProfileRef = adminUpsertUserProfileRef;
 
-exports.upsertMyProfile = function upsertMyProfile(dcOrVars, vars) {
+exports.adminUpsertUserProfile = function adminUpsertUserProfile(dcOrVars, vars) {
   const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(upsertMyProfileRef(dcInstance, inputVars));
+  return executeMutation(adminUpsertUserProfileRef(dcInstance, inputVars));
 }
 ;
 
@@ -32,174 +32,6 @@ exports.updateMyPreferencesRef = updateMyPreferencesRef;
 exports.updateMyPreferences = function updateMyPreferences(dcOrVars, vars) {
   const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars);
   return executeMutation(updateMyPreferencesRef(dcInstance, inputVars));
-}
-;
-
-const updateOrganizationProfileRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'UpdateOrganizationProfile', inputVars);
-}
-updateOrganizationProfileRef.operationName = 'UpdateOrganizationProfile';
-exports.updateOrganizationProfileRef = updateOrganizationProfileRef;
-
-exports.updateOrganizationProfile = function updateOrganizationProfile(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(updateOrganizationProfileRef(dcInstance, inputVars));
-}
-;
-
-const createLeadRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'CreateLead', inputVars);
-}
-createLeadRef.operationName = 'CreateLead';
-exports.createLeadRef = createLeadRef;
-
-exports.createLead = function createLead(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(createLeadRef(dcInstance, inputVars));
-}
-;
-
-const updateLeadRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'UpdateLead', inputVars);
-}
-updateLeadRef.operationName = 'UpdateLead';
-exports.updateLeadRef = updateLeadRef;
-
-exports.updateLead = function updateLead(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(updateLeadRef(dcInstance, inputVars));
-}
-;
-
-const addLeadNoteRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'AddLeadNote', inputVars);
-}
-addLeadNoteRef.operationName = 'AddLeadNote';
-exports.addLeadNoteRef = addLeadNoteRef;
-
-exports.addLeadNote = function addLeadNote(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(addLeadNoteRef(dcInstance, inputVars));
-}
-;
-
-const deleteLeadNoteRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'DeleteLeadNote', inputVars);
-}
-deleteLeadNoteRef.operationName = 'DeleteLeadNote';
-exports.deleteLeadNoteRef = deleteLeadNoteRef;
-
-exports.deleteLeadNote = function deleteLeadNote(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(deleteLeadNoteRef(dcInstance, inputVars));
-}
-;
-
-const createProjectRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'CreateProject', inputVars);
-}
-createProjectRef.operationName = 'CreateProject';
-exports.createProjectRef = createProjectRef;
-
-exports.createProject = function createProject(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(createProjectRef(dcInstance, inputVars));
-}
-;
-
-const updateProjectRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'UpdateProject', inputVars);
-}
-updateProjectRef.operationName = 'UpdateProject';
-exports.updateProjectRef = updateProjectRef;
-
-exports.updateProject = function updateProject(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(updateProjectRef(dcInstance, inputVars));
-}
-;
-
-const createAiAnalysisRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'CreateAiAnalysis', inputVars);
-}
-createAiAnalysisRef.operationName = 'CreateAiAnalysis';
-exports.createAiAnalysisRef = createAiAnalysisRef;
-
-exports.createAiAnalysis = function createAiAnalysis(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(createAiAnalysisRef(dcInstance, inputVars));
-}
-;
-
-const deleteAiAnalysisRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'DeleteAiAnalysis', inputVars);
-}
-deleteAiAnalysisRef.operationName = 'DeleteAiAnalysis';
-exports.deleteAiAnalysisRef = deleteAiAnalysisRef;
-
-exports.deleteAiAnalysis = function deleteAiAnalysis(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(deleteAiAnalysisRef(dcInstance, inputVars));
-}
-;
-
-const createMeetingRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'CreateMeeting', inputVars);
-}
-createMeetingRef.operationName = 'CreateMeeting';
-exports.createMeetingRef = createMeetingRef;
-
-exports.createMeeting = function createMeeting(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(createMeetingRef(dcInstance, inputVars));
-}
-;
-
-const updateMeetingRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'UpdateMeeting', inputVars);
-}
-updateMeetingRef.operationName = 'UpdateMeeting';
-exports.updateMeetingRef = updateMeetingRef;
-
-exports.updateMeeting = function updateMeeting(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(updateMeetingRef(dcInstance, inputVars));
-}
-;
-
-const deleteMeetingRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'DeleteMeeting', inputVars);
-}
-deleteMeetingRef.operationName = 'DeleteMeeting';
-exports.deleteMeetingRef = deleteMeetingRef;
-
-exports.deleteMeeting = function deleteMeeting(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(deleteMeetingRef(dcInstance, inputVars));
 }
 ;
 
@@ -231,31 +63,17 @@ exports.adminDeleteUserSecretKey = function adminDeleteUserSecretKey(dcOrVars, v
 }
 ;
 
-const adminUpsertUserProfileRef = (dcOrVars, vars) => {
+const adminSetPlatformAdminRef = (dcOrVars, vars) => {
   const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
   dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'AdminUpsertUserProfile', inputVars);
+  return mutationRef(dcInstance, 'AdminSetPlatformAdmin', inputVars);
 }
-adminUpsertUserProfileRef.operationName = 'AdminUpsertUserProfile';
-exports.adminUpsertUserProfileRef = adminUpsertUserProfileRef;
+adminSetPlatformAdminRef.operationName = 'AdminSetPlatformAdmin';
+exports.adminSetPlatformAdminRef = adminSetPlatformAdminRef;
 
-exports.adminUpsertUserProfile = function adminUpsertUserProfile(dcOrVars, vars) {
+exports.adminSetPlatformAdmin = function adminSetPlatformAdmin(dcOrVars, vars) {
   const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(adminUpsertUserProfileRef(dcInstance, inputVars));
-}
-;
-
-const adminUpsertPlatformAdminRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'AdminUpsertPlatformAdmin', inputVars);
-}
-adminUpsertPlatformAdminRef.operationName = 'AdminUpsertPlatformAdmin';
-exports.adminUpsertPlatformAdminRef = adminUpsertPlatformAdminRef;
-
-exports.adminUpsertPlatformAdmin = function adminUpsertPlatformAdmin(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(adminUpsertPlatformAdminRef(dcInstance, inputVars));
+  return executeMutation(adminSetPlatformAdminRef(dcInstance, inputVars));
 }
 ;
 
@@ -270,20 +88,6 @@ exports.adminCreateOrganizationRef = adminCreateOrganizationRef;
 exports.adminCreateOrganization = function adminCreateOrganization(dcOrVars, vars) {
   const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
   return executeMutation(adminCreateOrganizationRef(dcInstance, inputVars));
-}
-;
-
-const adminUpdateOrganizationRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'AdminUpdateOrganization', inputVars);
-}
-adminUpdateOrganizationRef.operationName = 'AdminUpdateOrganization';
-exports.adminUpdateOrganizationRef = adminUpdateOrganizationRef;
-
-exports.adminUpdateOrganization = function adminUpdateOrganization(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(adminUpdateOrganizationRef(dcInstance, inputVars));
 }
 ;
 
@@ -312,104 +116,6 @@ exports.adminDeleteMemberRef = adminDeleteMemberRef;
 exports.adminDeleteMember = function adminDeleteMember(dcOrVars, vars) {
   const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
   return executeMutation(adminDeleteMemberRef(dcInstance, inputVars));
-}
-;
-
-const adminUpsertInvitationRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'AdminUpsertInvitation', inputVars);
-}
-adminUpsertInvitationRef.operationName = 'AdminUpsertInvitation';
-exports.adminUpsertInvitationRef = adminUpsertInvitationRef;
-
-exports.adminUpsertInvitation = function adminUpsertInvitation(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(adminUpsertInvitationRef(dcInstance, inputVars));
-}
-;
-
-const adminUpdateInvitationStatusRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'AdminUpdateInvitationStatus', inputVars);
-}
-adminUpdateInvitationStatusRef.operationName = 'AdminUpdateInvitationStatus';
-exports.adminUpdateInvitationStatusRef = adminUpdateInvitationStatusRef;
-
-exports.adminUpdateInvitationStatus = function adminUpdateInvitationStatus(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(adminUpdateInvitationStatusRef(dcInstance, inputVars));
-}
-;
-
-const adminInsertActivityLogRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'AdminInsertActivityLog', inputVars);
-}
-adminInsertActivityLogRef.operationName = 'AdminInsertActivityLog';
-exports.adminInsertActivityLogRef = adminInsertActivityLogRef;
-
-exports.adminInsertActivityLog = function adminInsertActivityLog(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(adminInsertActivityLogRef(dcInstance, inputVars));
-}
-;
-
-const adminDeleteLeadCascadeRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'AdminDeleteLeadCascade', inputVars);
-}
-adminDeleteLeadCascadeRef.operationName = 'AdminDeleteLeadCascade';
-exports.adminDeleteLeadCascadeRef = adminDeleteLeadCascadeRef;
-
-exports.adminDeleteLeadCascade = function adminDeleteLeadCascade(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(adminDeleteLeadCascadeRef(dcInstance, inputVars));
-}
-;
-
-const adminDeleteProjectCascadeRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'AdminDeleteProjectCascade', inputVars);
-}
-adminDeleteProjectCascadeRef.operationName = 'AdminDeleteProjectCascade';
-exports.adminDeleteProjectCascadeRef = adminDeleteProjectCascadeRef;
-
-exports.adminDeleteProjectCascade = function adminDeleteProjectCascade(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(adminDeleteProjectCascadeRef(dcInstance, inputVars));
-}
-;
-
-const adminInsertMeetingJobRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'AdminInsertMeetingJob', inputVars);
-}
-adminInsertMeetingJobRef.operationName = 'AdminInsertMeetingJob';
-exports.adminInsertMeetingJobRef = adminInsertMeetingJobRef;
-
-exports.adminInsertMeetingJob = function adminInsertMeetingJob(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(adminInsertMeetingJobRef(dcInstance, inputVars));
-}
-;
-
-const adminUpdateMeetingJobRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'AdminUpdateMeetingJob', inputVars);
-}
-adminUpdateMeetingJobRef.operationName = 'AdminUpdateMeetingJob';
-exports.adminUpdateMeetingJobRef = adminUpdateMeetingJobRef;
-
-exports.adminUpdateMeetingJob = function adminUpdateMeetingJob(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(adminUpdateMeetingJobRef(dcInstance, inputVars));
 }
 ;
 
@@ -455,45 +161,17 @@ exports.adminUpsertProjectMember = function adminUpsertProjectMember(dcOrVars, v
 }
 ;
 
-const createProjectPlanRef = (dcOrVars, vars) => {
+const adminInsertActivityLogRef = (dcOrVars, vars) => {
   const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
   dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'CreateProjectPlan', inputVars);
+  return mutationRef(dcInstance, 'AdminInsertActivityLog', inputVars);
 }
-createProjectPlanRef.operationName = 'CreateProjectPlan';
-exports.createProjectPlanRef = createProjectPlanRef;
+adminInsertActivityLogRef.operationName = 'AdminInsertActivityLog';
+exports.adminInsertActivityLogRef = adminInsertActivityLogRef;
 
-exports.createProjectPlan = function createProjectPlan(dcOrVars, vars) {
+exports.adminInsertActivityLog = function adminInsertActivityLog(dcOrVars, vars) {
   const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(createProjectPlanRef(dcInstance, inputVars));
-}
-;
-
-const updateProjectPlanStatusRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'UpdateProjectPlanStatus', inputVars);
-}
-updateProjectPlanStatusRef.operationName = 'UpdateProjectPlanStatus';
-exports.updateProjectPlanStatusRef = updateProjectPlanStatusRef;
-
-exports.updateProjectPlanStatus = function updateProjectPlanStatus(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(updateProjectPlanStatusRef(dcInstance, inputVars));
-}
-;
-
-const createNotificationMessageRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return mutationRef(dcInstance, 'CreateNotificationMessage', inputVars);
-}
-createNotificationMessageRef.operationName = 'CreateNotificationMessage';
-exports.createNotificationMessageRef = createNotificationMessageRef;
-
-exports.createNotificationMessage = function createNotificationMessage(dcOrVars, vars) {
-  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
-  return executeMutation(createNotificationMessageRef(dcInstance, inputVars));
+  return executeMutation(adminInsertActivityLogRef(dcInstance, inputVars));
 }
 ;
 
@@ -554,21 +232,6 @@ exports.getOrganization = function getOrganization(dcOrVars, varsOrOptions, opti
   
   const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrVars, varsOrOptions, options, true, true);
   return executeQuery(getOrganizationRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
-}
-;
-
-const getMyOrgMemberRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return queryRef(dcInstance, 'GetMyOrgMember', inputVars);
-}
-getMyOrgMemberRef.operationName = 'GetMyOrgMember';
-exports.getMyOrgMemberRef = getMyOrgMemberRef;
-
-exports.getMyOrgMember = function getMyOrgMember(dcOrVars, varsOrOptions, options) {
-  
-  const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrVars, varsOrOptions, options, true, true);
-  return executeQuery(getMyOrgMemberRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
 }
 ;
 
@@ -662,21 +325,6 @@ exports.listOrgProjects = function listOrgProjects(dcOrVars, varsOrOptions, opti
 }
 ;
 
-const listLeadProjectsRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return queryRef(dcInstance, 'ListLeadProjects', inputVars);
-}
-listLeadProjectsRef.operationName = 'ListLeadProjects';
-exports.listLeadProjectsRef = listLeadProjectsRef;
-
-exports.listLeadProjects = function listLeadProjects(dcOrVars, varsOrOptions, options) {
-  
-  const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrVars, varsOrOptions, options, true, true);
-  return executeQuery(listLeadProjectsRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
-}
-;
-
 const getProjectRef = (dcOrVars, vars) => {
   const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
   dcInstance._useGeneratedSdk();
@@ -767,21 +415,6 @@ exports.adminListUserSecretKeys = function adminListUserSecretKeys(dcOrVars, var
 }
 ;
 
-const adminPlatformSnapshotRef = (dc) => {
-  const { dc: dcInstance} = validateArgs(connectorConfig, dc, undefined);
-  dcInstance._useGeneratedSdk();
-  return queryRef(dcInstance, 'AdminPlatformSnapshot');
-}
-adminPlatformSnapshotRef.operationName = 'AdminPlatformSnapshot';
-exports.adminPlatformSnapshotRef = adminPlatformSnapshotRef;
-
-exports.adminPlatformSnapshot = function adminPlatformSnapshot(dcOrOptions, options) {
-  
-  const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrOptions, options, undefined,false, false);
-  return executeQuery(adminPlatformSnapshotRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
-}
-;
-
 const adminPlatformCountsRef = (dc) => {
   const { dc: dcInstance} = validateArgs(connectorConfig, dc, undefined);
   dcInstance._useGeneratedSdk();
@@ -797,36 +430,6 @@ exports.adminPlatformCounts = function adminPlatformCounts(dcOrOptions, options)
 }
 ;
 
-const adminListOrganizationsPageRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return queryRef(dcInstance, 'AdminListOrganizationsPage', inputVars);
-}
-adminListOrganizationsPageRef.operationName = 'AdminListOrganizationsPage';
-exports.adminListOrganizationsPageRef = adminListOrganizationsPageRef;
-
-exports.adminListOrganizationsPage = function adminListOrganizationsPage(dcOrVars, varsOrOptions, options) {
-  
-  const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrVars, varsOrOptions, options, true, true);
-  return executeQuery(adminListOrganizationsPageRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
-}
-;
-
-const adminListMeetingsPageRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return queryRef(dcInstance, 'AdminListMeetingsPage', inputVars);
-}
-adminListMeetingsPageRef.operationName = 'AdminListMeetingsPage';
-exports.adminListMeetingsPageRef = adminListMeetingsPageRef;
-
-exports.adminListMeetingsPage = function adminListMeetingsPage(dcOrVars, varsOrOptions, options) {
-  
-  const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrVars, varsOrOptions, options, true, true);
-  return executeQuery(adminListMeetingsPageRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
-}
-;
-
 const adminGetMeetingJobRef = (dcOrVars, vars) => {
   const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
   dcInstance._useGeneratedSdk();
@@ -839,21 +442,6 @@ exports.adminGetMeetingJob = function adminGetMeetingJob(dcOrVars, varsOrOptions
   
   const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrVars, varsOrOptions, options, true, true);
   return executeQuery(adminGetMeetingJobRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
-}
-;
-
-const adminFindMeetingJobByKeyRef = (dcOrVars, vars) => {
-  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
-  dcInstance._useGeneratedSdk();
-  return queryRef(dcInstance, 'AdminFindMeetingJobByKey', inputVars);
-}
-adminFindMeetingJobByKeyRef.operationName = 'AdminFindMeetingJobByKey';
-exports.adminFindMeetingJobByKeyRef = adminFindMeetingJobByKeyRef;
-
-exports.adminFindMeetingJobByKey = function adminFindMeetingJobByKey(dcOrVars, varsOrOptions, options) {
-  
-  const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrVars, varsOrOptions, options, true, true);
-  return executeQuery(adminFindMeetingJobByKeyRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
 }
 ;
 

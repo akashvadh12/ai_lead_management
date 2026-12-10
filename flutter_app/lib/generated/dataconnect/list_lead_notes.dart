@@ -23,8 +23,8 @@ class ListLeadNotesLeadNotes {
   final String organizationId;
   final String leadId;
   final String content;
-  final String authorId;
-  final String authorName;
+  final String? authorUid;
+  final ListLeadNotesLeadNotesAuthor? author;
   final Timestamp createdAt;
   ListLeadNotesLeadNotes.fromJson(dynamic json):
   
@@ -32,8 +32,8 @@ class ListLeadNotesLeadNotes {
   organizationId = nativeFromJson<String>(json['organizationId']),
   leadId = nativeFromJson<String>(json['leadId']),
   content = nativeFromJson<String>(json['content']),
-  authorId = nativeFromJson<String>(json['authorId']),
-  authorName = nativeFromJson<String>(json['authorName']),
+  authorUid = json['authorUid'] == null ? null : nativeFromJson<String>(json['authorUid']),
+  author = json['author'] == null ? null : ListLeadNotesLeadNotesAuthor.fromJson(json['author']),
   createdAt = Timestamp.fromJson(json['createdAt']);
   @override
   bool operator ==(Object other) {
@@ -49,13 +49,13 @@ class ListLeadNotesLeadNotes {
     organizationId == otherTyped.organizationId && 
     leadId == otherTyped.leadId && 
     content == otherTyped.content && 
-    authorId == otherTyped.authorId && 
-    authorName == otherTyped.authorName && 
+    authorUid == otherTyped.authorUid && 
+    author == otherTyped.author && 
     createdAt == otherTyped.createdAt;
     
   }
   @override
-  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, leadId.hashCode, content.hashCode, authorId.hashCode, authorName.hashCode, createdAt.hashCode]);
+  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, leadId.hashCode, content.hashCode, authorUid.hashCode, author.hashCode, createdAt.hashCode]);
   
 
   Map<String, dynamic> toJson() {
@@ -64,8 +64,12 @@ class ListLeadNotesLeadNotes {
     json['organizationId'] = nativeToJson<String>(organizationId);
     json['leadId'] = nativeToJson<String>(leadId);
     json['content'] = nativeToJson<String>(content);
-    json['authorId'] = nativeToJson<String>(authorId);
-    json['authorName'] = nativeToJson<String>(authorName);
+    if (authorUid != null) {
+      json['authorUid'] = nativeToJson<String?>(authorUid);
+    }
+    if (author != null) {
+      json['author'] = author!.toJson();
+    }
     json['createdAt'] = createdAt.toJson();
     return json;
   }
@@ -75,9 +79,43 @@ class ListLeadNotesLeadNotes {
     required this.organizationId,
     required this.leadId,
     required this.content,
-    required this.authorId,
-    required this.authorName,
+    this.authorUid,
+    this.author,
     required this.createdAt,
+  });
+}
+
+@immutable
+class ListLeadNotesLeadNotesAuthor {
+  final String name;
+  ListLeadNotesLeadNotesAuthor.fromJson(dynamic json):
+  
+  name = nativeFromJson<String>(json['name']);
+  @override
+  bool operator ==(Object other) {
+    if(identical(this, other)) {
+      return true;
+    }
+    if(other.runtimeType != runtimeType) {
+      return false;
+    }
+
+    final ListLeadNotesLeadNotesAuthor otherTyped = other as ListLeadNotesLeadNotesAuthor;
+    return name == otherTyped.name;
+    
+  }
+  @override
+  int get hashCode => name.hashCode;
+  
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic> json = {};
+    json['name'] = nativeToJson<String>(name);
+    return json;
+  }
+
+  ListLeadNotesLeadNotesAuthor({
+    required this.name,
   });
 }
 

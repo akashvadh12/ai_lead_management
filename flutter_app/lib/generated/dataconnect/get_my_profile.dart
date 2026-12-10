@@ -24,13 +24,12 @@ class GetMyProfileUserProfile {
   final String phone;
   final String? photoUrl;
   final String status;
+  final bool isPlatformAdmin;
   final String themeMode;
   final String? activeOrganizationId;
   final String aiProvider;
-  final String aiBaseUrl;
   final String aiTranscriptionModel;
   final String aiAnalysisModel;
-  final String aiSpeechModel;
   final Timestamp createdAt;
   final Timestamp updatedAt;
   GetMyProfileUserProfile.fromJson(dynamic json):
@@ -41,13 +40,12 @@ class GetMyProfileUserProfile {
   phone = nativeFromJson<String>(json['phone']),
   photoUrl = json['photoUrl'] == null ? null : nativeFromJson<String>(json['photoUrl']),
   status = nativeFromJson<String>(json['status']),
+  isPlatformAdmin = nativeFromJson<bool>(json['isPlatformAdmin']),
   themeMode = nativeFromJson<String>(json['themeMode']),
   activeOrganizationId = json['activeOrganizationId'] == null ? null : nativeFromJson<String>(json['activeOrganizationId']),
   aiProvider = nativeFromJson<String>(json['aiProvider']),
-  aiBaseUrl = nativeFromJson<String>(json['aiBaseUrl']),
   aiTranscriptionModel = nativeFromJson<String>(json['aiTranscriptionModel']),
   aiAnalysisModel = nativeFromJson<String>(json['aiAnalysisModel']),
-  aiSpeechModel = nativeFromJson<String>(json['aiSpeechModel']),
   createdAt = Timestamp.fromJson(json['createdAt']),
   updatedAt = Timestamp.fromJson(json['updatedAt']);
   @override
@@ -66,19 +64,18 @@ class GetMyProfileUserProfile {
     phone == otherTyped.phone && 
     photoUrl == otherTyped.photoUrl && 
     status == otherTyped.status && 
+    isPlatformAdmin == otherTyped.isPlatformAdmin && 
     themeMode == otherTyped.themeMode && 
     activeOrganizationId == otherTyped.activeOrganizationId && 
     aiProvider == otherTyped.aiProvider && 
-    aiBaseUrl == otherTyped.aiBaseUrl && 
     aiTranscriptionModel == otherTyped.aiTranscriptionModel && 
     aiAnalysisModel == otherTyped.aiAnalysisModel && 
-    aiSpeechModel == otherTyped.aiSpeechModel && 
     createdAt == otherTyped.createdAt && 
     updatedAt == otherTyped.updatedAt;
     
   }
   @override
-  int get hashCode => Object.hashAll([uid.hashCode, name.hashCode, email.hashCode, phone.hashCode, photoUrl.hashCode, status.hashCode, themeMode.hashCode, activeOrganizationId.hashCode, aiProvider.hashCode, aiBaseUrl.hashCode, aiTranscriptionModel.hashCode, aiAnalysisModel.hashCode, aiSpeechModel.hashCode, createdAt.hashCode, updatedAt.hashCode]);
+  int get hashCode => Object.hashAll([uid.hashCode, name.hashCode, email.hashCode, phone.hashCode, photoUrl.hashCode, status.hashCode, isPlatformAdmin.hashCode, themeMode.hashCode, activeOrganizationId.hashCode, aiProvider.hashCode, aiTranscriptionModel.hashCode, aiAnalysisModel.hashCode, createdAt.hashCode, updatedAt.hashCode]);
   
 
   Map<String, dynamic> toJson() {
@@ -91,15 +88,14 @@ class GetMyProfileUserProfile {
       json['photoUrl'] = nativeToJson<String?>(photoUrl);
     }
     json['status'] = nativeToJson<String>(status);
+    json['isPlatformAdmin'] = nativeToJson<bool>(isPlatformAdmin);
     json['themeMode'] = nativeToJson<String>(themeMode);
     if (activeOrganizationId != null) {
       json['activeOrganizationId'] = nativeToJson<String?>(activeOrganizationId);
     }
     json['aiProvider'] = nativeToJson<String>(aiProvider);
-    json['aiBaseUrl'] = nativeToJson<String>(aiBaseUrl);
     json['aiTranscriptionModel'] = nativeToJson<String>(aiTranscriptionModel);
     json['aiAnalysisModel'] = nativeToJson<String>(aiAnalysisModel);
-    json['aiSpeechModel'] = nativeToJson<String>(aiSpeechModel);
     json['createdAt'] = createdAt.toJson();
     json['updatedAt'] = updatedAt.toJson();
     return json;
@@ -112,13 +108,12 @@ class GetMyProfileUserProfile {
     required this.phone,
     this.photoUrl,
     required this.status,
+    required this.isPlatformAdmin,
     required this.themeMode,
     this.activeOrganizationId,
     required this.aiProvider,
-    required this.aiBaseUrl,
     required this.aiTranscriptionModel,
     required this.aiAnalysisModel,
-    required this.aiSpeechModel,
     required this.createdAt,
     required this.updatedAt,
   });

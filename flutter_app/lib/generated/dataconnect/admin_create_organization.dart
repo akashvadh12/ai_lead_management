@@ -3,7 +3,7 @@ part of 'default.dart';
 class AdminCreateOrganizationVariablesBuilder {
   String name;
   String slug;
-  String ownerId;
+  String ownerUid;
   String plan;
   String status;
   String industry;
@@ -13,11 +13,14 @@ class AdminCreateOrganizationVariablesBuilder {
   String description;
   int maxMembers;
   int maxLeads;
-  String rolePermissionsJson;
-  String updatedBy;
+  Optional<String> _updatedByUid = Optional.optional(nativeFromJson, nativeToJson);
 
-  final FirebaseDataConnect _dataConnect;
-  AdminCreateOrganizationVariablesBuilder(this._dataConnect, {required  this.name,required  this.slug,required  this.ownerId,required  this.plan,required  this.status,required  this.industry,required  this.website,required  this.phone,required  this.address,required  this.description,required  this.maxMembers,required  this.maxLeads,required  this.rolePermissionsJson,required  this.updatedBy,});
+  final FirebaseDataConnect _dataConnect;  AdminCreateOrganizationVariablesBuilder updatedByUid(String? t) {
+   _updatedByUid.value = t;
+   return this;
+  }
+
+  AdminCreateOrganizationVariablesBuilder(this._dataConnect, {required  this.name,required  this.slug,required  this.ownerUid,required  this.plan,required  this.status,required  this.industry,required  this.website,required  this.phone,required  this.address,required  this.description,required  this.maxMembers,required  this.maxLeads,});
   Deserializer<AdminCreateOrganizationData> dataDeserializer = (dynamic json)  => AdminCreateOrganizationData.fromJson(jsonDecode(json));
   Serializer<AdminCreateOrganizationVariables> varsSerializer = (AdminCreateOrganizationVariables vars) => jsonEncode(vars.toJson());
   Future<OperationResult<AdminCreateOrganizationData, AdminCreateOrganizationVariables>> execute() {
@@ -25,7 +28,7 @@ class AdminCreateOrganizationVariablesBuilder {
   }
 
   MutationRef<AdminCreateOrganizationData, AdminCreateOrganizationVariables> ref() {
-    AdminCreateOrganizationVariables vars= AdminCreateOrganizationVariables(name: name,slug: slug,ownerId: ownerId,plan: plan,status: status,industry: industry,website: website,phone: phone,address: address,description: description,maxMembers: maxMembers,maxLeads: maxLeads,rolePermissionsJson: rolePermissionsJson,updatedBy: updatedBy,);
+    AdminCreateOrganizationVariables vars= AdminCreateOrganizationVariables(name: name,slug: slug,ownerUid: ownerUid,plan: plan,status: status,industry: industry,website: website,phone: phone,address: address,description: description,maxMembers: maxMembers,maxLeads: maxLeads,updatedByUid: _updatedByUid,);
     return _dataConnect.mutation("AdminCreateOrganization", dataDeserializer, varsSerializer, vars);
   }
 }
@@ -102,7 +105,7 @@ class AdminCreateOrganizationData {
 class AdminCreateOrganizationVariables {
   final String name;
   final String slug;
-  final String ownerId;
+  final String ownerUid;
   final String plan;
   final String status;
   final String industry;
@@ -112,14 +115,13 @@ class AdminCreateOrganizationVariables {
   final String description;
   final int maxMembers;
   final int maxLeads;
-  final String rolePermissionsJson;
-  final String updatedBy;
+  late final Optional<String>updatedByUid;
   @Deprecated('fromJson is deprecated for Variable classes as they are no longer required for deserialization.')
   AdminCreateOrganizationVariables.fromJson(Map<String, dynamic> json):
   
   name = nativeFromJson<String>(json['name']),
   slug = nativeFromJson<String>(json['slug']),
-  ownerId = nativeFromJson<String>(json['ownerId']),
+  ownerUid = nativeFromJson<String>(json['ownerUid']),
   plan = nativeFromJson<String>(json['plan']),
   status = nativeFromJson<String>(json['status']),
   industry = nativeFromJson<String>(json['industry']),
@@ -128,9 +130,25 @@ class AdminCreateOrganizationVariables {
   address = nativeFromJson<String>(json['address']),
   description = nativeFromJson<String>(json['description']),
   maxMembers = nativeFromJson<int>(json['maxMembers']),
-  maxLeads = nativeFromJson<int>(json['maxLeads']),
-  rolePermissionsJson = nativeFromJson<String>(json['rolePermissionsJson']),
-  updatedBy = nativeFromJson<String>(json['updatedBy']);
+  maxLeads = nativeFromJson<int>(json['maxLeads']) {
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+    updatedByUid = Optional.optional(nativeFromJson, nativeToJson);
+    updatedByUid.value = json['updatedByUid'] == null ? null : nativeFromJson<String>(json['updatedByUid']);
+  
+  }
   @override
   bool operator ==(Object other) {
     if(identical(this, other)) {
@@ -143,7 +161,7 @@ class AdminCreateOrganizationVariables {
     final AdminCreateOrganizationVariables otherTyped = other as AdminCreateOrganizationVariables;
     return name == otherTyped.name && 
     slug == otherTyped.slug && 
-    ownerId == otherTyped.ownerId && 
+    ownerUid == otherTyped.ownerUid && 
     plan == otherTyped.plan && 
     status == otherTyped.status && 
     industry == otherTyped.industry && 
@@ -153,19 +171,18 @@ class AdminCreateOrganizationVariables {
     description == otherTyped.description && 
     maxMembers == otherTyped.maxMembers && 
     maxLeads == otherTyped.maxLeads && 
-    rolePermissionsJson == otherTyped.rolePermissionsJson && 
-    updatedBy == otherTyped.updatedBy;
+    updatedByUid == otherTyped.updatedByUid;
     
   }
   @override
-  int get hashCode => Object.hashAll([name.hashCode, slug.hashCode, ownerId.hashCode, plan.hashCode, status.hashCode, industry.hashCode, website.hashCode, phone.hashCode, address.hashCode, description.hashCode, maxMembers.hashCode, maxLeads.hashCode, rolePermissionsJson.hashCode, updatedBy.hashCode]);
+  int get hashCode => Object.hashAll([name.hashCode, slug.hashCode, ownerUid.hashCode, plan.hashCode, status.hashCode, industry.hashCode, website.hashCode, phone.hashCode, address.hashCode, description.hashCode, maxMembers.hashCode, maxLeads.hashCode, updatedByUid.hashCode]);
   
 
   Map<String, dynamic> toJson() {
     Map<String, dynamic> json = {};
     json['name'] = nativeToJson<String>(name);
     json['slug'] = nativeToJson<String>(slug);
-    json['ownerId'] = nativeToJson<String>(ownerId);
+    json['ownerUid'] = nativeToJson<String>(ownerUid);
     json['plan'] = nativeToJson<String>(plan);
     json['status'] = nativeToJson<String>(status);
     json['industry'] = nativeToJson<String>(industry);
@@ -175,15 +192,16 @@ class AdminCreateOrganizationVariables {
     json['description'] = nativeToJson<String>(description);
     json['maxMembers'] = nativeToJson<int>(maxMembers);
     json['maxLeads'] = nativeToJson<int>(maxLeads);
-    json['rolePermissionsJson'] = nativeToJson<String>(rolePermissionsJson);
-    json['updatedBy'] = nativeToJson<String>(updatedBy);
+    if(updatedByUid.state == OptionalState.set) {
+      json['updatedByUid'] = updatedByUid.toJson();
+    }
     return json;
   }
 
   AdminCreateOrganizationVariables({
     required this.name,
     required this.slug,
-    required this.ownerId,
+    required this.ownerUid,
     required this.plan,
     required this.status,
     required this.industry,
@@ -193,8 +211,7 @@ class AdminCreateOrganizationVariables {
     required this.description,
     required this.maxMembers,
     required this.maxLeads,
-    required this.rolePermissionsJson,
-    required this.updatedBy,
+    required this.updatedByUid,
   });
 }
 

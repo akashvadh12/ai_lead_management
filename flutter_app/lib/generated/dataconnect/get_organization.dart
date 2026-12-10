@@ -22,7 +22,8 @@ class GetOrganizationOrganization {
   final String id;
   final String name;
   final String slug;
-  final String ownerId;
+  final String ownerUid;
+  final GetOrganizationOrganizationOwner owner;
   final String? logoUrl;
   final String plan;
   final String status;
@@ -33,17 +34,18 @@ class GetOrganizationOrganization {
   final String description;
   final int maxMembers;
   final int maxLeads;
-  final int memberCount;
-  final String rolePermissionsJson;
   final Timestamp createdAt;
-  final String updatedBy;
+  final String? updatedByUid;
   final Timestamp updatedAt;
+  final List<GetOrganizationOrganizationOrganizationMembersOnOrganization> organizationMembers_on_organization;
+  final List<GetOrganizationOrganizationOrganizationRolePermissionsOnOrganization> organizationRolePermissions_on_organization;
   GetOrganizationOrganization.fromJson(dynamic json):
   
   id = nativeFromJson<String>(json['id']),
   name = nativeFromJson<String>(json['name']),
   slug = nativeFromJson<String>(json['slug']),
-  ownerId = nativeFromJson<String>(json['ownerId']),
+  ownerUid = nativeFromJson<String>(json['ownerUid']),
+  owner = GetOrganizationOrganizationOwner.fromJson(json['owner']),
   logoUrl = json['logoUrl'] == null ? null : nativeFromJson<String>(json['logoUrl']),
   plan = nativeFromJson<String>(json['plan']),
   status = nativeFromJson<String>(json['status']),
@@ -54,11 +56,15 @@ class GetOrganizationOrganization {
   description = nativeFromJson<String>(json['description']),
   maxMembers = nativeFromJson<int>(json['maxMembers']),
   maxLeads = nativeFromJson<int>(json['maxLeads']),
-  memberCount = nativeFromJson<int>(json['memberCount']),
-  rolePermissionsJson = nativeFromJson<String>(json['rolePermissionsJson']),
   createdAt = Timestamp.fromJson(json['createdAt']),
-  updatedBy = nativeFromJson<String>(json['updatedBy']),
-  updatedAt = Timestamp.fromJson(json['updatedAt']);
+  updatedByUid = json['updatedByUid'] == null ? null : nativeFromJson<String>(json['updatedByUid']),
+  updatedAt = Timestamp.fromJson(json['updatedAt']),
+  organizationMembers_on_organization = (json['organizationMembers_on_organization'] as List<dynamic>)
+        .map((e) => GetOrganizationOrganizationOrganizationMembersOnOrganization.fromJson(e))
+        .toList(),
+  organizationRolePermissions_on_organization = (json['organizationRolePermissions_on_organization'] as List<dynamic>)
+        .map((e) => GetOrganizationOrganizationOrganizationRolePermissionsOnOrganization.fromJson(e))
+        .toList();
   @override
   bool operator ==(Object other) {
     if(identical(this, other)) {
@@ -72,7 +78,8 @@ class GetOrganizationOrganization {
     return id == otherTyped.id && 
     name == otherTyped.name && 
     slug == otherTyped.slug && 
-    ownerId == otherTyped.ownerId && 
+    ownerUid == otherTyped.ownerUid && 
+    owner == otherTyped.owner && 
     logoUrl == otherTyped.logoUrl && 
     plan == otherTyped.plan && 
     status == otherTyped.status && 
@@ -83,15 +90,15 @@ class GetOrganizationOrganization {
     description == otherTyped.description && 
     maxMembers == otherTyped.maxMembers && 
     maxLeads == otherTyped.maxLeads && 
-    memberCount == otherTyped.memberCount && 
-    rolePermissionsJson == otherTyped.rolePermissionsJson && 
     createdAt == otherTyped.createdAt && 
-    updatedBy == otherTyped.updatedBy && 
-    updatedAt == otherTyped.updatedAt;
+    updatedByUid == otherTyped.updatedByUid && 
+    updatedAt == otherTyped.updatedAt && 
+    organizationMembers_on_organization == otherTyped.organizationMembers_on_organization && 
+    organizationRolePermissions_on_organization == otherTyped.organizationRolePermissions_on_organization;
     
   }
   @override
-  int get hashCode => Object.hashAll([id.hashCode, name.hashCode, slug.hashCode, ownerId.hashCode, logoUrl.hashCode, plan.hashCode, status.hashCode, industry.hashCode, website.hashCode, phone.hashCode, address.hashCode, description.hashCode, maxMembers.hashCode, maxLeads.hashCode, memberCount.hashCode, rolePermissionsJson.hashCode, createdAt.hashCode, updatedBy.hashCode, updatedAt.hashCode]);
+  int get hashCode => Object.hashAll([id.hashCode, name.hashCode, slug.hashCode, ownerUid.hashCode, owner.hashCode, logoUrl.hashCode, plan.hashCode, status.hashCode, industry.hashCode, website.hashCode, phone.hashCode, address.hashCode, description.hashCode, maxMembers.hashCode, maxLeads.hashCode, createdAt.hashCode, updatedByUid.hashCode, updatedAt.hashCode, organizationMembers_on_organization.hashCode, organizationRolePermissions_on_organization.hashCode]);
   
 
   Map<String, dynamic> toJson() {
@@ -99,7 +106,8 @@ class GetOrganizationOrganization {
     json['id'] = nativeToJson<String>(id);
     json['name'] = nativeToJson<String>(name);
     json['slug'] = nativeToJson<String>(slug);
-    json['ownerId'] = nativeToJson<String>(ownerId);
+    json['ownerUid'] = nativeToJson<String>(ownerUid);
+    json['owner'] = owner.toJson();
     if (logoUrl != null) {
       json['logoUrl'] = nativeToJson<String?>(logoUrl);
     }
@@ -112,11 +120,13 @@ class GetOrganizationOrganization {
     json['description'] = nativeToJson<String>(description);
     json['maxMembers'] = nativeToJson<int>(maxMembers);
     json['maxLeads'] = nativeToJson<int>(maxLeads);
-    json['memberCount'] = nativeToJson<int>(memberCount);
-    json['rolePermissionsJson'] = nativeToJson<String>(rolePermissionsJson);
     json['createdAt'] = createdAt.toJson();
-    json['updatedBy'] = nativeToJson<String>(updatedBy);
+    if (updatedByUid != null) {
+      json['updatedByUid'] = nativeToJson<String?>(updatedByUid);
+    }
     json['updatedAt'] = updatedAt.toJson();
+    json['organizationMembers_on_organization'] = organizationMembers_on_organization.map((e) => e.toJson()).toList();
+    json['organizationRolePermissions_on_organization'] = organizationRolePermissions_on_organization.map((e) => e.toJson()).toList();
     return json;
   }
 
@@ -124,7 +134,8 @@ class GetOrganizationOrganization {
     required this.id,
     required this.name,
     required this.slug,
-    required this.ownerId,
+    required this.ownerUid,
+    required this.owner,
     this.logoUrl,
     required this.plan,
     required this.status,
@@ -135,11 +146,133 @@ class GetOrganizationOrganization {
     required this.description,
     required this.maxMembers,
     required this.maxLeads,
-    required this.memberCount,
-    required this.rolePermissionsJson,
     required this.createdAt,
-    required this.updatedBy,
+    this.updatedByUid,
     required this.updatedAt,
+    required this.organizationMembers_on_organization,
+    required this.organizationRolePermissions_on_organization,
+  });
+}
+
+@immutable
+class GetOrganizationOrganizationOwner {
+  final String uid;
+  final String name;
+  final String email;
+  GetOrganizationOrganizationOwner.fromJson(dynamic json):
+  
+  uid = nativeFromJson<String>(json['uid']),
+  name = nativeFromJson<String>(json['name']),
+  email = nativeFromJson<String>(json['email']);
+  @override
+  bool operator ==(Object other) {
+    if(identical(this, other)) {
+      return true;
+    }
+    if(other.runtimeType != runtimeType) {
+      return false;
+    }
+
+    final GetOrganizationOrganizationOwner otherTyped = other as GetOrganizationOrganizationOwner;
+    return uid == otherTyped.uid && 
+    name == otherTyped.name && 
+    email == otherTyped.email;
+    
+  }
+  @override
+  int get hashCode => Object.hashAll([uid.hashCode, name.hashCode, email.hashCode]);
+  
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic> json = {};
+    json['uid'] = nativeToJson<String>(uid);
+    json['name'] = nativeToJson<String>(name);
+    json['email'] = nativeToJson<String>(email);
+    return json;
+  }
+
+  GetOrganizationOrganizationOwner({
+    required this.uid,
+    required this.name,
+    required this.email,
+  });
+}
+
+@immutable
+class GetOrganizationOrganizationOrganizationMembersOnOrganization {
+  final String userUid;
+  GetOrganizationOrganizationOrganizationMembersOnOrganization.fromJson(dynamic json):
+  
+  userUid = nativeFromJson<String>(json['userUid']);
+  @override
+  bool operator ==(Object other) {
+    if(identical(this, other)) {
+      return true;
+    }
+    if(other.runtimeType != runtimeType) {
+      return false;
+    }
+
+    final GetOrganizationOrganizationOrganizationMembersOnOrganization otherTyped = other as GetOrganizationOrganizationOrganizationMembersOnOrganization;
+    return userUid == otherTyped.userUid;
+    
+  }
+  @override
+  int get hashCode => userUid.hashCode;
+  
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic> json = {};
+    json['userUid'] = nativeToJson<String>(userUid);
+    return json;
+  }
+
+  GetOrganizationOrganizationOrganizationMembersOnOrganization({
+    required this.userUid,
+  });
+}
+
+@immutable
+class GetOrganizationOrganizationOrganizationRolePermissionsOnOrganization {
+  final String role;
+  final String permission;
+  final bool allowed;
+  GetOrganizationOrganizationOrganizationRolePermissionsOnOrganization.fromJson(dynamic json):
+  
+  role = nativeFromJson<String>(json['role']),
+  permission = nativeFromJson<String>(json['permission']),
+  allowed = nativeFromJson<bool>(json['allowed']);
+  @override
+  bool operator ==(Object other) {
+    if(identical(this, other)) {
+      return true;
+    }
+    if(other.runtimeType != runtimeType) {
+      return false;
+    }
+
+    final GetOrganizationOrganizationOrganizationRolePermissionsOnOrganization otherTyped = other as GetOrganizationOrganizationOrganizationRolePermissionsOnOrganization;
+    return role == otherTyped.role && 
+    permission == otherTyped.permission && 
+    allowed == otherTyped.allowed;
+    
+  }
+  @override
+  int get hashCode => Object.hashAll([role.hashCode, permission.hashCode, allowed.hashCode]);
+  
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic> json = {};
+    json['role'] = nativeToJson<String>(role);
+    json['permission'] = nativeToJson<String>(permission);
+    json['allowed'] = nativeToJson<bool>(allowed);
+    return json;
+  }
+
+  GetOrganizationOrganizationOrganizationRolePermissionsOnOrganization({
+    required this.role,
+    required this.permission,
+    required this.allowed,
   });
 }
 

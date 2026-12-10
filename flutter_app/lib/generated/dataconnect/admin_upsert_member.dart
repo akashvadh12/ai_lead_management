@@ -3,19 +3,16 @@ part of 'default.dart';
 class AdminUpsertMemberVariablesBuilder {
   String organizationId;
   String userUid;
-  String name;
-  String email;
   String role;
-  String permissionsJson;
   String status;
-  Optional<String> _invitedBy = Optional.optional(nativeFromJson, nativeToJson);
+  Optional<String> _invitedByUid = Optional.optional(nativeFromJson, nativeToJson);
 
-  final FirebaseDataConnect _dataConnect;  AdminUpsertMemberVariablesBuilder invitedBy(String? t) {
-   _invitedBy.value = t;
+  final FirebaseDataConnect _dataConnect;  AdminUpsertMemberVariablesBuilder invitedByUid(String? t) {
+   _invitedByUid.value = t;
    return this;
   }
 
-  AdminUpsertMemberVariablesBuilder(this._dataConnect, {required  this.organizationId,required  this.userUid,required  this.name,required  this.email,required  this.role,required  this.permissionsJson,required  this.status,});
+  AdminUpsertMemberVariablesBuilder(this._dataConnect, {required  this.organizationId,required  this.userUid,required  this.role,required  this.status,});
   Deserializer<AdminUpsertMemberData> dataDeserializer = (dynamic json)  => AdminUpsertMemberData.fromJson(jsonDecode(json));
   Serializer<AdminUpsertMemberVariables> varsSerializer = (AdminUpsertMemberVariables vars) => jsonEncode(vars.toJson());
   Future<OperationResult<AdminUpsertMemberData, AdminUpsertMemberVariables>> execute() {
@@ -23,7 +20,7 @@ class AdminUpsertMemberVariablesBuilder {
   }
 
   MutationRef<AdminUpsertMemberData, AdminUpsertMemberVariables> ref() {
-    AdminUpsertMemberVariables vars= AdminUpsertMemberVariables(organizationId: organizationId,userUid: userUid,name: name,email: email,role: role,permissionsJson: permissionsJson,status: status,invitedBy: _invitedBy,);
+    AdminUpsertMemberVariables vars= AdminUpsertMemberVariables(organizationId: organizationId,userUid: userUid,role: role,status: status,invitedByUid: _invitedByUid,);
     return _dataConnect.mutation("AdminUpsertMember", dataDeserializer, varsSerializer, vars);
   }
 }
@@ -105,21 +102,15 @@ class AdminUpsertMemberData {
 class AdminUpsertMemberVariables {
   final String organizationId;
   final String userUid;
-  final String name;
-  final String email;
   final String role;
-  final String permissionsJson;
   final String status;
-  late final Optional<String>invitedBy;
+  late final Optional<String>invitedByUid;
   @Deprecated('fromJson is deprecated for Variable classes as they are no longer required for deserialization.')
   AdminUpsertMemberVariables.fromJson(Map<String, dynamic> json):
   
   organizationId = nativeFromJson<String>(json['organizationId']),
   userUid = nativeFromJson<String>(json['userUid']),
-  name = nativeFromJson<String>(json['name']),
-  email = nativeFromJson<String>(json['email']),
   role = nativeFromJson<String>(json['role']),
-  permissionsJson = nativeFromJson<String>(json['permissionsJson']),
   status = nativeFromJson<String>(json['status']) {
   
   
@@ -127,11 +118,8 @@ class AdminUpsertMemberVariables {
   
   
   
-  
-  
-  
-    invitedBy = Optional.optional(nativeFromJson, nativeToJson);
-    invitedBy.value = json['invitedBy'] == null ? null : nativeFromJson<String>(json['invitedBy']);
+    invitedByUid = Optional.optional(nativeFromJson, nativeToJson);
+    invitedByUid.value = json['invitedByUid'] == null ? null : nativeFromJson<String>(json['invitedByUid']);
   
   }
   @override
@@ -146,29 +134,23 @@ class AdminUpsertMemberVariables {
     final AdminUpsertMemberVariables otherTyped = other as AdminUpsertMemberVariables;
     return organizationId == otherTyped.organizationId && 
     userUid == otherTyped.userUid && 
-    name == otherTyped.name && 
-    email == otherTyped.email && 
     role == otherTyped.role && 
-    permissionsJson == otherTyped.permissionsJson && 
     status == otherTyped.status && 
-    invitedBy == otherTyped.invitedBy;
+    invitedByUid == otherTyped.invitedByUid;
     
   }
   @override
-  int get hashCode => Object.hashAll([organizationId.hashCode, userUid.hashCode, name.hashCode, email.hashCode, role.hashCode, permissionsJson.hashCode, status.hashCode, invitedBy.hashCode]);
+  int get hashCode => Object.hashAll([organizationId.hashCode, userUid.hashCode, role.hashCode, status.hashCode, invitedByUid.hashCode]);
   
 
   Map<String, dynamic> toJson() {
     Map<String, dynamic> json = {};
     json['organizationId'] = nativeToJson<String>(organizationId);
     json['userUid'] = nativeToJson<String>(userUid);
-    json['name'] = nativeToJson<String>(name);
-    json['email'] = nativeToJson<String>(email);
     json['role'] = nativeToJson<String>(role);
-    json['permissionsJson'] = nativeToJson<String>(permissionsJson);
     json['status'] = nativeToJson<String>(status);
-    if(invitedBy.state == OptionalState.set) {
-      json['invitedBy'] = invitedBy.toJson();
+    if(invitedByUid.state == OptionalState.set) {
+      json['invitedByUid'] = invitedByUid.toJson();
     }
     return json;
   }
@@ -176,12 +158,9 @@ class AdminUpsertMemberVariables {
   AdminUpsertMemberVariables({
     required this.organizationId,
     required this.userUid,
-    required this.name,
-    required this.email,
     required this.role,
-    required this.permissionsJson,
     required this.status,
-    required this.invitedBy,
+    required this.invitedByUid,
   });
 }
 

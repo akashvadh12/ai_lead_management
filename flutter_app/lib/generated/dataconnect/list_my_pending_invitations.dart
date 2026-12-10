@@ -20,22 +20,22 @@ class ListMyPendingInvitationsVariablesBuilder {
 class ListMyPendingInvitationsInvitations {
   final String id;
   final String organizationId;
-  final String organizationName;
+  final ListMyPendingInvitationsInvitationsOrganization organization;
   final String email;
   final String role;
   final String status;
-  final String invitedByName;
+  final ListMyPendingInvitationsInvitationsInvitedBy? invitedBy;
   final Timestamp createdAt;
   final Timestamp expiresAt;
   ListMyPendingInvitationsInvitations.fromJson(dynamic json):
   
   id = nativeFromJson<String>(json['id']),
   organizationId = nativeFromJson<String>(json['organizationId']),
-  organizationName = nativeFromJson<String>(json['organizationName']),
+  organization = ListMyPendingInvitationsInvitationsOrganization.fromJson(json['organization']),
   email = nativeFromJson<String>(json['email']),
   role = nativeFromJson<String>(json['role']),
   status = nativeFromJson<String>(json['status']),
-  invitedByName = nativeFromJson<String>(json['invitedByName']),
+  invitedBy = json['invitedBy'] == null ? null : ListMyPendingInvitationsInvitationsInvitedBy.fromJson(json['invitedBy']),
   createdAt = Timestamp.fromJson(json['createdAt']),
   expiresAt = Timestamp.fromJson(json['expiresAt']);
   @override
@@ -50,28 +50,30 @@ class ListMyPendingInvitationsInvitations {
     final ListMyPendingInvitationsInvitations otherTyped = other as ListMyPendingInvitationsInvitations;
     return id == otherTyped.id && 
     organizationId == otherTyped.organizationId && 
-    organizationName == otherTyped.organizationName && 
+    organization == otherTyped.organization && 
     email == otherTyped.email && 
     role == otherTyped.role && 
     status == otherTyped.status && 
-    invitedByName == otherTyped.invitedByName && 
+    invitedBy == otherTyped.invitedBy && 
     createdAt == otherTyped.createdAt && 
     expiresAt == otherTyped.expiresAt;
     
   }
   @override
-  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, organizationName.hashCode, email.hashCode, role.hashCode, status.hashCode, invitedByName.hashCode, createdAt.hashCode, expiresAt.hashCode]);
+  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, organization.hashCode, email.hashCode, role.hashCode, status.hashCode, invitedBy.hashCode, createdAt.hashCode, expiresAt.hashCode]);
   
 
   Map<String, dynamic> toJson() {
     Map<String, dynamic> json = {};
     json['id'] = nativeToJson<String>(id);
     json['organizationId'] = nativeToJson<String>(organizationId);
-    json['organizationName'] = nativeToJson<String>(organizationName);
+    json['organization'] = organization.toJson();
     json['email'] = nativeToJson<String>(email);
     json['role'] = nativeToJson<String>(role);
     json['status'] = nativeToJson<String>(status);
-    json['invitedByName'] = nativeToJson<String>(invitedByName);
+    if (invitedBy != null) {
+      json['invitedBy'] = invitedBy!.toJson();
+    }
     json['createdAt'] = createdAt.toJson();
     json['expiresAt'] = expiresAt.toJson();
     return json;
@@ -80,13 +82,86 @@ class ListMyPendingInvitationsInvitations {
   ListMyPendingInvitationsInvitations({
     required this.id,
     required this.organizationId,
-    required this.organizationName,
+    required this.organization,
     required this.email,
     required this.role,
     required this.status,
-    required this.invitedByName,
+    this.invitedBy,
     required this.createdAt,
     required this.expiresAt,
+  });
+}
+
+@immutable
+class ListMyPendingInvitationsInvitationsOrganization {
+  final String name;
+  ListMyPendingInvitationsInvitationsOrganization.fromJson(dynamic json):
+  
+  name = nativeFromJson<String>(json['name']);
+  @override
+  bool operator ==(Object other) {
+    if(identical(this, other)) {
+      return true;
+    }
+    if(other.runtimeType != runtimeType) {
+      return false;
+    }
+
+    final ListMyPendingInvitationsInvitationsOrganization otherTyped = other as ListMyPendingInvitationsInvitationsOrganization;
+    return name == otherTyped.name;
+    
+  }
+  @override
+  int get hashCode => name.hashCode;
+  
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic> json = {};
+    json['name'] = nativeToJson<String>(name);
+    return json;
+  }
+
+  ListMyPendingInvitationsInvitationsOrganization({
+    required this.name,
+  });
+}
+
+@immutable
+class ListMyPendingInvitationsInvitationsInvitedBy {
+  final String uid;
+  final String name;
+  ListMyPendingInvitationsInvitationsInvitedBy.fromJson(dynamic json):
+  
+  uid = nativeFromJson<String>(json['uid']),
+  name = nativeFromJson<String>(json['name']);
+  @override
+  bool operator ==(Object other) {
+    if(identical(this, other)) {
+      return true;
+    }
+    if(other.runtimeType != runtimeType) {
+      return false;
+    }
+
+    final ListMyPendingInvitationsInvitationsInvitedBy otherTyped = other as ListMyPendingInvitationsInvitationsInvitedBy;
+    return uid == otherTyped.uid && 
+    name == otherTyped.name;
+    
+  }
+  @override
+  int get hashCode => Object.hashAll([uid.hashCode, name.hashCode]);
+  
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic> json = {};
+    json['uid'] = nativeToJson<String>(uid);
+    json['name'] = nativeToJson<String>(name);
+    return json;
+  }
+
+  ListMyPendingInvitationsInvitationsInvitedBy({
+    required this.uid,
+    required this.name,
   });
 }
 

@@ -26,8 +26,8 @@ class ListActivityLogsActivityLogs {
   final String? entityId;
   final String? leadId;
   final String? projectId;
-  final String? actorId;
-  final String actorName;
+  final String? actorUid;
+  final ListActivityLogsActivityLogsActor? actor;
   final String summary;
   final Timestamp createdAt;
   ListActivityLogsActivityLogs.fromJson(dynamic json):
@@ -39,8 +39,8 @@ class ListActivityLogsActivityLogs {
   entityId = json['entityId'] == null ? null : nativeFromJson<String>(json['entityId']),
   leadId = json['leadId'] == null ? null : nativeFromJson<String>(json['leadId']),
   projectId = json['projectId'] == null ? null : nativeFromJson<String>(json['projectId']),
-  actorId = json['actorId'] == null ? null : nativeFromJson<String>(json['actorId']),
-  actorName = nativeFromJson<String>(json['actorName']),
+  actorUid = json['actorUid'] == null ? null : nativeFromJson<String>(json['actorUid']),
+  actor = json['actor'] == null ? null : ListActivityLogsActivityLogsActor.fromJson(json['actor']),
   summary = nativeFromJson<String>(json['summary']),
   createdAt = Timestamp.fromJson(json['createdAt']);
   @override
@@ -60,14 +60,14 @@ class ListActivityLogsActivityLogs {
     entityId == otherTyped.entityId && 
     leadId == otherTyped.leadId && 
     projectId == otherTyped.projectId && 
-    actorId == otherTyped.actorId && 
-    actorName == otherTyped.actorName && 
+    actorUid == otherTyped.actorUid && 
+    actor == otherTyped.actor && 
     summary == otherTyped.summary && 
     createdAt == otherTyped.createdAt;
     
   }
   @override
-  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, action.hashCode, entityType.hashCode, entityId.hashCode, leadId.hashCode, projectId.hashCode, actorId.hashCode, actorName.hashCode, summary.hashCode, createdAt.hashCode]);
+  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, action.hashCode, entityType.hashCode, entityId.hashCode, leadId.hashCode, projectId.hashCode, actorUid.hashCode, actor.hashCode, summary.hashCode, createdAt.hashCode]);
   
 
   Map<String, dynamic> toJson() {
@@ -85,10 +85,12 @@ class ListActivityLogsActivityLogs {
     if (projectId != null) {
       json['projectId'] = nativeToJson<String?>(projectId);
     }
-    if (actorId != null) {
-      json['actorId'] = nativeToJson<String?>(actorId);
+    if (actorUid != null) {
+      json['actorUid'] = nativeToJson<String?>(actorUid);
     }
-    json['actorName'] = nativeToJson<String>(actorName);
+    if (actor != null) {
+      json['actor'] = actor!.toJson();
+    }
     json['summary'] = nativeToJson<String>(summary);
     json['createdAt'] = createdAt.toJson();
     return json;
@@ -102,10 +104,44 @@ class ListActivityLogsActivityLogs {
     this.entityId,
     this.leadId,
     this.projectId,
-    this.actorId,
-    required this.actorName,
+    this.actorUid,
+    this.actor,
     required this.summary,
     required this.createdAt,
+  });
+}
+
+@immutable
+class ListActivityLogsActivityLogsActor {
+  final String name;
+  ListActivityLogsActivityLogsActor.fromJson(dynamic json):
+  
+  name = nativeFromJson<String>(json['name']);
+  @override
+  bool operator ==(Object other) {
+    if(identical(this, other)) {
+      return true;
+    }
+    if(other.runtimeType != runtimeType) {
+      return false;
+    }
+
+    final ListActivityLogsActivityLogsActor otherTyped = other as ListActivityLogsActivityLogsActor;
+    return name == otherTyped.name;
+    
+  }
+  @override
+  int get hashCode => name.hashCode;
+  
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic> json = {};
+    json['name'] = nativeToJson<String>(name);
+    return json;
+  }
+
+  ListActivityLogsActivityLogsActor({
+    required this.name,
   });
 }
 
