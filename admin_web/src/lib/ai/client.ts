@@ -1,4 +1,4 @@
-import { apiPost } from '@/lib/api/client';
+import { apiPost, apiRequest } from '@/lib/api/client';
 import type {
   AiProviderKey,
   AiSettingsState,
@@ -32,13 +32,9 @@ export function buildTranscriptFromText(text: string, language?: string): Transc
 }
 
 export async function fetchProviderModels(opts: {
-  provider: AiProviderKey;
-  baseUrl?: string;
   candidateApiKey?: string;
 }): Promise<string[]> {
   const res = await apiPost<{ models: string[] }>('/ai/models', {
-    provider: opts.provider,
-    baseUrl: opts.baseUrl,
     candidateApiKey: opts.candidateApiKey?.trim() || undefined,
   });
   return res.models;
@@ -50,12 +46,24 @@ export async function testAiConnection(opts: {
 }): Promise<string> {
   const res = await apiPost<{ reply: string }>('/ai/analyze', {
     task: 'test',
-    provider: opts.settings.provider,
-    baseUrl: opts.settings.baseUrl,
     model: opts.settings.analysisModel,
     candidateApiKey: opts.candidateApiKey?.trim() || undefined,
   });
   return res.reply;
+}
+
+export async function transcribeAudioWithAi(opts: {
+  file: File;
+  language: MeetingLanguage;
+}): Promise<TranscriptData> {
+  const form = new FormData();
+  form.set('audio', opts.file);
+  form.set('language', opts.language);
+  const res = await apiRequest<{ transcript: TranscriptData }>('/ai/transcribe', {
+    method: 'POST',
+    body: form,
+  });
+  return res.data.transcript;
 }
 
 export async function convertTranscriptLanguageWithAi(opts: {

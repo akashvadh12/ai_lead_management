@@ -1,14 +1,7 @@
 import { maskSecret } from '../crypto/secrets.ts';
 import type { AiProviderKey } from '../../lib/ai/types.ts';
 
-export const ALLOWED_AI_PROVIDERS: readonly AiProviderKey[] = [
-  'gemini',
-  'openai',
-  'anthropic',
-  'groq',
-  'grok',
-  'custom',
-];
+export const ALLOWED_AI_PROVIDERS: readonly AiProviderKey[] = ['gemini'];
 
 export interface MaskedProviderKeyInfo {
   configured: boolean;

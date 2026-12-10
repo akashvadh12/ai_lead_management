@@ -21,6 +21,11 @@ function deriveKey(masterKey: string, userId: string, salt: Buffer): Buffer {
   return scryptSync(`${masterKey}:${userId}`, salt, 32);
 }
 
+function decodeSalt(salt: string): Buffer {
+  // Accept legacy Next.js hex salts and Cloud Functions base64 salts.
+  return /^[a-f0-9]{32}$/i.test(salt) ? Buffer.from(salt, "hex") : Buffer.from(salt, "base64");
+}
+
 /**
  * Encrypts a user secret (e.g. BYOK LLM API key) using AES-256-GCM with a
  * per-record random 16-byte salt, scrypt key derivation bound to `userId`,
@@ -46,7 +51,7 @@ export function encryptSecret(plainText: string, userId: string, masterKey?: str
 
 export function decryptSecret(record: EncryptedSecret, userId: string, masterKey?: string): string {
   const master = resolveMasterKey(masterKey);
-  const salt = Buffer.from(record.salt, "base64");
+  const salt = decodeSalt(record.salt);
   const iv = Buffer.from(record.iv, "base64");
   const authTag = Buffer.from(record.authTag, "base64");
   const ciphertext = Buffer.from(record.encryptedKey, "base64");

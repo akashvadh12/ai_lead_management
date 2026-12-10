@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@google-cloud/storage": "^7.22.0",
+    "@google/genai": "^3.9.0",
     "@resiliencesoft/dataconnect": "file:src/dataconnect-generated",
     "@tailwindcss/postcss": "^4.3.5",
     "@tanstack/react-table": "^9.3.1",

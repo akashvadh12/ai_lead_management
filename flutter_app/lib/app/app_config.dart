@@ -34,11 +34,6 @@ class AppConfig {
   static const int storageEmulatorPort = 9195;
   static const int dataConnectEmulatorPort = 9399;
 
-  /// Default Gemini API key, compiled in from the git-ignored `.env` file:
-  /// `flutter run --dart-define-from-file=.env`. Empty when not provided;
-  /// users can then add their own key in Settings → AI management.
-  static const String geminiApiKey = String.fromEnvironment('GEMINI_API_KEY');
-
   /// Whether the Cloud Functions in `functions/` are deployed. They need the
   /// Firebase Blaze plan; on the free Spark plan they are not, so features
   /// that depend on them (team invites, role changes, activity log) are hidden

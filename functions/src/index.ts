@@ -24,5 +24,4 @@ export {
   superadminListMeetings,
 } from "./superadmin";
 export { saveUserApiKey, getDecryptedApiKeys, deleteUserApiKey } from "./secrets";
-export { proxyAiRequest } from "./ai_proxy";
 export { processMeetingJob } from "./workers/meeting_processor";

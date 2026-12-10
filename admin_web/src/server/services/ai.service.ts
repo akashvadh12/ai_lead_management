@@ -1,25 +1,26 @@
 import 'server-only';
 import { z } from 'zod';
-import { AI_PROVIDERS, type AiProviderKey } from '../../lib/ai/types.ts';
+import { AI_PROVIDERS } from '../../lib/ai/types.ts';
 import type { AuthContext } from '../auth/context.ts';
 import { decryptSecret, encryptSecret, maskSecret } from '../crypto/secrets.ts';
 import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
-import { ALLOWED_AI_PROVIDERS, buildMaskedAiSettings } from '../ai/mask.ts';
+import { buildMaskedAiSettings } from '../ai/mask.ts';
 import {
   analyzeTranscriptServer,
-  chatWithProvider,
   convertTranscriptLanguageServer,
   generateProjectOverviewServer,
   listProviderModelsServer,
+  transcribeBufferServer,
+  verifyGeminiKey,
   type ResolvedAiExecutionConfig,
 } from '../ai/provider.ts';
 
-const providerEnum = z.enum(['gemini', 'openai', 'anthropic', 'groq', 'grok', 'custom']);
+const modelEnum = z.enum(['gemini-3.5-transcribe', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']);
+const providerEnum = z.literal('gemini');
 
 export const updateAiSettingsSchema = z.object({
   provider: providerEnum.optional(),
-  baseUrl: z.string().trim().max(500).optional(),
   transcriptionModel: z.string().trim().max(120).optional(),
   analysisModel: z.string().trim().max(120).optional(),
   speechModel: z.string().trim().max(120).optional(),
@@ -30,17 +31,17 @@ export const saveProviderKeySchema = z.object({
 });
 
 export const probeModelsSchema = z.object({
-  provider: providerEnum,
-  baseUrl: z.string().trim().max(500).optional(),
   candidateApiKey: z.string().trim().max(500).optional(),
+});
+
+export const transcribeAudioSchema = z.object({
+  language: z.enum(['auto', 'en', 'hi', 'hinglish']).default('auto'),
 });
 
 export const analyzeAiSchema = z.discriminatedUnion('task', [
   z.object({
     task: z.literal('test'),
-    provider: providerEnum.optional(),
-    baseUrl: z.string().trim().max(500).optional(),
-    model: z.string().trim().max(120).optional(),
+    model: modelEnum.optional(),
     candidateApiKey: z.string().trim().max(500).optional(),
   }),
   z.object({
@@ -126,13 +127,20 @@ export async function getAiSettingsMasked(ctx: AuthContext) {
       // Ignore unreadable rows gracefully
     }
   }
+  if (!decrypted.some((row) => row.provider === 'gemini') && process.env.GEMINI_API_KEY?.trim()) {
+    decrypted.push({
+      provider: 'gemini',
+      plaintext: process.env.GEMINI_API_KEY.trim(),
+      keyVersion: 1,
+    });
+  }
 
   return buildMaskedAiSettings({
-    provider: res.userProfile?.aiProvider || 'gemini',
-    baseUrl: res.userProfile?.aiBaseUrl || '',
-    transcriptionModel: res.userProfile?.aiTranscriptionModel || 'gemini-2.5-flash',
-    analysisModel: res.userProfile?.aiAnalysisModel || 'gemini-2.5-flash',
-    speechModel: res.userProfile?.aiSpeechModel || '',
+    provider: 'gemini',
+    baseUrl: '',
+    transcriptionModel: res.userProfile?.aiTranscriptionModel || AI_PROVIDERS.gemini.transcriptionModel,
+    analysisModel: res.userProfile?.aiAnalysisModel || AI_PROVIDERS.gemini.defaultModel,
+    speechModel: '',
     decryptedKeys: decrypted,
   });
 }
@@ -143,11 +151,11 @@ export async function updateAiSettingsPreferences(
 ) {
   await ensureUserProfileRow(ctx.uid, { email: ctx.email, name: ctx.name });
   const vars: Record<string, unknown> = { uid: ctx.uid };
-  if (input.provider !== undefined) vars.aiProvider = input.provider;
-  if (input.baseUrl !== undefined) vars.aiBaseUrl = input.baseUrl;
+  vars.aiProvider = 'gemini';
+  vars.aiBaseUrl = '';
   if (input.transcriptionModel !== undefined) vars.aiTranscriptionModel = input.transcriptionModel;
   if (input.analysisModel !== undefined) vars.aiAnalysisModel = input.analysisModel;
-  if (input.speechModel !== undefined) vars.aiSpeechModel = input.speechModel;
+  vars.aiSpeechModel = '';
 
   await gqlWrite(
     `mutation ServerUpdateAiPrefs(
@@ -181,8 +189,8 @@ export async function saveEncryptedProviderKey(
   apiKey: string,
 ) {
   const provider = providerRaw.toLowerCase();
-  if (!ALLOWED_AI_PROVIDERS.includes(provider as AiProviderKey)) {
-    throw new ApiError(400, 'VALIDATION_ERROR', `Unsupported provider: ${provider}`);
+  if (provider !== 'gemini') {
+    throw new ApiError(400, 'VALIDATION_ERROR', 'Gemini is the only supported AI provider.');
   }
   await ensureUserProfileRow(ctx.uid, { email: ctx.email, name: ctx.name });
   const encrypted = encryptSecret(apiKey, ctx.uid);
@@ -222,8 +230,8 @@ export async function saveEncryptedProviderKey(
 
 export async function deleteProviderKey(ctx: AuthContext, providerRaw: string) {
   const provider = providerRaw.toLowerCase();
-  if (!ALLOWED_AI_PROVIDERS.includes(provider as AiProviderKey)) {
-    throw new ApiError(400, 'VALIDATION_ERROR', `Unsupported provider: ${provider}`);
+  if (provider !== 'gemini') {
+    throw new ApiError(400, 'VALIDATION_ERROR', 'Gemini is the only supported AI provider.');
   }
   await gqlWrite(
     `mutation ServerDeleteSecret($uid: String!, $provider: String!) {
@@ -236,42 +244,34 @@ export async function deleteProviderKey(ctx: AuthContext, providerRaw: string) {
 
 export async function resolveServerAiConfigForUser(
   uid: string,
-  overrides: { provider?: AiProviderKey; baseUrl?: string; candidateApiKey?: string; model?: string } = {},
+  overrides: { candidateApiKey?: string; model?: string } = {},
 ): Promise<ResolvedAiExecutionConfig> {
   const res = await loadProfileAndSecrets(uid);
-  const profileProvider = res.userProfile?.aiProvider;
-  const provider: AiProviderKey =
-    overrides.provider ??
-    (ALLOWED_AI_PROVIDERS.includes(profileProvider as AiProviderKey)
-      ? (profileProvider as AiProviderKey)
-      : 'gemini');
-
   let apiKey = overrides.candidateApiKey?.trim() || '';
   if (!apiKey) {
-    const secretRow = (res.userSecretKeys ?? []).find((r) => r.provider === provider);
+    const secretRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
     if (secretRow) {
       try {
         apiKey = decryptSecret(secretRow, uid);
       } catch {
-        throw new ApiError(500, 'INTERNAL_ERROR', `Failed to decrypt stored key for ${provider}.`);
+        throw new ApiError(500, 'INTERNAL_ERROR', 'Failed to decrypt the stored Gemini key.');
       }
     }
   }
-  if (!apiKey && provider === 'gemini') {
+  if (!apiKey) {
     apiKey = (process.env.GEMINI_API_KEY || '').trim();
   }
   if (!apiKey) {
-    throw new ApiError(400, 'VALIDATION_ERROR', `Configure a BYOK API key for ${AI_PROVIDERS[provider].label} first.`);
+    throw new ApiError(400, 'VALIDATION_ERROR', 'Configure a Gemini API key in AI settings first.');
   }
 
   return {
-    provider,
+    provider: 'gemini',
     apiKey,
-    baseUrl: overrides.baseUrl ?? res.userProfile?.aiBaseUrl ?? '',
-    transcriptionModel:
-      res.userProfile?.aiTranscriptionModel || AI_PROVIDERS[provider].defaultModel,
+    baseUrl: '',
+    transcriptionModel: res.userProfile?.aiTranscriptionModel || AI_PROVIDERS.gemini.transcriptionModel,
     analysisModel:
-      overrides.model || res.userProfile?.aiAnalysisModel || AI_PROVIDERS[provider].defaultModel,
+      overrides.model || res.userProfile?.aiAnalysisModel || AI_PROVIDERS.gemini.defaultModel,
   };
 }
 
@@ -280,12 +280,31 @@ export async function probeProviderModels(
   input: z.infer<typeof probeModelsSchema>,
 ) {
   const cfg = await resolveServerAiConfigForUser(ctx.uid, {
-    provider: input.provider,
-    baseUrl: input.baseUrl,
     candidateApiKey: input.candidateApiKey,
   });
   const models = await listProviderModelsServer(cfg);
   return { provider: cfg.provider, models };
+}
+
+export async function transcribeAudioServer(
+  ctx: AuthContext,
+  input: z.infer<typeof transcribeAudioSchema>,
+  audioBuffer: Buffer,
+  fileName: string,
+  mimeType: string,
+) {
+  if (audioBuffer.length === 0 || audioBuffer.length > 100 * 1024 * 1024) {
+    throw new ApiError(413, 'VALIDATION_ERROR', 'Audio must be between 1 byte and 100 MB.');
+  }
+  const cfg = await resolveServerAiConfigForUser(ctx.uid);
+  const transcript = await transcribeBufferServer({
+    cfg,
+    audioBuffer,
+    fileName,
+    mimeType,
+    language: input.language,
+  });
+  return { transcript, provider: 'gemini', model: cfg.transcriptionModel };
 }
 
 export async function runServerAiAnalyze(
@@ -294,18 +313,11 @@ export async function runServerAiAnalyze(
 ) {
   if (input.task === 'test') {
     const cfg = await resolveServerAiConfigForUser(ctx.uid, {
-      provider: input.provider,
-      baseUrl: input.baseUrl,
       candidateApiKey: input.candidateApiKey,
       model: input.model,
     });
-    const reply = await chatWithProvider({
-      cfg,
-      model: cfg.analysisModel,
-      system: 'You are a connectivity probe.',
-      user: 'Reply with the single word OK.',
-    });
-    return { reply: reply.slice(0, 60), provider: cfg.provider, model: cfg.analysisModel };
+    const reply = await verifyGeminiKey(cfg.apiKey, cfg.analysisModel);
+    return { reply: reply.slice(0, 60), provider: 'gemini', model: cfg.analysisModel };
   }
 
   const cfg = await resolveServerAiConfigForUser(ctx.uid);

@@ -18,7 +18,7 @@ export function defaultAiSettings(): MaskedAiSettings {
     apiKeys: {},
     maskedKeys: {},
     baseUrl: '',
-    transcriptionModel: AI_PROVIDERS.gemini.defaultModel,
+    transcriptionModel: AI_PROVIDERS.gemini.transcriptionModel,
     analysisModel: AI_PROVIDERS.gemini.defaultModel,
   };
 }
@@ -49,7 +49,7 @@ export async function syncAiSettingsFromSql(): Promise<MaskedAiSettings> {
       apiKeys: {},
       maskedKeys: res.keys ?? {},
       baseUrl: res.baseUrl || meta.defaultBaseUrl,
-      transcriptionModel: res.transcriptionModel || meta.defaultModel,
+      transcriptionModel: res.transcriptionModel || AI_PROVIDERS.gemini.transcriptionModel,
       analysisModel: res.analysisModel || meta.defaultModel,
     };
   } catch {

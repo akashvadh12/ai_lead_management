@@ -1,10 +1,10 @@
 import { onTaskDispatched } from "firebase-functions/v2/tasks";
+import { GoogleGenAI, type Part } from "@google/genai";
 import { logActivity } from "../lib/activity";
 import { decryptSecret } from "../lib/crypto";
 import { gqlRead, gqlWrite } from "../lib/dataconnect";
 import { storage } from "../lib/firebase";
 import { shouldSkipJobExecution, stripMarkdownCodeFences } from "../lib/job_logic";
-import { assertSafeExternalUrl } from "../lib/ssrf";
 
 interface WorkerPayload {
   jobId: string;
@@ -40,105 +40,39 @@ interface SqlMeetingRow {
   createdByName: string;
 }
 
-const DEFAULT_BASE_URLS: Record<string, string> = {
-  openai: "https://api.openai.com/v1",
-  anthropic: "https://api.anthropic.com",
-  groq: "https://api.groq.com/openai/v1",
-  grok: "https://api.x.ai/v1",
-};
-
-const DEFAULT_MODELS: Record<string, string> = {
-  gemini: "gemini-2.5-flash",
-  openai: "gpt-4o-mini",
-  anthropic: "claude-sonnet-4-20250514",
-  groq: "llama-3.3-70b-versatile",
-  grok: "grok-2-latest",
-  custom: "gpt-4o-mini",
-};
-
-async function runGeminiGenerate(apiKey: string, model: string, system: string, parts: unknown[], jsonMode = true): Promise<string> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: "user", parts }],
-      generationConfig: {
-        temperature: 0.2,
-        ...(jsonMode ? { responseMimeType: "application/json" } : {}),
-      },
-    }),
-    redirect: "error",
-    signal: AbortSignal.timeout(180_000),
+async function runGeminiGenerate(
+  ai: GoogleGenAI,
+  model: string,
+  system: string,
+  parts: Part[],
+): Promise<string> {
+  const response = await ai.models.generateContent({
+    model,
+    contents: [{ role: "user", parts }],
+    config: {
+      systemInstruction: system,
+      temperature: 0.2,
+      responseMimeType: "application/json",
+    },
   });
-  const json = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    error?: { message?: string };
-  };
-  if (!res.ok) throw new Error(json.error?.message || `Gemini HTTP ${res.status}`);
-  const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+  const text = response.text?.trim() ?? "";
   if (!text) throw new Error("Gemini returned empty content.");
   return text;
 }
 
-async function runCompatibleChat(opts: {
-  provider: string;
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  system: string;
-  user: string;
-  jsonMode?: boolean;
-}): Promise<string> {
-  const base = (opts.baseUrl || DEFAULT_BASE_URLS[opts.provider] || "").trim().replace(/\/+$/, "");
-  if (!base) throw new Error(`Missing baseUrl for ${opts.provider}`);
-  const url = await assertSafeExternalUrl(
-    opts.provider === "anthropic" ? `${base}/v1/messages` : `${base}/chat/completions`,
-    { allowLocalhost: process.env.FUNCTIONS_EMULATOR === "true" },
-  );
-
-  const headers: Record<string, string> =
-    opts.provider === "anthropic"
-      ? { "Content-Type": "application/json", "x-api-key": opts.apiKey, "anthropic-version": "2023-06-01" }
-      : { "Content-Type": "application/json", Authorization: `Bearer ${opts.apiKey}` };
-
-  const body =
-    opts.provider === "anthropic"
-      ? {
-          model: opts.model,
-          max_tokens: 4096,
-          temperature: 0.2,
-          system: opts.system,
-          messages: [{ role: "user", content: opts.user }],
-        }
-      : {
-          model: opts.model,
-          temperature: 0.2,
-          ...(opts.jsonMode ? { response_format: { type: "json_object" } } : {}),
-          messages: [
-            { role: "system", content: opts.system },
-            { role: "user", content: opts.user },
-          ],
-        };
-
-  const res = await fetch(url.toString(), {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-    redirect: "error",
-    signal: AbortSignal.timeout(120_000),
-  });
-  const json = (await res.json()) as Record<string, unknown>;
-  if (!res.ok) {
-    throw new Error((json.error as { message?: string } | undefined)?.message || `HTTP ${res.status}`);
+async function waitForUploadedFile(
+  ai: GoogleGenAI,
+  file: { name?: string; uri?: string; mimeType?: string; state?: string },
+) {
+  if (!file.name || !file.uri) throw new Error("Gemini did not return an uploaded audio file.");
+  let current = file;
+  for (let attempt = 0; current.state === "PROCESSING" && attempt < 60; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    current = await ai.files.get({ name: file.name });
   }
-  if (opts.provider === "anthropic") {
-    const content = (json.content as Array<{ text?: string }> | undefined) ?? [];
-    return content.map((c) => c.text ?? "").join("").trim();
-  }
-  const choices = (json.choices as Array<{ message?: { content?: string } }> | undefined) ?? [];
-  return choices[0]?.message?.content?.trim() ?? "";
+  if (current.state === "FAILED") throw new Error("Gemini failed to process the uploaded audio.");
+  if (current.state === "PROCESSING") throw new Error("Gemini audio processing timed out.");
+  return current;
 }
 
 /**
@@ -158,7 +92,7 @@ export const processMeetingJob = onTaskDispatched(
     const jobRes = await gqlRead<{
       meetingProcessingJob: SqlJobRow | null;
       meeting: SqlMeetingRow | null;
-      userProfile: { aiProvider: string; aiBaseUrl: string; aiTranscriptionModel: string; aiAnalysisModel: string } | null;
+      userProfile: { aiTranscriptionModel: string; aiAnalysisModel: string } | null;
       userSecretKeys: Array<{
         provider: string;
         encryptedKey: string;
@@ -178,7 +112,7 @@ export const processMeetingJob = onTaskDispatched(
           audioMimeType transcriptJson createdByName
         }
         userProfile(key: { uid: $uid }) {
-          aiProvider aiBaseUrl aiTranscriptionModel aiAnalysisModel
+          aiTranscriptionModel aiAnalysisModel
         }
         userSecretKeys(where: { userUid: { eq: $uid } }) {
           provider encryptedKey iv salt authTag keyVersion
@@ -209,19 +143,18 @@ export const processMeetingJob = onTaskDispatched(
     );
 
     try {
-      const provider = (meeting.provider || jobRes.userProfile?.aiProvider || "gemini").toLowerCase();
-      const secretRow = (jobRes.userSecretKeys ?? []).find((s) => s.provider === provider);
+      const provider = "gemini";
+      const secretRow = (jobRes.userSecretKeys ?? []).find((s) => s.provider === "gemini");
       const apiKey = secretRow
         ? decryptSecret(secretRow, payload.triggeredBy)
-        : provider === "gemini"
-          ? (process.env.GEMINI_API_KEY || "").trim()
-          : "";
+        : (process.env.GEMINI_API_KEY || "").trim();
       if (!apiKey) {
-        throw new Error(`No encrypted BYOK API key found for provider ${provider}.`);
+        throw new Error("No Gemini API key is configured for this account.");
       }
 
-      const txModel = meeting.transcriptionModel || jobRes.userProfile?.aiTranscriptionModel || DEFAULT_MODELS[provider] || "gemini-2.5-flash";
-      const axModel = meeting.analysisModel || jobRes.userProfile?.aiAnalysisModel || DEFAULT_MODELS[provider] || "gemini-2.5-flash";
+      const txModel = meeting.transcriptionModel || jobRes.userProfile?.aiTranscriptionModel || "gemini-3.5-transcribe";
+      const axModel = meeting.analysisModel || jobRes.userProfile?.aiAnalysisModel || "gemini-3.8-flash";
+      const ai = new GoogleGenAI({ apiKey });
 
       let transcriptObj: { language?: string; speakers?: string[]; segments?: Array<{ start: string; speaker: string; text: string }>; fullText: string } =
         meeting.transcriptJson
@@ -231,49 +164,35 @@ export const processMeetingJob = onTaskDispatched(
       if (meeting.audioStoragePath) {
         const [audioBytes] = await storage.bucket().file(meeting.audioStoragePath).download();
         const mimeType = (meeting.audioMimeType || "audio/webm").split(";")[0]!;
-        if (provider === "gemini") {
+        let uploadedName: string | undefined;
+        let audioPart: Part;
+        if (audioBytes.byteLength <= 14 * 1024 * 1024) {
+          audioPart = { inlineData: { mimeType, data: audioBytes.toString("base64") } };
+        } else {
+          const upload = await ai.files.upload({
+            file: new Blob([new Uint8Array(audioBytes)], { type: mimeType }),
+            config: { mimeType, displayName: meeting.audioFileName || "meeting-recording" },
+          });
+          const uploaded = await waitForUploadedFile(ai, upload);
+          uploadedName = uploaded.name;
+          audioPart = { fileData: { mimeType: uploaded.mimeType || mimeType, fileUri: uploaded.uri! } };
+        }
+        try {
           const txRaw = await runGeminiGenerate(
-            apiKey,
+            ai,
             txModel,
-            "You are a professional meeting transcriber. Return valid JSON: {language, speakers, segments:[{start,end,speaker,text}], voiceAnalysis:{overallMood,energy,speakers,notes}}.",
+            `You are a professional meeting transcriber. Return valid JSON with language, speakers, segments [{start,end,speaker,text}], and voiceAnalysis. Transcribe in ${meeting.language}. Include timestamps and speaker labels.`,
             [
-              { inlineData: { mimeType, data: audioBytes.toString("base64") } },
-              { text: `Transcribe this meeting recording cleanly (language hint: ${meeting.language}).` },
+              audioPart,
+              { text: "Transcribe this meeting recording cleanly." },
             ],
           );
           const parsed = JSON.parse(stripMarkdownCodeFences(txRaw)) as typeof transcriptObj;
           const segments = Array.isArray(parsed.segments) ? parsed.segments : [];
           const fullText = segments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join("\n");
           transcriptObj = { ...parsed, segments, fullText: fullText || "No speech detected." };
-        } else if (provider === "openai" || provider === "groq" || provider === "custom") {
-          const base = (jobRes.userProfile?.aiBaseUrl || DEFAULT_BASE_URLS[provider] || "").replace(/\/+$/, "");
-          const sttUrl = await assertSafeExternalUrl(`${base}/audio/transcriptions`, {
-            allowLocalhost: process.env.FUNCTIONS_EMULATOR === "true",
-          });
-          const form = new FormData();
-          form.append("file", new Blob([new Uint8Array(audioBytes)], { type: mimeType }), meeting.audioFileName || "recording.webm");
-          form.append("model", provider === "groq" ? "whisper-large-v3-turbo" : "whisper-1");
-          form.append("response_format", "verbose_json");
-          const sttRes = await fetch(sttUrl.toString(), {
-            method: "POST",
-            headers: { Authorization: `Bearer ${apiKey}` },
-            body: form,
-            redirect: "error",
-            signal: AbortSignal.timeout(180_000),
-          });
-          const sttJson = (await sttRes.json()) as { text?: string; language?: string; segments?: Array<{ start?: number; text?: string }> };
-          if (!sttRes.ok) throw new Error(`STT HTTP ${sttRes.status}`);
-          const segments = (sttJson.segments ?? []).map((s) => ({
-            start: `${String(Math.floor((s.start ?? 0) / 60)).padStart(2, "0")}:${String(Math.floor((s.start ?? 0) % 60)).padStart(2, "0")}`,
-            speaker: "Speaker 1",
-            text: (s.text ?? "").trim(),
-          }));
-          transcriptObj = {
-            language: sttJson.language ?? meeting.language,
-            speakers: ["Speaker 1"],
-            segments,
-            fullText: segments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join("\n") || sttJson.text || "",
-          };
+        } finally {
+          if (uploadedName) await ai.files.delete({ name: uploadedName }).catch(() => {});
         }
       }
 
@@ -281,18 +200,7 @@ export const processMeetingJob = onTaskDispatched(
         "You are a software agency meeting intelligence analyst. Reply ONLY with valid JSON containing keys: title, summary, keyPoints, sentiment, projectOverview, clientObjectives, requirements, designPreferences, technologyStack, integrations, budget, timeline, deliverables, decisions, actionItems, pendingQuestions, risks, dependencies, scopeChanges.";
       const analysisUser = `Project: ${meeting.projectName || "General"}\nClient: ${meeting.leadName || "N/A"}\nTranscript:\n${transcriptObj.fullText}`;
 
-      const analysisRaw =
-        provider === "gemini"
-          ? await runGeminiGenerate(apiKey, axModel, analysisSystem, [{ text: analysisUser }])
-          : await runCompatibleChat({
-              provider,
-              baseUrl: jobRes.userProfile?.aiBaseUrl || "",
-              apiKey,
-              model: axModel,
-              system: analysisSystem,
-              user: analysisUser,
-              jsonMode: provider !== "anthropic",
-            });
+      const analysisRaw = await runGeminiGenerate(ai, axModel, analysisSystem, [{ text: analysisUser }]);
 
       const analysisObj = JSON.parse(stripMarkdownCodeFences(analysisRaw)) as { summary?: string };
       let analysisId: string | null = null;

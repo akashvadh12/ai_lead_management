@@ -62,7 +62,7 @@ components:
       type: object
       required: [provider, baseUrl, transcriptionModel, analysisModel, speechModel, keys]
       properties:
-        provider: { type: string, enum: [gemini, openai, anthropic, groq, grok, custom] }
+        provider: { type: string, enum: [gemini] }
         baseUrl: { type: string }
         transcriptionModel: { type: string }
         analysisModel: { type: string }

@@ -1,4 +1,4 @@
-export type AiProviderKey = 'gemini' | 'openai' | 'anthropic' | 'groq' | 'grok' | 'custom';
+export type AiProviderKey = 'gemini';
 
 export type MeetingLanguage = 'auto' | 'en' | 'hi' | 'hinglish';
 
@@ -11,95 +11,17 @@ export const MEETING_LANGUAGES: { key: MeetingLanguage; label: string }[] = [
 
 export const TRANSCRIPT_LANGUAGES = ['en', 'hi', 'hinglish'] as const;
 
-export interface AiProviderMeta {
-  key: AiProviderKey;
-  label: string;
-  defaultModel: string;
-  defaultBaseUrl: string;
-  keyHelpUrl: string;
-  fallbackModels: readonly string[];
-  supportsAudioTranscription: boolean;
-  speechToTextModel: string | null;
-}
-
-export const AI_PROVIDERS: Record<AiProviderKey, AiProviderMeta> = {
+export const AI_PROVIDERS = {
   gemini: {
     key: 'gemini',
     label: 'Google Gemini',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-3.8-flash',
     defaultBaseUrl: '',
     keyHelpUrl: 'https://aistudio.google.com/apikey',
-    fallbackModels: [
-      'gemini-2.5-flash',
-      'gemini-2.5-pro',
-      'gemini-2.5-flash-lite',
-      'gemini-flash-latest',
-      'gemini-pro-latest',
-    ],
-    supportsAudioTranscription: true,
-    speechToTextModel: null,
+    fallbackModels: ['gemini-3.5-transcribe', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'],
+    transcriptionModel: 'gemini-3.5-transcribe',
   },
-  openai: {
-    key: 'openai',
-    label: 'OpenAI',
-    defaultModel: 'gpt-4o-mini',
-    defaultBaseUrl: 'https://api.openai.com/v1',
-    keyHelpUrl: 'https://platform.openai.com/api-keys',
-    fallbackModels: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'o3-mini'],
-    supportsAudioTranscription: true,
-    speechToTextModel: 'whisper-1',
-  },
-  anthropic: {
-    key: 'anthropic',
-    label: 'Anthropic (Claude)',
-    defaultModel: 'claude-sonnet-4-20250514',
-    defaultBaseUrl: 'https://api.anthropic.com',
-    keyHelpUrl: 'https://console.anthropic.com/settings/keys',
-    fallbackModels: [
-      'claude-sonnet-4-20250514',
-      'claude-3-5-haiku-latest',
-      'claude-3-5-sonnet-latest',
-      'claude-3-opus-latest',
-    ],
-    supportsAudioTranscription: false,
-    speechToTextModel: null,
-  },
-  groq: {
-    key: 'groq',
-    label: 'Groq',
-    defaultModel: 'llama-3.3-70b-versatile',
-    defaultBaseUrl: 'https://api.groq.com/openai/v1',
-    keyHelpUrl: 'https://console.groq.com/keys',
-    fallbackModels: [
-      'llama-3.3-70b-versatile',
-      'llama-3.1-8b-instant',
-      'openai/gpt-oss-20b',
-      'qwen/qwen3-32b',
-    ],
-    supportsAudioTranscription: true,
-    speechToTextModel: 'whisper-large-v3-turbo',
-  },
-  grok: {
-    key: 'grok',
-    label: 'Grok (xAI)',
-    defaultModel: 'grok-2-latest',
-    defaultBaseUrl: 'https://api.x.ai/v1',
-    keyHelpUrl: 'https://console.x.ai/',
-    fallbackModels: ['grok-2-latest', 'grok-2', 'grok-beta'],
-    supportsAudioTranscription: false,
-    speechToTextModel: null,
-  },
-  custom: {
-    key: 'custom',
-    label: 'Custom (OpenAI-compatible)',
-    defaultModel: 'gpt-4o-mini',
-    defaultBaseUrl: '',
-    keyHelpUrl: '',
-    fallbackModels: ['gpt-4o-mini', 'llama3.2', 'qwen2.5'],
-    supportsAudioTranscription: true,
-    speechToTextModel: 'whisper-1',
-  },
-};
+} as const;
 
 export interface AiSettingsState {
   provider: AiProviderKey;

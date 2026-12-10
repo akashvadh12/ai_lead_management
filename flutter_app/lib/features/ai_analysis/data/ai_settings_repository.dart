@@ -1,8 +1,6 @@
-import '../../../app/app_config.dart';
 import '../../../core/network/api_client.dart';
 import '../domain/ai_settings.dart';
 
-/// Minimal secret storage interface so key handling can be unit-tested.
 abstract class SecretStore {
   Future<String?> read(String key);
   Future<void> write(String key, String value);
@@ -19,149 +17,97 @@ class MemorySecretStore implements SecretStore {
   Future<void> delete(String key) async => values.remove(key);
 }
 
-/// AI preferences + masked BYOK key metadata via `/api/v1/ai/*`.
-/// Plaintext keys never leave the server after save.
+/// Gemini key metadata and model preferences synced through the Next.js API.
+/// Production keys are encrypted and never kept in device storage.
 class AiSettingsRepository {
-  AiSettingsRepository({
-    ApiClient? api,
-    SecretStore? secrets,
-    Map<AiProvider, String>? environmentKeys,
-  })  : _api = api,
-        _secrets = secrets ?? MemorySecretStore(),
-        _envKeys = environmentKeys ?? {AiProvider.gemini: AppConfig.geminiApiKey};
+  AiSettingsRepository({ApiClient? api, SecretStore? secrets}) : _api = api, _secrets = secrets ?? MemorySecretStore();
 
   final ApiClient? _api;
   final SecretStore _secrets;
-  final Map<AiProvider, String> _envKeys;
-
   AiSettings _cached = const AiSettings();
-  final Map<AiProvider, ({bool configured, String masked})> _maskedKeys = {};
+  ({bool configured, String masked})? _maskedKey;
   bool _syncedFromServer = false;
 
-  static String _keyName(AiProvider p) => 'ai.${p.key}.apiKey';
+  static const _keyName = 'ai.gemini.apiKey';
 
   Future<void> syncFromSql() async {
-    if (_api == null) return;
-    try {
-      final data = await _api.get('/ai/settings');
-      _cached = AiSettings(
-        provider: AiProvider.fromKey(asStr(data['provider'])),
-        transcriptionModel: asStr(data['transcriptionModel']).trim(),
-        analysisModel: asStr(data['analysisModel']).trim(),
-        customBaseUrl: asStr(data['baseUrl']).trim(),
-        speechModel: asStr(data['speechModel']).trim(),
-      );
-      _maskedKeys.clear();
-      final keys = data['keys'];
-      if (keys is Map) {
-        for (final provider in AiProvider.values) {
-          final row = keys[provider.key];
-          if (row is Map) {
-            final configured = row['configured'] == true;
-            final masked = asStr(row['masked']);
-            _maskedKeys[provider] = (configured: configured, masked: masked);
-            if (configured) {
-              // Keep a non-secret placeholder so older unit tests that inspect
-              // SecretStore still see "something was configured".
-              await _secrets.write(_keyName(provider), '__configured__');
-            } else {
-              await _secrets.delete(_keyName(provider));
-            }
-          }
-        }
-      }
-      _syncedFromServer = true;
-    } catch (_) {}
+    final api = _api;
+    if (api == null) return;
+    final data = await api.get('/ai/settings');
+    _cached = AiSettings(
+      transcriptionModel: asStr(data['transcriptionModel']).isNotEmpty
+          ? asStr(data['transcriptionModel'])
+          : AiSettings.defaultTranscriptionModel,
+      analysisModel: asStr(data['analysisModel']).isNotEmpty ? asStr(data['analysisModel']) : AiSettings.defaultAnalysisModel,
+    );
+    final keys = data['keys'];
+    final row = keys is Map ? keys['gemini'] : null;
+    if (row is Map && row['configured'] == true) {
+      _maskedKey = (configured: true, masked: asStr(row['masked']));
+      await _secrets.write(_keyName, '__configured__');
+    } else {
+      _maskedKey = null;
+      await _secrets.delete(_keyName);
+    }
+    _syncedFromServer = true;
   }
 
   void clearCache() {
     _cached = const AiSettings();
-    _maskedKeys.clear();
+    _maskedKey = null;
     _syncedFromServer = false;
     if (_secrets is MemorySecretStore) _secrets.values.clear();
   }
 
   AiSettings loadSettings() => _cached;
 
-  Future<void> setProvider(AiProvider provider) async {
-    _cached = _cached.copyWith(provider: provider);
-    if (_api == null) return;
-    try {
-      await _api.patch('/ai/settings', {'provider': provider.key});
-    } catch (_) {}
-  }
-
   Future<void> saveSettings(AiSettings settings) async {
     _cached = settings;
-    if (_api == null) return;
-    try {
-      await _api.patch('/ai/settings', {
-        'provider': settings.provider.key,
-        'baseUrl': settings.customBaseUrl.trim(),
-        'transcriptionModel': settings.transcriptionModel.trim(),
-        'analysisModel': settings.analysisModel.trim(),
-        'speechModel': settings.speechModel.trim(),
-      });
-    } catch (_) {}
+    final api = _api;
+    if (api == null) return;
+    await api.patch('/ai/settings', {
+      'provider': 'gemini',
+      'transcriptionModel': settings.transcriptionModel.trim(),
+      'analysisModel': settings.analysisModel.trim(),
+    });
   }
 
-  String environmentKey(AiProvider provider) => (_envKeys[provider] ?? '').trim();
-
   Future<String?> readUserKey(AiProvider provider) async {
-    if (!_syncedFromServer && _api != null) {
-      await syncFromSql();
-    }
-    // Never return plaintext from server; only local test/env paths may have one.
-    final key = (await _secrets.read(_keyName(provider)))?.trim();
-    if (key == null || key.isEmpty || key == '__configured__') return null;
-    return key;
+    if (!_syncedFromServer && _api != null) await syncFromSql();
+    return _maskedKey?.configured == true ? '__configured__' : null;
   }
 
   Future<void> saveUserKey(AiProvider provider, String key) async {
     final trimmed = key.trim();
     if (trimmed.isEmpty) return removeUserKey(provider);
-    if (_api != null) {
-      final res = await _api.put('/ai/keys/${provider.key}', {'apiKey': trimmed});
-      _maskedKeys[provider] = (
-        configured: true,
-        masked: asStr(res['masked']),
-      );
+    final api = _api;
+    if (api != null) {
+      final res = await api.put('/ai/keys/gemini', {'apiKey': trimmed});
+      _maskedKey = (configured: true, masked: asStr(res['masked']));
+      _syncedFromServer = true;
     } else {
-      await _secrets.write(_keyName(provider), trimmed);
-      _maskedKeys[provider] = (configured: true, masked: maskApiKey(trimmed));
+      await _secrets.write(_keyName, trimmed);
+      _maskedKey = (configured: true, masked: maskApiKey(trimmed));
     }
-    await _secrets.write(_keyName(provider), '__configured__');
   }
 
   Future<void> removeUserKey(AiProvider provider) async {
-    if (_api != null) {
-      await _api.delete('/ai/keys/${provider.key}');
-    }
-    _maskedKeys[provider] = (configured: false, masked: '');
-    await _secrets.delete(_keyName(provider));
-  }
-
-  String resolvedBaseUrl(AiSettings settings) {
-    if (settings.provider == AiProvider.custom) return settings.customBaseUrl.trim();
-    return settings.provider.defaultBaseUrl;
+    if (_api != null) await _api.delete('/ai/keys/gemini');
+    _maskedKey = null;
+    await _secrets.delete(_keyName);
   }
 
   Future<ActiveAiKey> activeKey(AiProvider provider) async {
-    if (!_syncedFromServer && _api != null) {
-      await syncFromSql();
+    if (!_syncedFromServer && _api != null) await syncFromSql();
+    final masked = _maskedKey;
+    if (masked?.configured == true) return ActiveAiKey.configuredMasked(masked: masked!.masked);
+    if (_api == null) {
+      final key = await _secrets.read(_keyName);
+      if (key != null && key.isNotEmpty) return ActiveAiKey.configuredMasked(masked: maskApiKey(key));
     }
-    final userPlain = await readUserKey(provider);
-    if (userPlain != null) {
-      return ActiveAiKey(key: userPlain, source: AiKeySource.user);
-    }
-    final masked = _maskedKeys[provider];
-    if (masked != null && masked.configured) {
-      return ActiveAiKey.configuredMasked(masked: masked.masked, source: AiKeySource.user);
-    }
-    final env = environmentKey(provider);
-    if (env.isNotEmpty) return ActiveAiKey(key: env, source: AiKeySource.environment);
     return const ActiveAiKey.none();
   }
 }
 
-String asStr(Object? v) => v is String ? v : '';
+String asStr(Object? value) => value is String ? value : '';
+String maskApiKey(String key) => key.length <= 8 ? '••••••••' : '${key.substring(0, 4)}••••••${key.substring(key.length - 4)}';

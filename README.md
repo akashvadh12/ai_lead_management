@@ -60,7 +60,7 @@ functions deployed.
 | Meeting intelligence (spec §10): summary, key points, sentiment, objectives, requirements (Confirmed vs Suggested, category, priority), decisions, action items, pending questions, budget, timeline, deliverables, tech stack, integrations, design preferences, risks, dependencies, scope changes | Meeting → *Insights* |
 | Analyse a pasted / typed transcript or notes | New meeting → *Paste text* |
 | Consolidated project overview generated from all saved analyses (versioned) | Project → *Overview* → **Generate / Refresh overview with AI** |
-| AI management: provider, separate transcription and analysis models (live list from the provider, custom model id), your own API key (verified, stored securely on the device), test connection, remove key | Profile → Settings → **AI management** |
+| Gemini AI management: transcription and analysis models, encrypted API key, connection test | Profile → Settings → **Gemini AI settings** |
 
 How it works
 

@@ -4,7 +4,7 @@ import { decryptSecret, encryptSecret } from "./lib/crypto";
 import { ensureUserProfile, gqlRead, gqlWrite } from "./lib/dataconnect";
 import { requireString } from "./lib/util";
 
-const ALLOWED_PROVIDERS = new Set(["gemini", "openai", "anthropic", "groq", "grok", "custom"]);
+const ALLOWED_PROVIDERS = new Set(["gemini"]);
 
 function maskKey(key: string): string {
   const trimmed = key.trim();
@@ -91,6 +91,7 @@ export const getDecryptedApiKeys = onCall(async (request) => {
   const keys: Record<string, string> = {};
   const masked: Record<string, string> = {};
   for (const row of res.userSecretKeys ?? []) {
+    if (row.provider !== "gemini") continue;
     try {
       const plain = decryptSecret(row, caller.uid);
       keys[row.provider] = plain;

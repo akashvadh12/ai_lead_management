@@ -24,15 +24,20 @@ function resolveMasterSecret(keyVersion = CURRENT_KEY_VERSION): string {
   throw new Error('ENCRYPTION_MASTER_KEY must be configured with at least 16 characters.');
 }
 
-function deriveUserKey(userId: string, saltHex: string, keyVersion = CURRENT_KEY_VERSION): Buffer {
+function decodeSalt(salt: string): Buffer {
+  // Accept legacy Next.js hex salts and Cloud Functions base64 salts.
+  return /^[a-f0-9]{32}$/i.test(salt) ? Buffer.from(salt, 'hex') : Buffer.from(salt, 'base64');
+}
+
+function deriveUserKey(userId: string, salt: string, keyVersion = CURRENT_KEY_VERSION): Buffer {
   const master = resolveMasterSecret(keyVersion);
-  return scryptSync(`${master}:${userId}`, Buffer.from(saltHex, 'hex'), 32);
+  return scryptSync(`${master}:${userId}`, decodeSalt(salt), 32);
 }
 
 export function encryptSecret(plaintext: string, userId: string): EncryptedPayload {
-  const saltHex = randomBytes(16).toString('hex');
+  const salt = randomBytes(16).toString('base64');
   const iv = randomBytes(12);
-  const key = deriveUserKey(userId, saltHex, CURRENT_KEY_VERSION);
+  const key = deriveUserKey(userId, salt, CURRENT_KEY_VERSION);
 
   const cipher = createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(Buffer.from(userId, 'utf8'));
@@ -41,7 +46,7 @@ export function encryptSecret(plaintext: string, userId: string): EncryptedPaylo
   return {
     encryptedKey: encrypted.toString('base64'),
     iv: iv.toString('base64'),
-    salt: saltHex,
+    salt,
     authTag: cipher.getAuthTag().toString('base64'),
     keyVersion: CURRENT_KEY_VERSION,
   };

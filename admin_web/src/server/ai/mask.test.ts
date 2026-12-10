@@ -17,5 +17,5 @@ test('buildMaskedAiSettings masks secrets and never leaks raw key material', () 
   assert.equal(serialized.includes(rawGemini), false);
   assert.equal(res.keys.gemini.configured, true);
   assert.equal(res.keys.gemini.masked, 'AIza••••9999');
-  assert.equal(res.keys.openai.configured, false);
+  assert.deepEqual(Object.keys(res.keys), ['gemini']);
 });
