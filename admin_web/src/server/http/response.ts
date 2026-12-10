@@ -56,11 +56,23 @@ export function errorToResponse(err: unknown, requestId: string): NextResponse {
       details: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
     });
   }
+  const rawMessage = err instanceof Error ? err.message : '';
+  if (rawMessage.includes('Could not load the default credentials')) {
+    if (process.env.NODE_ENV !== 'production') {
+      console.error('Firebase Admin credentials are unavailable', { requestId });
+    }
+    return fail(
+      503,
+      'SERVICE_UNAVAILABLE',
+      'The API server is missing Google Application Default Credentials for Firebase SQL Connect.',
+      { requestId },
+    );
+  }
   if (process.env.NODE_ENV !== 'production') {
     console.error('Unhandled API route error', {
       requestId,
       name: err instanceof Error ? err.name : 'UnknownError',
-      message: err instanceof Error ? err.message : 'Unexpected server error.',
+      message: rawMessage || 'Unexpected server error.',
     });
   }
   return fail(500, 'INTERNAL_ERROR', 'An unexpected server error occurred.', { requestId });
