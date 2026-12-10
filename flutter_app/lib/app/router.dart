@@ -141,6 +141,10 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
               builder: (_, _) => const ProjectsScreen(),
               routes: [
                 GoRoute(
+                  path: 'new',
+                  builder: (_, _) => const ProjectFormScreen(),
+                ),
+                GoRoute(
                   path: 'new/:leadId',
                   builder: (_, state) => ProjectFormScreen(leadId: state.pathParameters['leadId']!),
                 ),

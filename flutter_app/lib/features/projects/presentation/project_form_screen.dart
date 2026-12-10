@@ -18,17 +18,21 @@ import '../domain/project.dart';
 import 'project_cubits.dart';
 
 /// Create (projectId == null) or edit a project belonging to [leadId].
+/// When [leadId] is omitted, the user chooses the lead right inside the form.
 class ProjectFormScreen extends StatelessWidget {
-  const ProjectFormScreen({super.key, required this.leadId, this.projectId});
-  final String leadId;
+  const ProjectFormScreen({super.key, this.leadId, this.projectId});
+  final String? leadId;
   final String? projectId;
 
   @override
   Widget build(BuildContext context) {
     final orgId = context.read<OrganizationCubit>().state.orgId;
     if (projectId == null) {
+      if (leadId == null) {
+        return const _ProjectForm(project: null);
+      }
       return BlocProvider(
-        create: (c) => LeadCubit(c.read<LeadRepository>(), orgId, leadId),
+        create: (c) => LeadCubit(c.read<LeadRepository>(), orgId, leadId!),
         child: BlocBuilder<LeadCubit, ViewState<Lead?>>(
           builder: (context, state) => switch (state) {
             ViewData(data: final lead?) => _ProjectForm(leadId: leadId, leadName: lead.name, project: null),
@@ -42,7 +46,7 @@ class ProjectFormScreen extends StatelessWidget {
       );
     }
     return BlocProvider(
-      create: (c) => ProjectCubit(c.read<ProjectRepository>(), orgId, leadId, projectId!),
+      create: (c) => ProjectCubit(c.read<ProjectRepository>(), orgId, leadId!, projectId!),
       child: BlocBuilder<ProjectCubit, ViewState<Project?>>(
         builder: (context, state) => switch (state) {
           ViewData(data: final project?) =>
@@ -59,9 +63,9 @@ class ProjectFormScreen extends StatelessWidget {
 }
 
 class _ProjectForm extends StatefulWidget {
-  const _ProjectForm({super.key, required this.leadId, required this.leadName, required this.project});
-  final String leadId;
-  final String leadName;
+  const _ProjectForm({super.key, this.leadId, this.leadName, required this.project});
+  final String? leadId;
+  final String? leadName;
   final Project? project;
 
   @override
@@ -83,8 +87,19 @@ class _ProjectFormState extends State<_ProjectForm> {
   late final _technologies = TextEditingController(text: _initial.technologies.join(', '));
   late ProjectCategory _category = _initial.category;
   late ProjectStatus _status = _initial.status;
+  Stream<List<Lead>>? _leadsStream;
+  Lead? _selectedLead;
 
   bool get _isEdit => widget.project != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.leadId == null) {
+      final orgId = context.read<OrganizationCubit>().state.orgId;
+      _leadsStream = context.read<LeadRepository>().watchLeads(orgId, const LeadFilter(), limit: 100);
+    }
+  }
 
   @override
   void dispose() {
@@ -112,12 +127,18 @@ class _ProjectFormState extends State<_ProjectForm> {
       timeline: _timeline.text,
       technologies: _technologies.text.split(','),
     );
+    final resolvedLeadId = widget.leadId ?? _selectedLead?.id;
+    final resolvedLeadName = widget.leadName ?? _selectedLead?.name ?? '';
+    if (resolvedLeadId == null) {
+      showSnack(context, 'Please select a lead for this project.', type: SnackType.warning);
+      return;
+    }
     String? newId;
     final ok = await runGuarded(context, () async {
       if (_isEdit) {
         await repo.updateProject(
           orgId: orgState.orgId,
-          leadId: widget.leadId,
+          leadId: resolvedLeadId,
           projectId: widget.project!.id,
           uid: orgState.uid!,
           input: input,
@@ -125,8 +146,8 @@ class _ProjectFormState extends State<_ProjectForm> {
       } else {
         newId = await repo.createProject(
           orgId: orgState.orgId,
-          leadId: widget.leadId,
-          leadName: widget.leadName,
+          leadId: resolvedLeadId,
+          leadName: resolvedLeadName,
           uid: orgState.uid!,
           input: input,
         );
@@ -136,7 +157,7 @@ class _ProjectFormState extends State<_ProjectForm> {
     if (_isEdit) {
       context.pop();
     } else {
-      context.pushReplacement(AppRoutes.project(widget.leadId, newId!));
+      context.pushReplacement(AppRoutes.project(resolvedLeadId, newId!));
     }
   }
 
@@ -152,24 +173,62 @@ class _ProjectFormState extends State<_ProjectForm> {
           child: ListView(
             padding: scrollPadding(context, const EdgeInsets.all(16)),
             children: [
-              NeoCard(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Icon(Icons.person_outline, color: theme.colorScheme.primary),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Lead', style: theme.textTheme.labelSmall),
-                          Text(widget.leadName, style: theme.textTheme.titleSmall),
-                        ],
+              if (widget.leadId != null)
+                NeoCard(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      Icon(Icons.person_outline, color: theme.colorScheme.primary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Lead', style: theme.textTheme.labelSmall),
+                            Text(widget.leadName ?? '', style: theme.textTheme.titleSmall),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
+                )
+              else
+                NeoCard(
+                  padding: const EdgeInsets.all(16),
+                  child: StreamBuilder<List<Lead>>(
+                    stream: _leadsStream,
+                    builder: (context, snap) {
+                      final leads = snap.data ?? const <Lead>[];
+                      final current = _selectedLead != null && leads.any((l) => l.id == _selectedLead!.id)
+                          ? leads.firstWhere((l) => l.id == _selectedLead!.id)
+                          : null;
+                      return DropdownButtonFormField<Lead>(
+                        initialValue: current,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Lead / Client *',
+                          hintText: 'Select a lead',
+                          prefixIcon: Icon(Icons.person_outline),
+                        ),
+                        items: [
+                          for (final l in leads)
+                            DropdownMenuItem(
+                              value: l,
+                              child: Text(
+                                l.companyName.isNotEmpty && l.companyName != l.name
+                                    ? '${l.name} · ${l.companyName}'
+                                    : l.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) => setState(() => _selectedLead = v),
+                        validator: (v) => v == null ? 'Please select a lead' : null,
+                      );
+                    },
+                  ),
                 ),
-              ),
               const SizedBox(height: 16),
               NeoCard(
                 padding: const EdgeInsets.all(16),

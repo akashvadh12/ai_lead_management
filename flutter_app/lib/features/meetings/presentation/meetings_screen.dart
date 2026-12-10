@@ -47,13 +47,6 @@ class MeetingsScreen extends StatelessWidget {
                     message: canRecord
                         ? 'Give your meeting a name and start recording. AI writes the transcript, summary and next steps.'
                         : 'Meetings recorded by your team will appear here.',
-                    action: canRecord
-                        ? FilledButton.icon(
-                            onPressed: () => context.push(AppRoutes.startMeeting()),
-                            icon: const Icon(Icons.mic),
-                            label: const Text('Start a meeting'),
-                          )
-                        : null,
                   )
                 : ContentWidth(
                     child: ListView.separated(
