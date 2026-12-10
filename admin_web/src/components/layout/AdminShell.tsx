@@ -30,8 +30,10 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { AppConfig } from '@/app/config';
 import { useTheme } from '@/app/theme';
 import { Badge } from '@/components/ui/badge';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
@@ -67,11 +69,13 @@ const WORKSPACE_NAV: NavItem[] = [
 ];
 
 const SUPERADMIN_NAV: NavItem[] = [
-  { to: '/superadmin', label: 'Platform Overview', icon: Globe2, end: true, group: 'platform' },
-  { to: '/superadmin/organizations', label: 'Organizations', icon: Building2, group: 'platform' },
-  { to: '/superadmin/users', label: 'People', icon: Users, group: 'platform' },
-  { to: '/superadmin/recordings', label: 'Recordings', icon: AudioLines, group: 'platform' },
-  { to: '/superadmin/settings', label: 'AI Settings', icon: Bot, group: 'platform' },
+  { to: '/admin', label: 'Platform Overview', icon: Globe2, end: true, group: 'platform' },
+  { to: '/admin/organizations', label: 'Organizations', icon: Building2, group: 'platform' },
+  { to: '/admin/users', label: 'People & Admins', icon: Users, group: 'platform' },
+  { to: '/admin/access', label: 'Access & Permissions', icon: Shield, group: 'platform' },
+  { to: '/admin/recordings', label: 'Recordings', icon: AudioLines, group: 'platform' },
+  { to: '/admin/activity', label: 'Audit Activity', icon: Activity, group: 'platform' },
+  { to: '/admin/settings', label: 'AI Settings', icon: Bot, group: 'platform' },
 ];
 
 type NotificationItem = Awaited<ReturnType<typeof brieflyApi.notifications>>['items'][number];
@@ -191,7 +195,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
     return subscribeSql('notifications', () => void loadNotifications());
   }, [loadNotifications]);
 
-  const inSuperadminMode = isSuperadmin && pathname.startsWith('/superadmin');
+  const inSuperadminMode =
+    isSuperadmin && (pathname === '/admin' || pathname.startsWith('/admin/') || pathname.startsWith('/superadmin'));
   const navItems = useMemo(
     () => (inSuperadminMode ? SUPERADMIN_NAV : WORKSPACE_NAV).filter((item) => !item.permission || can(item.permission)),
     [inSuperadminMode, can],
@@ -205,7 +210,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     const extra = inSuperadminMode
       ? [{ to: '/', label: 'Switch to Organization Workspace', icon: Building2 }]
       : isSuperadmin
-        ? [{ to: '/superadmin', label: 'Switch to Superadmin Platform', icon: Globe2 }]
+        ? [{ to: '/admin', label: 'Switch to Superadmin Console', icon: Globe2 }]
         : [];
     const all = [...navItems.map((n) => ({ to: n.to, label: n.label, icon: n.icon })), ...extra];
     if (!q) return all;
@@ -312,15 +317,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
       >
         <div className={cn('flex h-15 items-center border-b border-[var(--border-subtle)] px-3', collapsed ? 'justify-center' : 'justify-between')}>
           <Link
-            href={inSuperadminMode ? '/superadmin' : '/'}
-            className="flex items-center gap-2.5 overflow-hidden"
+            href={inSuperadminMode ? '/admin' : '/'}
+            aria-label={collapsed ? AppConfig.appName : undefined}
+            className="flex min-w-0 items-center gap-2.5 overflow-hidden"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#2563eb] text-white">
-              <AudioLines className="h-4 w-4" />
-            </span>
+            <BrandLogo size="sm" decorative={!collapsed} />
             {!collapsed && (
-              <span className="truncate text-[15px] font-bold tracking-tight text-[var(--text-primary)]">
-                Briefly AI
+              <span className="min-w-0 text-[13px] leading-[1.15] font-bold tracking-tight text-[var(--text-primary)]">
+                {AppConfig.appName}
               </span>
             )}
           </Link>
@@ -414,14 +418,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
           >
             <div className="flex h-15 items-center justify-between border-b border-[var(--border-subtle)] px-4">
               <Link
-                href={inSuperadminMode ? '/superadmin' : '/'}
-                className="flex items-center gap-2.5"
+                href={inSuperadminMode ? '/admin' : '/'}
+                className="flex min-w-0 items-center gap-2.5"
                 onClick={() => setMobileNavOpen(false)}
               >
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#2563eb] text-white">
-                  <AudioLines className="h-4 w-4" />
-                </span>
-                <span className="text-[15px] font-bold tracking-tight">Briefly AI</span>
+                <BrandLogo size="sm" decorative />
+                <span className="text-[13.5px] leading-[1.15] font-bold tracking-tight">{AppConfig.appName}</span>
               </Link>
               <Button variant="ghost" size="icon" aria-label="Close navigation menu" onClick={() => setMobileNavOpen(false)}>
                 <X className="h-4 w-4" />
@@ -477,6 +479,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
             >
               <Menu className="h-5 w-5" />
             </Button>
+
+            <Link
+              href={inSuperadminMode ? '/admin' : '/'}
+              aria-label={AppConfig.appName}
+              className="shrink-0 md:hidden"
+            >
+              <BrandLogo size="sm" decorative />
+            </Link>
 
             {/* Visible Organization Switcher */}
             {!inSuperadminMode && (activeOrgId || memberships.length > 0) ? (
@@ -538,7 +548,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                           role="menuitem"
                           onClick={() => {
                             setOpenDropdown(null);
-                            router.push('/superadmin');
+                            router.push('/admin');
                           }}
                           className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] font-medium text-[#2563eb] hover:bg-[var(--bg-elevated)]"
                         >
@@ -687,7 +697,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                         role="menuitem"
                         onClick={() => {
                           setOpenDropdown(null);
-                          router.push(inSuperadminMode ? '/' : '/superadmin');
+                          router.push(inSuperadminMode ? '/' : '/admin');
                         }}
                         className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] hover:bg-[var(--bg-elevated)]"
                       >
@@ -700,7 +710,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                       role="menuitem"
                       onClick={() => {
                         setOpenDropdown(null);
-                        router.push(inSuperadminMode ? '/superadmin/settings' : '/ai-settings');
+                        router.push(inSuperadminMode ? '/admin/settings' : '/ai-settings');
                       }}
                       className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] hover:bg-[var(--bg-elevated)]"
                     >
@@ -746,7 +756,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 variant="outline"
                 onClick={() => {
                   exitInspectOrg();
-                  router.push('/superadmin/organizations');
+                  router.push('/admin/organizations');
                 }}
               >
                 Exit inspection

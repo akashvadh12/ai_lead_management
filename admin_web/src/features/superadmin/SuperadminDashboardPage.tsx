@@ -1,12 +1,14 @@
 'use client';
 
 import {
+  Activity,
   ArrowRight,
   Building2,
   FolderKanban,
   Globe2,
   Mic,
   RefreshCw,
+  Shield,
   Sparkles,
   Users,
   UserSquare2,
@@ -85,42 +87,42 @@ export function SuperadminDashboardPage() {
       label: 'Organizations',
       value: counts ? `${counts.organizations} (${counts.activeOrganizations} active)` : '—',
       icon: Building2,
-      to: '/superadmin/organizations',
+      to: '/admin/organizations',
       tone: 'text-[#3b82f6] bg-[#3b82f6]/12',
     },
     {
       label: 'Platform Users',
       value: counts ? counts.users : '—',
       icon: Users,
-      to: '/superadmin/users',
+      to: '/admin/users',
       tone: 'text-[#3b82f6] bg-[#3b82f6]/12',
     },
     {
       label: 'Total Leads',
       value: counts ? counts.leads : '—',
       icon: UserSquare2,
-      to: '/superadmin/organizations',
+      to: '/admin/organizations',
       tone: 'text-sky-600 bg-sky-500/12',
     },
     {
       label: 'Total Projects',
       value: counts ? counts.projects : '—',
       icon: FolderKanban,
-      to: '/superadmin/organizations',
+      to: '/admin/organizations',
       tone: 'text-emerald-600 bg-emerald-500/12',
     },
     {
       label: 'Recordings / Meetings',
       value: counts ? counts.meetings : '—',
       icon: Mic,
-      to: '/superadmin/recordings',
+      to: '/admin/recordings',
       tone: 'text-[#ff3855] bg-[#ff3855]/12',
     },
     {
       label: 'AI Transcripts & Analyses',
       value: counts ? `${counts.completedMeetings} / ${counts.aiAnalyses}` : '—',
       icon: Sparkles,
-      to: '/superadmin/recordings',
+      to: '/admin/recordings',
       tone: 'text-[#d5a852] bg-[#d5a852]/15',
     },
   ];
@@ -131,16 +133,30 @@ export function SuperadminDashboardPage() {
         <div>
           <div className="flex items-center gap-2">
             <Globe2 className="h-5 w-5 text-brand" />
-            <h1 className="text-2xl font-bold text-[var(--text-primary)]">SaaS Platform Overview</h1>
+            <h1 className="text-2xl font-bold text-[var(--text-primary)]">Superadmin Control Center</h1>
           </div>
           <p className="mt-0.5 text-sm text-[var(--text-muted)]">
-            Cross-organization metrics, active tenants, people, and AI recordings across the platform.
+            Manage all admins, organizations, people, granular access matrices, recordings, and platform audit logs.
           </p>
         </div>
-        <Button size="sm" variant="outline" onClick={() => void load()} disabled={loading}>
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/admin/access">
+            <Button size="sm" variant="outline">
+              <Shield className="h-3.5 w-3.5" />
+              Access &amp; Permissions
+            </Button>
+          </Link>
+          <Link href="/admin/activity">
+            <Button size="sm" variant="outline">
+              <Activity className="h-3.5 w-3.5" />
+              Audit Log
+            </Button>
+          </Link>
+          <Button size="sm" variant="outline" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -194,7 +210,7 @@ export function SuperadminDashboardPage() {
               <CardDescription>Enter any workspace to manage its data directly</CardDescription>
             </div>
             <Link
-              href="/superadmin/organizations"
+              href="/admin/organizations"
               className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
             >
               All orgs <ArrowRight className="h-3 w-3" />
@@ -238,7 +254,7 @@ export function SuperadminDashboardPage() {
               <CardDescription>Latest meetings across all organizations</CardDescription>
             </div>
             <Link
-              href="/superadmin/recordings"
+              href="/admin/recordings"
               className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
             >
               Open hub <ArrowRight className="h-3 w-3" />

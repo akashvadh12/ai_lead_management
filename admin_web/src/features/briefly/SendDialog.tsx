@@ -3,6 +3,7 @@
 import { Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { AppConfig } from '@/app/config';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
@@ -87,7 +88,7 @@ export function SendDialog({
       open={open}
       onClose={onClose}
       title={title}
-      subtitle="Recipients receive this in their Briefly AI inbox, and by email when email delivery is configured."
+      subtitle={`Recipients receive this in their ${AppConfig.appName} inbox, and by email when email delivery is configured.`}
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={sending}>

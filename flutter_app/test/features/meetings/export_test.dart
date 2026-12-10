@@ -75,7 +75,7 @@ void main() {
         meeting: _meeting(),
         version: ExportVersion.team,
         sections: sections,
-        brandName: 'resiliencesoft-briefly-ai',
+        brandName: 'Resiliencesoft Briefly AI',
       );
       expect(html, contains('Edited &lt;b&gt;summary&lt;&#47;b&gt;'));
       expect(html, isNot(contains('Tight deadline')));

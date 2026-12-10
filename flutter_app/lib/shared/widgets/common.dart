@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../app/app_config.dart';
 import '../../app/theme/app_palette.dart';
 import '../../app/theme/app_tokens.dart';
 import '../../app/theme/neo.dart';
@@ -454,7 +455,7 @@ class AppLogo extends StatelessWidget {
       cacheHeight: px,
       filterQuality: FilterQuality.medium,
       fit: BoxFit.contain,
-      semanticLabel: 'resiliencesoft-briefly-ai logo',
+      semanticLabel: '${AppConfig.appName} logo',
     );
   }
 }

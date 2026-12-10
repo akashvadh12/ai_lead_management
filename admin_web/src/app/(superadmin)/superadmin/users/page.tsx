@@ -1,11 +1,5 @@
-import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 
-import { PlatformUsersPage } from '@/features/superadmin/PlatformUsersPage';
-
-export const metadata: Metadata = {
-  title: 'Platform People',
-};
-
-export default function SuperadminUsersRoute() {
-  return <PlatformUsersPage />;
+export default function LegacySuperadminUsersPage() {
+  redirect('/admin/users');
 }

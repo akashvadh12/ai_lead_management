@@ -1,6 +1,6 @@
 'use client';
 
-import { Building2, LogIn, Pencil, Plus, RefreshCw, RotateCcw } from 'lucide-react';
+import { Building2, LogIn, Pencil, Plus, RefreshCw, RotateCcw, Shield } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
@@ -231,6 +231,13 @@ export function OrganizationsDirectoryPage() {
                   <td className="py-3 pr-4 font-mono text-xs text-[var(--text-muted)]">{org.meetingCount}</td>
                   <td className="py-3 text-right">
                     <div className="inline-flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => router.push(`/admin/access?org=${encodeURIComponent(org.id)}`)}
+                      >
+                        <Shield className="h-3.5 w-3.5" /> Access
+                      </Button>
                       <Button size="sm" variant="outline" onClick={() => openEdit(org)}>
                         <Pencil className="h-3.5 w-3.5" /> Plan &amp; Limits
                       </Button>

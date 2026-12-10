@@ -4,6 +4,12 @@ import { apiGet } from '@/lib/api/client';
 import type { OrgRoleKey } from '@/lib/permissions';
 
 export interface MePayload {
+  user?: {
+    uid?: string;
+    email?: string;
+    name?: string;
+    superadmin?: boolean;
+  };
   profile?: {
     uid?: string;
     email?: string;

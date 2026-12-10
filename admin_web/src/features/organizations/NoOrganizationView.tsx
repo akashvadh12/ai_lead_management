@@ -3,7 +3,9 @@
 import { Building2, Check, Mail, Plus, RefreshCw, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { AppConfig } from '@/app/config';
 import { Badge } from '@/components/ui/badge';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -119,12 +121,15 @@ export function NoOrganizationView() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 py-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">Welcome to Briefly AI</h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            Signed in as {user?.email}. Create an organization or accept an invitation to start.
-          </p>
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <BrandLogo size="md" decorative />
+          <div>
+            <h1 className="text-2xl font-bold text-[var(--text-primary)]">Welcome to {AppConfig.appName}</h1>
+            <p className="text-sm text-[var(--text-muted)]">
+              Signed in as {user?.email}. Create an organization or accept an invitation to start.
+            </p>
+          </div>
         </div>
         <Button variant="outline" size="sm" onClick={() => void signOut()}>
           Sign out

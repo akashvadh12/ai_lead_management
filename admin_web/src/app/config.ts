@@ -1,5 +1,5 @@
 export const AppConfig = {
-  appName: 'Briefly AI',
+  appName: 'Resiliencesoft Briefly AI',
   adminSubtitle: 'Workspace',
   functionsRegion: 'us-central1',
   useEmulator: process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === 'true',

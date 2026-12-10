@@ -108,10 +108,9 @@ export async function requireOrgMembership(
   if (!res.organization) {
     throw new ApiError(404, 'NOT_FOUND', 'Organization not found.');
   }
-  const isVerifiedSuperadmin =
-    ctx.superadmin === true &&
-    (res.userProfile === null ||
-      (res.userProfile.isPlatformAdmin && res.userProfile.status === 'active'));
+  const isVerifiedSuperadmin = res.userProfile
+    ? res.userProfile.isPlatformAdmin && res.userProfile.status === 'active'
+    : ctx.superadmin === true;
 
   if (res.organization.status === 'suspended' && !isVerifiedSuperadmin) {
     throw new ApiError(403, 'FORBIDDEN', 'Organization is currently suspended.');

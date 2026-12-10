@@ -20,7 +20,7 @@ function LoginRouteInner() {
 
   useEffect(() => {
     if (!loading && user) {
-      router.replace(nextPath ?? (isSuperadmin ? '/superadmin' : '/'));
+      router.replace(nextPath ?? (isSuperadmin ? '/admin' : '/'));
     }
   }, [loading, user, isSuperadmin, nextPath, router]);
 

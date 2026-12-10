@@ -5,6 +5,7 @@ import { Moon, Sun } from 'lucide-react';
 
 import { AppConfig } from '@/app/config';
 import { useTheme } from '@/app/theme';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -59,9 +60,7 @@ export function LoginPage() {
 
       <Card className="relative z-10 w-full max-w-md">
         <CardHeader className="space-y-3 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5">
-            <img src="/logo.png" alt={AppConfig.appName} className="h-full w-full object-contain" />
-          </div>
+          <BrandLogo size="lg" className="mx-auto" decorative />
           <div>
             <CardTitle className="text-xl">{AppConfig.appName}</CardTitle>
             <p className="mt-1 text-sm text-[var(--text-muted)]">

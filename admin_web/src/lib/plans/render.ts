@@ -54,7 +54,7 @@ export function renderPlanHtml(plan: ProjectPlanData, opts: { projectName?: stri
     .join('');
   return `<!doctype html><html><body style="font-family:Inter,Segoe UI,Arial,sans-serif;color:#111827;background:#eef0f3;padding:24px">
   <div style="max-width:760px;margin:0 auto;background:#fff;border-radius:20px;padding:28px">
-    <div style="font-weight:700;font-size:13px;color:#3b82f6;letter-spacing:.04em">BRIEFLY AI · PROJECT PLAN</div>
+    <div style="font-weight:700;font-size:13px;color:#3b82f6;letter-spacing:.04em">RESILIENCESOFT BRIEFLY AI · PROJECT PLAN</div>
     <h1 style="margin:6px 0 4px;font-size:24px">${esc(plan.title)}${opts.version ? ` <span style="color:#6b7280;font-size:16px">v${opts.version}</span>` : ''}</h1>
     ${opts.projectName ? `<div style="color:#6b7280">${esc(opts.projectName)}</div>` : ''}
     ${opts.message ? `<p style="background:#f3f4f6;border-radius:12px;padding:12px 14px">${esc(opts.message)}${opts.senderName ? `<br/><span style="color:#6b7280">— ${esc(opts.senderName)}</span>` : ''}</p>` : ''}

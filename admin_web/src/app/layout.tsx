@@ -13,8 +13,8 @@ const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mon
 
 export const metadata: Metadata = {
   title: {
-    default: 'Briefly AI',
-    template: '%s — Briefly AI',
+    default: 'Resiliencesoft Briefly AI',
+    template: '%s — Resiliencesoft Briefly AI',
   },
   description: 'Client meetings, AI transcripts & analyses, structured project plans, and team workspace.',
   icons: { icon: '/logo.png' },

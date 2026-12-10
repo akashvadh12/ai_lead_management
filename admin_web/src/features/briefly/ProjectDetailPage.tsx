@@ -15,6 +15,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
+import { AppConfig } from '@/app/config';
 import { EmptyState, Panel, PanelTitle, StatCard, StatusDot } from '@/components/briefly/ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -544,7 +545,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
               {!sessions.length && !loading && (
                 <EmptyState
                   title="No sessions yet"
-                  body="Record or upload a session here, or capture one from the Briefly mobile app."
+                  body={`Record or upload a session here, or capture one from the ${AppConfig.appName} mobile app.`}
                   action={
                     canRecord ? (
                       <Button size="sm" onClick={() => setRecordOpen(true)}>

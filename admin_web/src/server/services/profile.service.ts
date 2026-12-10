@@ -184,12 +184,16 @@ export async function getMe(ctx: AuthContext) {
     expiresAt: inv.expiresAt,
   }));
 
+  const isPlatformSuperadmin = data.userProfile
+    ? data.userProfile.isPlatformAdmin && data.userProfile.status === 'active'
+    : ctx.superadmin;
+
   return {
     user: {
       uid: ctx.uid,
       email: ctx.email,
       name: data.userProfile?.name || ctx.name,
-      superadmin: ctx.superadmin && (data.userProfile?.isPlatformAdmin ?? true),
+      superadmin: isPlatformSuperadmin,
     },
     profile: data.userProfile,
     memberships,

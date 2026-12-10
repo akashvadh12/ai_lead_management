@@ -618,9 +618,9 @@ export async function sendMeetingAnalysis(
     projectId: meeting.projectId,
     entityType: 'analysis',
     entityId: meetingId,
-    subject: `[Briefly AI] Meeting analysis: ${meeting.title}`,
+    subject: `[Resiliencesoft Briefly AI] Meeting analysis: ${meeting.title}`,
     text,
-    html: textToHtml(text, 'BRIEFLY AI · MEETING ANALYSIS'),
+    html: textToHtml(text, 'RESILIENCESOFT BRIEFLY AI · MEETING ANALYSIS'),
     recipients,
     sender: { uid: ctx.uid, name: ctx.name, email: ctx.email },
   });

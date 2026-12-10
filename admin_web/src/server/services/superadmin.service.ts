@@ -4,9 +4,12 @@ import { z } from 'zod';
 import { ALL_PERMISSIONS } from '../../lib/permissions.ts';
 import { requireSuperadmin, type AuthContext } from '../auth/context.ts';
 import {
+  defaultRolePermissionsMap,
   isOrgRole,
+  memberRowsToPermissions,
   resolveEffectivePermissions,
   roleRowsToOverrideMap,
+  sanitizePermissions,
 } from '../authorization/rbac.ts';
 import { adminAuth, ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
@@ -70,8 +73,26 @@ export const superadminManageUserSchema = z.discriminatedUnion('action', [
     status: z.enum(['active', 'inactive']),
   }),
   z.object({
+    action: z.literal('set_member_permissions'),
+    organizationId: dcUuidSchema,
+    permissions: z.array(z.string()).max(64),
+  }),
+  z.object({
     action: z.literal('remove_from_org'),
     organizationId: dcUuidSchema,
+  }),
+]);
+
+export const superadminUpdateOrgAccessSchema = z.discriminatedUnion('target', [
+  z.object({
+    target: z.literal('role'),
+    role: z.enum(['admin', 'manager', 'sales', 'developer', 'tester', 'designer', 'viewer']),
+    permissions: z.array(z.string()).max(64),
+  }),
+  z.object({
+    target: z.literal('member'),
+    userUid: z.string().trim().min(1).max(128),
+    permissions: z.array(z.string()).max(64),
   }),
 ]);
 
@@ -287,13 +308,29 @@ export async function superadminCreateOrganization(
   let ownerEmail = ctx.email;
 
   if (input.ownerEmail) {
-    const ownerRecord = await adminAuth.getUserByEmail(input.ownerEmail).catch(() => null);
-    if (!ownerRecord) {
-      throw new ApiError(404, 'NOT_FOUND', `Owner account ${input.ownerEmail} not found.`);
+    const cleanEmail = input.ownerEmail.trim().toLowerCase();
+    const ownerRecord = await adminAuth.getUserByEmail(cleanEmail).catch(() => null);
+    if (ownerRecord) {
+      ownerUid = ownerRecord.uid;
+      ownerEmail = (ownerRecord.email || cleanEmail).toLowerCase();
+      ownerName = ownerRecord.displayName || ownerEmail.split('@')[0] || 'Owner';
+    } else {
+      const sqlOwner = await gqlRead<{
+        userProfiles: Array<{ uid: string; email: string; name: string }>;
+      }>(
+        `query FindOwnerByEmail($email: String!) {
+          userProfiles(where: { email: { eq: $email } }, limit: 1) { uid email name }
+        }`,
+        { email: cleanEmail },
+      );
+      const found = sqlOwner.userProfiles?.[0];
+      if (!found) {
+        throw new ApiError(404, 'NOT_FOUND', `Owner account ${input.ownerEmail} not found.`);
+      }
+      ownerUid = found.uid;
+      ownerEmail = found.email.toLowerCase();
+      ownerName = found.name || ownerEmail.split('@')[0] || 'Owner';
     }
-    ownerUid = ownerRecord.uid;
-    ownerEmail = (ownerRecord.email || input.ownerEmail).toLowerCase();
-    ownerName = ownerRecord.displayName || ownerEmail.split('@')[0] || 'Owner';
   }
 
   await ensureUserProfileRow(ownerUid, { email: ownerEmail, name: ownerName });
@@ -420,10 +457,19 @@ export async function listSuperadminUsers(
 ) {
   await requireSuperadmin(ctx);
   const pageSize = Math.min(Math.max(opts.pageSize ?? 50, 1), 1000);
-  const authPage = await adminAuth.listUsers(pageSize, opts.pageToken);
+  const authPage = await adminAuth.listUsers(pageSize, opts.pageToken).catch(() => null);
 
   const sql = await gqlRead<{
-    userProfiles: Array<{ uid: string; isPlatformAdmin: boolean }>;
+    userProfiles: Array<{
+      uid: string;
+      email: string;
+      name: string;
+      phone: string;
+      status: string;
+      isPlatformAdmin: boolean;
+      createdAt: string;
+      updatedAt: string;
+    }>;
     organizationMembers: Array<{
       userUid: string;
       organizationId: string;
@@ -431,55 +477,137 @@ export async function listSuperadminUsers(
       status: string;
       organization: { name: string };
     }>;
+    organizationMemberPermissions: Array<{
+      userUid: string;
+      organizationId: string;
+      permission: string;
+      allowed: boolean;
+    }>;
   }>(
     `query ServerSuperadminUsersMeta {
-      userProfiles(where: { isPlatformAdmin: { eq: true } }) {
-        uid
-        isPlatformAdmin
+      userProfiles(orderBy: [{ createdAt: DESC }], limit: 500) {
+        uid email name phone status isPlatformAdmin createdAt updatedAt
       }
       organizationMembers {
         userUid organizationId role status
         organization { name }
       }
+      organizationMemberPermissions {
+        userUid organizationId permission allowed
+      }
     }`,
   );
 
-  const adminSet = new Set((sql.userProfiles ?? []).filter((u) => u.isPlatformAdmin).map((u) => u.uid));
+  const profileByUid = new Map((sql.userProfiles ?? []).map((u) => [u.uid, u]));
+  const permsByMemberKey = new Map<string, Array<{ permission: string; allowed: boolean }>>();
+  for (const p of sql.organizationMemberPermissions ?? []) {
+    const key = `${p.organizationId}:${p.userUid}`;
+    const list = permsByMemberKey.get(key) ?? [];
+    list.push({ permission: p.permission, allowed: p.allowed });
+    permsByMemberKey.set(key, list);
+  }
+
   const membershipByUid = new Map<
     string,
-    Array<{ orgId: string; organizationName: string; role: string; status: string }>
+    Array<{ orgId: string; organizationName: string; role: string; status: string; permissions: string[] }>
   >();
 
   for (const m of sql.organizationMembers ?? []) {
     const arr = membershipByUid.get(m.userUid) ?? [];
+    const customRows = permsByMemberKey.get(`${m.organizationId}:${m.userUid}`) ?? [];
+    const permissions =
+      m.role === 'owner'
+        ? [...ALL_PERMISSIONS]
+        : customRows.length > 0
+          ? memberRowsToPermissions(customRows)
+          : resolveEffectivePermissions({ role: m.role, status: m.status });
     arr.push({
       orgId: m.organizationId,
       organizationName: m.organization.name,
       role: m.role,
       status: m.status,
+      permissions,
     });
     membershipByUid.set(m.userUid, arr);
   }
 
-  const users = authPage.users.map((u) => {
-    const claims = (u.customClaims ?? {}) as Record<string, unknown>;
+  if (authPage) {
+    const users = authPage.users.map((u) => {
+      const claims = (u.customClaims ?? {}) as Record<string, unknown>;
+      const prof = profileByUid.get(u.uid);
+      return {
+        uid: u.uid,
+        email: (u.email || prof?.email || '').toLowerCase(),
+        name: u.displayName || prof?.name || (u.email || '').split('@')[0] || 'User',
+        phone: u.phoneNumber || prof?.phone || '',
+        emailVerified: u.emailVerified,
+        disabled: u.disabled || prof?.status === 'disabled',
+        isSuperadmin: prof ? prof.isPlatformAdmin && prof.status === 'active' : claims.superadmin === true,
+        createdAt: u.metadata.creationTime || prof?.createdAt || null,
+        lastSignInTime: u.metadata.lastSignInTime || null,
+        memberships: membershipByUid.get(u.uid) ?? [],
+      };
+    });
     return {
-      uid: u.uid,
-      email: (u.email || '').toLowerCase(),
-      name: u.displayName || (u.email || '').split('@')[0] || 'User',
-      phone: u.phoneNumber || '',
-      emailVerified: u.emailVerified,
-      disabled: u.disabled,
-      isSuperadmin: claims.superadmin === true || adminSet.has(u.uid),
-      createdAt: u.metadata.creationTime || null,
-      lastSignInTime: u.metadata.lastSignInTime || null,
-      memberships: membershipByUid.get(u.uid) ?? [],
+      items: users,
+      nextCursor: authPage.pageToken ?? null,
     };
-  });
+  }
+
+  // Fallback when Firebase Admin Identity Toolkit is unavailable (e.g. local user ADC)
+  const users = (sql.userProfiles ?? []).map((prof) => ({
+    uid: prof.uid,
+    email: (prof.email || '').toLowerCase(),
+    name: prof.name || (prof.email || '').split('@')[0] || 'User',
+    phone: prof.phone || '',
+    emailVerified: true,
+    disabled: prof.status !== 'active',
+    isSuperadmin: prof.isPlatformAdmin && prof.status === 'active',
+    createdAt: prof.createdAt || null,
+    lastSignInTime: prof.updatedAt || null,
+    memberships: membershipByUid.get(prof.uid) ?? [],
+  }));
 
   return {
     items: users,
-    nextCursor: authPage.pageToken ?? null,
+    nextCursor: null,
+  };
+}
+
+async function resolveTargetUserProfile(targetUid: string): Promise<{
+  uid: string;
+  email: string;
+  name: string;
+  customClaims: Record<string, unknown>;
+  fromAuth: boolean;
+}> {
+  const target = await adminAuth.getUser(targetUid).catch(() => null);
+  if (target) {
+    const email = (target.email || '').toLowerCase();
+    return {
+      uid: target.uid,
+      email,
+      name: target.displayName || email.split('@')[0] || 'User',
+      customClaims: (target.customClaims ?? {}) as Record<string, unknown>,
+      fromAuth: true,
+    };
+  }
+  const sql = await gqlRead<{
+    userProfile: { uid: string; email: string; name: string } | null;
+  }>(
+    `query ServerGetProfileFallback($uid: String!) {
+      userProfile(key: { uid: $uid }) { uid email name }
+    }`,
+    { uid: targetUid },
+  );
+  if (!sql.userProfile) throw new ApiError(404, 'NOT_FOUND', 'User not found.');
+  const email = (sql.userProfile.email || '').toLowerCase();
+  return {
+    uid: sql.userProfile.uid,
+    email,
+    name: sql.userProfile.name || email.split('@')[0] || 'User',
+    customClaims: {},
+    fromAuth: false,
   };
 }
 
@@ -493,8 +621,7 @@ async function assignUserToOrganizationInternal(
   if (!isOrgRole(role) || role === 'owner') {
     throw new ApiError(400, 'BAD_REQUEST', 'Select a valid non-owner role.');
   }
-  const target = await adminAuth.getUser(targetUid).catch(() => null);
-  if (!target) throw new ApiError(404, 'NOT_FOUND', 'User not found.');
+  const target = await resolveTargetUserProfile(targetUid);
 
   const orgRes = await gqlRead<{
     organization: {
@@ -516,9 +643,7 @@ async function assignUserToOrganizationInternal(
   );
   if (!orgRes.organization) throw new ApiError(404, 'NOT_FOUND', 'Organization not found.');
 
-  const email = (target.email || '').toLowerCase();
-  const name = target.displayName || email.split('@')[0] || 'User';
-  await ensureUserProfileRow(targetUid, { email, name });
+  await ensureUserProfileRow(targetUid, { email: target.email, name: target.name });
 
   const perms = resolveEffectivePermissions({
     role,
@@ -640,21 +765,18 @@ export async function superadminManageUser(
     throw new ApiError(400, 'BAD_REQUEST', 'You cannot disable or demote your own superadmin account.');
   }
 
-  const target = await adminAuth.getUser(targetUid).catch(() => null);
-  if (!target) throw new ApiError(404, 'NOT_FOUND', 'User not found.');
-  const existingClaims = (target.customClaims ?? {}) as Record<string, unknown>;
+  const target = await resolveTargetUserProfile(targetUid);
 
   if (input.action === 'grant_superadmin' || input.action === 'revoke_superadmin') {
     const grant = input.action === 'grant_superadmin';
-    const nextClaims = { ...existingClaims };
-    if (grant) nextClaims.superadmin = true;
-    else delete nextClaims.superadmin;
-    await adminAuth.setCustomUserClaims(targetUid, nextClaims);
-    await adminAuth.revokeRefreshTokens(targetUid);
-    await ensureUserProfileRow(targetUid, {
-      email: (target.email || '').toLowerCase(),
-      name: target.displayName || (target.email || '').split('@')[0] || 'User',
-    });
+    if (target.fromAuth) {
+      const nextClaims = { ...target.customClaims };
+      if (grant) nextClaims.superadmin = true;
+      else delete nextClaims.superadmin;
+      await adminAuth.setCustomUserClaims(targetUid, nextClaims).catch(() => undefined);
+      await adminAuth.revokeRefreshTokens(targetUid).catch(() => undefined);
+    }
+    await ensureUserProfileRow(targetUid, { email: target.email, name: target.name });
     await gqlWrite(
       `mutation ServerSetPlatformAdminFlag($uid: String!, $isPlatformAdmin: Boolean!) {
         userProfile_update(
@@ -669,14 +791,70 @@ export async function superadminManageUser(
 
   if (input.action === 'disable' || input.action === 'enable') {
     const disabled = input.action === 'disable';
-    await adminAuth.updateUser(targetUid, { disabled });
-    if (disabled) await adminAuth.revokeRefreshTokens(targetUid);
+    if (target.fromAuth) {
+      await adminAuth.updateUser(targetUid, { disabled }).catch(() => undefined);
+      if (disabled) await adminAuth.revokeRefreshTokens(targetUid).catch(() => undefined);
+    }
+    await gqlWrite(
+      `mutation ServerSetUserProfileStatus($uid: String!, $status: String!) {
+        userProfile_update(
+          key: { uid: $uid }
+          data: { status: $status, updatedAt_expr: "request.time" }
+        )
+      }`,
+      { uid: targetUid, status: disabled ? 'disabled' : 'active' },
+    );
     return { uid: targetUid, disabled };
   }
 
   if (input.action === 'verify_email') {
+    if (!target.fromAuth) {
+      throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'Email verification requires Firebase Admin service account credentials.');
+    }
     await adminAuth.updateUser(targetUid, { emailVerified: true });
     return { uid: targetUid, emailVerified: true };
+  }
+
+  if (input.action === 'set_member_permissions') {
+    const clean = sanitizePermissions(input.permissions);
+    const rows = clean.map((permission) => ({
+      organizationId: input.organizationId,
+      userUid: targetUid,
+      permission,
+      allowed: true,
+    }));
+    if (rows.length > 0) {
+      await gqlWrite(
+        `mutation ServerSuperadminSetMemberPermsTx(
+          $orgId: UUID!
+          $uid: String!
+          $rows: [OrganizationMemberPermission_Data!]!
+        ) @transaction {
+          organizationMemberPermission_deleteMany(
+            where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
+          )
+          organizationMemberPermission_insertMany(data: $rows)
+        }`,
+        { orgId: input.organizationId, uid: targetUid, rows },
+      );
+    } else {
+      await gqlWrite(
+        `mutation ServerSuperadminClearMemberPermsTx($orgId: UUID!, $uid: String!) {
+          organizationMemberPermission_deleteMany(
+            where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
+          )
+        }`,
+        { orgId: input.organizationId, uid: targetUid },
+      );
+    }
+    await recordActivity(input.organizationId, {
+      action: 'member.permissions_updated',
+      entityType: 'member',
+      entityId: targetUid,
+      actorUid: ctx.uid,
+      summary: `Superadmin updated custom access permissions for ${target.name}`,
+    }).catch(() => undefined);
+    return { uid: targetUid, organizationId: input.organizationId, permissions: clean };
   }
 
   if (input.action === 'assign_to_org' || input.action === 'update_org_role') {
@@ -849,4 +1027,273 @@ export async function listSuperadminMeetings(
     })),
     nextCursor: hasMore ? String(offset + limit) : null,
   };
+}
+
+export async function getSuperadminOrgAccess(ctx: AuthContext, organizationId: string) {
+  await requireSuperadmin(ctx);
+  const res = await gqlRead<{
+    organization: {
+      id: string;
+      name: string;
+      plan: string;
+      status: string;
+      ownerUid: string;
+      organizationRolePermissions_on_organization: RawRolePermRow[];
+    } | null;
+    organizationMembers: Array<{
+      userUid: string;
+      role: string;
+      status: string;
+      user: { name: string; email: string; isPlatformAdmin: boolean } | null;
+    }>;
+    organizationMemberPermissions: Array<{
+      userUid: string;
+      permission: string;
+      allowed: boolean;
+    }>;
+  }>(
+    `query ServerSuperadminOrgAccess($orgId: UUID!) {
+      organization(id: $orgId) {
+        id name plan status ownerUid
+        organizationRolePermissions_on_organization { role permission allowed }
+      }
+      organizationMembers(where: { organizationId: { eq: $orgId } }) {
+        userUid role status
+        user { name email isPlatformAdmin }
+      }
+      organizationMemberPermissions(where: { organizationId: { eq: $orgId } }) {
+        userUid permission allowed
+      }
+    }`,
+    { orgId: organizationId },
+  );
+
+  if (!res.organization) {
+    throw new ApiError(404, 'NOT_FOUND', 'Organization not found.');
+  }
+
+  const overrides = roleRowsToOverrideMap(
+    res.organization.organizationRolePermissions_on_organization ?? [],
+  );
+  const defaults = defaultRolePermissionsMap();
+  const rolePermissions = {
+    admin: overrides.admin ?? defaults.admin,
+    manager: overrides.manager ?? defaults.manager,
+    sales: overrides.sales ?? defaults.sales,
+    developer: overrides.developer ?? defaults.developer,
+    tester: overrides.tester ?? defaults.tester,
+    designer: overrides.designer ?? defaults.designer,
+    viewer: overrides.viewer ?? defaults.viewer,
+  };
+
+  const permsByUid = new Map<string, Array<{ permission: string; allowed: boolean }>>();
+  for (const row of res.organizationMemberPermissions ?? []) {
+    const list = permsByUid.get(row.userUid) ?? [];
+    list.push({ permission: row.permission, allowed: row.allowed });
+    permsByUid.set(row.userUid, list);
+  }
+
+  const members = (res.organizationMembers ?? []).map((m) => {
+    const customRows = permsByUid.get(m.userUid) ?? [];
+    const effective =
+      m.role === 'owner'
+        ? [...ALL_PERMISSIONS]
+        : customRows.length > 0
+          ? memberRowsToPermissions(customRows)
+          : resolveEffectivePermissions({
+              role: m.role,
+              status: m.status,
+              orgRoleOverrides: overrides,
+            });
+    return {
+      uid: m.userUid,
+      name: m.user?.name || m.user?.email?.split('@')[0] || 'User',
+      email: m.user?.email || '',
+      isPlatformAdmin: m.user?.isPlatformAdmin ?? false,
+      role: m.role,
+      status: m.status,
+      permissions: effective,
+    };
+  });
+
+  return {
+    organization: {
+      id: res.organization.id,
+      name: res.organization.name,
+      plan: res.organization.plan,
+      status: res.organization.status,
+      ownerUid: res.organization.ownerUid,
+    },
+    rolePermissions,
+    members,
+  };
+}
+
+export async function updateSuperadminOrgAccess(
+  ctx: AuthContext,
+  organizationId: string,
+  input: z.infer<typeof superadminUpdateOrgAccessSchema>,
+) {
+  await requireSuperadmin(ctx);
+  if (input.target === 'member') {
+    return superadminManageUser(ctx, input.userUid, {
+      action: 'set_member_permissions',
+      organizationId,
+      permissions: input.permissions,
+    });
+  }
+
+  const clean = sanitizePermissions(input.permissions);
+  const roleRows = clean.map((permission) => ({
+    organizationId,
+    role: input.role,
+    permission,
+    allowed: true,
+  }));
+
+  const membersRes = await gqlRead<{
+    organizationMembers: Array<{ userUid: string; status: string }>;
+  }>(
+    `query ServerSuperadminRoleMembers($orgId: UUID!, $role: String!) {
+      organizationMembers(where: { organizationId: { eq: $orgId }, role: { eq: $role } }) {
+        userUid status
+      }
+    }`,
+    { orgId: organizationId, role: input.role },
+  );
+
+  const activeUids = (membersRes.organizationMembers ?? [])
+    .filter((m) => m.status === 'active')
+    .map((m) => m.userUid);
+
+  if (roleRows.length > 0) {
+    await gqlWrite(
+      `mutation ServerSuperadminUpdateRolePermsTx(
+        $orgId: UUID!
+        $role: String!
+        $rows: [OrganizationRolePermission_Data!]!
+      ) @transaction {
+        organizationRolePermission_deleteMany(
+          where: { organizationId: { eq: $orgId }, role: { eq: $role } }
+        )
+        organizationRolePermission_insertMany(data: $rows)
+      }`,
+      { orgId: organizationId, role: input.role, rows: roleRows },
+    );
+  } else {
+    await gqlWrite(
+      `mutation ServerSuperadminClearRolePermsTx($orgId: UUID!, $role: String!) {
+        organizationRolePermission_deleteMany(
+          where: { organizationId: { eq: $orgId }, role: { eq: $role } }
+        )
+      }`,
+      { orgId: organizationId, role: input.role },
+    );
+  }
+
+  // Propagate updated role template to active members of that role
+  for (const uid of activeUids) {
+    const memberRows = clean.map((permission) => ({
+      organizationId,
+      userUid: uid,
+      permission,
+      allowed: true,
+    }));
+    if (memberRows.length > 0) {
+      await gqlWrite(
+        `mutation ServerSuperadminPropagateRolePermsTx(
+          $orgId: UUID!
+          $uid: String!
+          $rows: [OrganizationMemberPermission_Data!]!
+        ) @transaction {
+          organizationMemberPermission_deleteMany(
+            where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
+          )
+          organizationMemberPermission_insertMany(data: $rows)
+        }`,
+        { orgId: organizationId, uid, rows: memberRows },
+      );
+    } else {
+      await gqlWrite(
+        `mutation ServerSuperadminClearPropagatedPermsTx($orgId: UUID!, $uid: String!) {
+          organizationMemberPermission_deleteMany(
+            where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
+          )
+        }`,
+        { orgId: organizationId, uid },
+      );
+    }
+  }
+
+  await recordActivity(organizationId, {
+    action: 'role.permissions_updated',
+    entityType: 'role',
+    entityId: input.role,
+    actorUid: ctx.uid,
+    summary: `Superadmin updated "${input.role}" role permissions (${clean.length} enabled)`,
+  }).catch(() => undefined);
+
+  return { organizationId, role: input.role, permissions: clean, updatedMembers: activeUids.length };
+}
+
+export async function listSuperadminActivity(
+  ctx: AuthContext,
+  opts: { limit?: number; organizationId?: string; search?: string } = {},
+) {
+  await requireSuperadmin(ctx);
+  const limit = Math.min(Math.max(opts.limit ?? 100, 1), 300);
+  const res = await gqlRead<{
+    activityLogs: Array<{
+      id: string;
+      organizationId: string;
+      organization: { name: string } | null;
+      action: string;
+      entityType: string;
+      entityId: string;
+      summary: string;
+      actorUid: string | null;
+      actor: { name: string; email: string } | null;
+      createdAt: string;
+    }>;
+  }>(
+    `query ServerSuperadminActivity($limit: Int!) {
+      activityLogs(orderBy: [{ createdAt: DESC }], limit: $limit) {
+        id organizationId
+        organization { name }
+        action entityType entityId summary actorUid
+        actor { name email }
+        createdAt
+      }
+    }`,
+    { limit },
+  );
+
+  let items = (res.activityLogs ?? []).map((row) => ({
+    id: row.id,
+    organizationId: row.organizationId,
+    organizationName: row.organization?.name ?? 'Organization',
+    action: row.action,
+    entityType: row.entityType,
+    entityId: row.entityId,
+    summary: row.summary,
+    actorUid: row.actorUid ?? '',
+    actorName: row.actor?.name || row.actor?.email || 'System',
+    createdAt: row.createdAt,
+  }));
+
+  if (opts.organizationId) {
+    items = items.filter((i) => i.organizationId === opts.organizationId);
+  }
+  if (opts.search?.trim()) {
+    const q = opts.search.trim().toLowerCase();
+    items = items.filter(
+      (i) =>
+        i.summary.toLowerCase().includes(q) ||
+        i.action.toLowerCase().includes(q) ||
+        i.actorName.toLowerCase().includes(q) ||
+        i.organizationName.toLowerCase().includes(q),
+    );
+  }
+
+  return { items };
 }

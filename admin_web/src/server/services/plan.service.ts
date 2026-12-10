@@ -500,7 +500,7 @@ export async function sendPlan(
     Array.from(new Set([...project.assignedTeam, project.createdBy].filter(Boolean))),
     input,
   );
-  const subject = `[Briefly AI] ${project.name}: ${record.title} (v${record.version})`;
+  const subject = `[Resiliencesoft Briefly AI] ${project.name}: ${record.title} (v${record.version})`;
   const text = `${input.message ? `${input.message}\n— ${ctx.name}\n\n` : ''}${renderPlanText(record.plan, { projectName: project.name, version: record.version })}`;
   const html = renderPlanHtml(record.plan, {
     projectName: project.name,

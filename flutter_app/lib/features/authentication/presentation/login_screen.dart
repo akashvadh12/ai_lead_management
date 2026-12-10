@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/app_config.dart';
 import '../../../app/app_stage.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/common.dart';
@@ -45,7 +46,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     return AuthLayout(
       title: 'Welcome back',
-      subtitle: 'Sign in to your Briefly AI workspace.',
+      subtitle: 'Sign in to your ${AppConfig.appName} workspace.',
       footer: AuthFooter(
         prompt: "Don't have an account?",
         action: 'Sign up',
