@@ -17,7 +17,6 @@ export function defaultAiSettings(): MaskedAiSettings {
     provider: 'gemini',
     apiKeys: {},
     maskedKeys: {},
-    baseUrl: '',
     transcriptionModel: AI_PROVIDERS.gemini.transcriptionModel,
     analysisModel: AI_PROVIDERS.gemini.defaultModel,
   };
@@ -37,7 +36,6 @@ export async function syncAiSettingsFromSql(): Promise<MaskedAiSettings> {
   try {
     const res = await apiGet<{
       provider: AiProviderKey;
-      baseUrl: string;
       transcriptionModel: string;
       analysisModel: string;
       keys: Record<AiProviderKey, MaskedKeyMeta>;
@@ -48,7 +46,6 @@ export async function syncAiSettingsFromSql(): Promise<MaskedAiSettings> {
       provider,
       apiKeys: {},
       maskedKeys: res.keys ?? {},
-      baseUrl: res.baseUrl || meta.defaultBaseUrl,
       transcriptionModel: res.transcriptionModel || AI_PROVIDERS.gemini.transcriptionModel,
       analysisModel: res.analysisModel || meta.defaultModel,
     };
@@ -64,7 +61,6 @@ export async function saveAiSettings(
 ): Promise<MaskedAiSettings> {
   await apiPatch('/ai/settings', {
     provider: next.provider,
-    baseUrl: next.baseUrl,
     transcriptionModel: next.transcriptionModel,
     analysisModel: next.analysisModel,
   });

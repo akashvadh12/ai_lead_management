@@ -76,3 +76,24 @@ export function defaultRolePermissionsMap(): Record<Exclude<OrgRoleKey, 'owner'>
     viewer: [...DEFAULT_ROLE_PERMISSIONS.viewer],
   };
 }
+
+export function roleRowsToOverrideMap(
+  rows: readonly { role: string; permission: string; allowed: boolean }[],
+): Record<string, AppPermission[]> {
+  const grouped = new Map<string, string[]>();
+  for (const row of rows) {
+    if (!grouped.has(row.role)) grouped.set(row.role, []);
+    if (row.allowed) grouped.get(row.role)!.push(row.permission);
+  }
+  const overrides: Record<string, AppPermission[]> = {};
+  for (const [role, perms] of grouped.entries()) {
+    overrides[role] = sanitizePermissions(perms);
+  }
+  return overrides;
+}
+
+export function memberRowsToPermissions(
+  rows: readonly { permission: string; allowed: boolean }[],
+): AppPermission[] {
+  return sanitizePermissions(rows.filter((row) => row.allowed).map((row) => row.permission));
+}

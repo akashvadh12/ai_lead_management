@@ -3,7 +3,12 @@ import { ALL_PERMISSIONS, type AppPermission, type OrgRoleKey } from '../../lib/
 import type { AuthContext } from '../auth/context.ts';
 import { gqlRead } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
-import { assertHasPermission, resolveEffectivePermissions } from './rbac.ts';
+import {
+  assertHasPermission,
+  memberRowsToPermissions,
+  resolveEffectivePermissions,
+  roleRowsToOverrideMap,
+} from './rbac.ts';
 
 export interface VerifiedMemberContext {
   organizationId: string;
@@ -20,36 +25,36 @@ interface MemberOrgQueryResult {
     id: string;
     name: string;
     status: string;
-    rolePermissionsJson: string;
     plan: string;
     maxMembers: number;
     maxLeads: number;
-    memberCount: number;
-    ownerId: string;
+    ownerUid: string;
+    organizationRolePermissions_on_organization: Array<{
+      role: string;
+      permission: string;
+      allowed: boolean;
+    }>;
   } | null;
   organizationMember: {
     organizationId: string;
     userUid: string;
-    name: string;
-    email: string;
     role: string;
-    permissionsJson: string;
+    status: string;
+    user: {
+      name: string;
+      email: string;
+      photoUrl: string | null;
+    };
+  } | null;
+  organizationMemberPermissions: Array<{
+    permission: string;
+    allowed: boolean;
+  }>;
+  userProfile: {
+    uid: string;
+    isPlatformAdmin: boolean;
     status: string;
   } | null;
-  platformAdmin: {
-    uid: string;
-    active: boolean;
-  } | null;
-}
-
-function parseJsonObject(raw: string | null | undefined): Record<string, unknown> {
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
 }
 
 export async function requireOrgMembership(
@@ -66,25 +71,35 @@ export async function requireOrgMembership(
         id
         name
         status
-        rolePermissionsJson
         plan
         maxMembers
         maxLeads
-        memberCount
-        ownerId
+        ownerUid
+        organizationRolePermissions_on_organization {
+          role
+          permission
+          allowed
+        }
       }
       organizationMember(key: { organizationId: $orgId, userUid: $uid }) {
         organizationId
         userUid
-        name
-        email
         role
-        permissionsJson
         status
+        user {
+          name
+          email
+          photoUrl
+        }
       }
-      platformAdmin(key: { uid: $uid }) {
+      organizationMemberPermissions(where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }) {
+        permission
+        allowed
+      }
+      userProfile(key: { uid: $uid }) {
         uid
-        active
+        isPlatformAdmin
+        status
       }
     }`,
     { orgId: organizationId, uid: ctx.uid },
@@ -94,7 +109,9 @@ export async function requireOrgMembership(
     throw new ApiError(404, 'NOT_FOUND', 'Organization not found.');
   }
   const isVerifiedSuperadmin =
-    ctx.superadmin === true && (res.platformAdmin === null || res.platformAdmin.active === true);
+    ctx.superadmin === true &&
+    (res.userProfile === null ||
+      (res.userProfile.isPlatformAdmin && res.userProfile.status === 'active'));
 
   if (res.organization.status === 'suspended' && !isVerifiedSuperadmin) {
     throw new ApiError(403, 'FORBIDDEN', 'Organization is currently suspended.');
@@ -116,12 +133,19 @@ export async function requireOrgMembership(
     throw new ApiError(403, 'FORBIDDEN', 'Active membership in this organization is required.');
   }
 
-  const overrides = parseJsonObject(res.organization.rolePermissionsJson);
-  const permissions = resolveEffectivePermissions({
-    role: member.role,
-    status: member.status,
-    orgRoleOverrides: overrides,
-  });
+  const memberPermRows = res.organizationMemberPermissions ?? [];
+  const permissions =
+    member.role === 'owner'
+      ? [...ALL_PERMISSIONS]
+      : memberPermRows.length > 0
+        ? memberRowsToPermissions(memberPermRows)
+        : resolveEffectivePermissions({
+            role: member.role,
+            status: member.status,
+            orgRoleOverrides: roleRowsToOverrideMap(
+              res.organization.organizationRolePermissions_on_organization ?? [],
+            ),
+          });
 
   return {
     organizationId: res.organization.id,

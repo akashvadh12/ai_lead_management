@@ -16,7 +16,6 @@ export const AI_PROVIDERS = {
     key: 'gemini',
     label: 'Google Gemini',
     defaultModel: 'gemini-3.8-flash',
-    defaultBaseUrl: '',
     keyHelpUrl: 'https://aistudio.google.com/apikey',
     fallbackModels: ['gemini-3.5-transcribe', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'],
     transcriptionModel: 'gemini-3.5-transcribe',
@@ -26,7 +25,6 @@ export const AI_PROVIDERS = {
 export interface AiSettingsState {
   provider: AiProviderKey;
   apiKeys: Partial<Record<AiProviderKey, string>>;
-  baseUrl: string;
   transcriptionModel: string;
   analysisModel: string;
 }

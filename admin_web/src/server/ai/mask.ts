@@ -12,19 +12,15 @@ export interface MaskedProviderKeyInfo {
 
 export interface MaskedAiSettingsResponse {
   provider: AiProviderKey;
-  baseUrl: string;
   transcriptionModel: string;
   analysisModel: string;
-  speechModel: string;
   keys: Record<AiProviderKey, MaskedProviderKeyInfo>;
 }
 
 export function buildMaskedAiSettings(input: {
   provider: string;
-  baseUrl: string;
   transcriptionModel: string;
   analysisModel: string;
-  speechModel: string;
   decryptedKeys: Array<{
     provider: string;
     plaintext: string;
@@ -55,10 +51,8 @@ export function buildMaskedAiSettings(input: {
 
   return {
     provider,
-    baseUrl: input.baseUrl,
     transcriptionModel: input.transcriptionModel,
     analysisModel: input.analysisModel,
-    speechModel: input.speechModel,
     keys,
   };
 }

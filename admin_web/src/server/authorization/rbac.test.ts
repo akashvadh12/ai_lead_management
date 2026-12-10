@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   assertHasPermission,
   canManageTargetRole,
+  memberRowsToPermissions,
   resolveEffectivePermissions,
+  roleRowsToOverrideMap,
   sanitizePermissions,
 } from './rbac.ts';
 
@@ -50,4 +52,41 @@ test('sanitizePermissions preserves canonical order', () => {
     'organization.manage',
     'leads.view',
   ]);
+});
+
+test('roleRowsToOverrideMap groups allowed rows and preserves explicit empty override', () => {
+  const overrides = roleRowsToOverrideMap([
+    { role: 'developer', permission: 'projects.view', allowed: true },
+    { role: 'developer', permission: 'leads.view', allowed: false },
+    { role: 'viewer', permission: 'leads.view', allowed: false },
+  ]);
+  assert.deepEqual(overrides, {
+    developer: ['projects.view'],
+    viewer: [],
+  });
+
+  // Unoverridden role falls back to defaults; explicit empty override grants nothing
+  const salesPerms = resolveEffectivePermissions({
+    role: 'sales',
+    status: 'active',
+    orgRoleOverrides: overrides,
+  });
+  assert.equal(salesPerms.includes('leads.view'), true);
+
+  const viewerPerms = resolveEffectivePermissions({
+    role: 'viewer',
+    status: 'active',
+    orgRoleOverrides: overrides,
+  });
+  assert.deepEqual(viewerPerms, []);
+});
+
+test('memberRowsToPermissions returns only allowed valid permissions in canonical order', () => {
+  const perms = memberRowsToPermissions([
+    { permission: 'projects.view', allowed: true },
+    { permission: 'leads.view', allowed: false },
+    { permission: 'organization.manage', allowed: true },
+    { permission: 'unknown.perm', allowed: true },
+  ]);
+  assert.deepEqual(perms, ['organization.manage', 'projects.view']);
 });

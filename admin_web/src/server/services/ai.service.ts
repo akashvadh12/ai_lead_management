@@ -24,7 +24,6 @@ export const updateAiSettingsSchema = z.object({
   provider: providerEnum.optional(),
   transcriptionModel: z.string().trim().max(120).optional(),
   analysisModel: z.string().trim().max(120).optional(),
-  speechModel: z.string().trim().max(120).optional(),
 });
 
 export const saveProviderKeySchema = z.object({
@@ -76,10 +75,8 @@ export const analyzeAiSchema = z.discriminatedUnion('task', [
 interface SqlAiUserRow {
   userProfile: {
     aiProvider: string;
-    aiBaseUrl: string;
     aiTranscriptionModel: string;
     aiAnalysisModel: string;
-    aiSpeechModel: string;
   } | null;
   userSecretKeys: Array<{
     provider: string;
@@ -96,7 +93,7 @@ async function loadProfileAndSecrets(uid: string): Promise<SqlAiUserRow> {
   return gqlRead<SqlAiUserRow>(
     `query ServerLoadAiProfile($uid: String!) {
       userProfile(key: { uid: $uid }) {
-        aiProvider aiBaseUrl aiTranscriptionModel aiAnalysisModel aiSpeechModel
+        aiProvider aiTranscriptionModel aiAnalysisModel
       }
       userSecretKeys(where: { userUid: { eq: $uid } }) {
         provider encryptedKey iv salt authTag keyVersion updatedAt
@@ -138,10 +135,8 @@ export async function getAiSettingsMasked(ctx: AuthContext) {
 
   return buildMaskedAiSettings({
     provider: 'gemini',
-    baseUrl: '',
     transcriptionModel: normalizeGeminiModel(res.userProfile?.aiTranscriptionModel || AI_PROVIDERS.gemini.transcriptionModel),
     analysisModel: normalizeGeminiModel(res.userProfile?.aiAnalysisModel || AI_PROVIDERS.gemini.defaultModel),
-    speechModel: '',
     decryptedKeys: decrypted,
   });
 }
@@ -153,28 +148,22 @@ export async function updateAiSettingsPreferences(
   await ensureUserProfileRow(ctx.uid, { email: ctx.email, name: ctx.name });
   const vars: Record<string, unknown> = { uid: ctx.uid };
   vars.aiProvider = 'gemini';
-  vars.aiBaseUrl = '';
   if (input.transcriptionModel !== undefined) vars.aiTranscriptionModel = input.transcriptionModel;
   if (input.analysisModel !== undefined) vars.aiAnalysisModel = input.analysisModel;
-  vars.aiSpeechModel = '';
 
   await gqlWrite(
     `mutation ServerUpdateAiPrefs(
       $uid: String!
       $aiProvider: String
-      $aiBaseUrl: String
       $aiTranscriptionModel: String
       $aiAnalysisModel: String
-      $aiSpeechModel: String
     ) {
       userProfile_update(
         key: { uid: $uid }
         data: {
           aiProvider: $aiProvider
-          aiBaseUrl: $aiBaseUrl
           aiTranscriptionModel: $aiTranscriptionModel
           aiAnalysisModel: $aiAnalysisModel
-          aiSpeechModel: $aiSpeechModel
           updatedAt_expr: "request.time"
         }
       )

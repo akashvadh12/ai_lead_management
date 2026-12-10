@@ -115,15 +115,18 @@ export async function requireSuperadmin(ctx: AuthContext): Promise<AuthContext> 
   if (!ctx.superadmin) {
     throw new ApiError(403, 'FORBIDDEN', 'Superadmin privileges are required.');
   }
-  const res = await gqlRead<{ platformAdmin: { active: boolean } | null }>(
+  const res = await gqlRead<{
+    userProfile: { isPlatformAdmin: boolean; status: string } | null;
+  }>(
     `query CheckSuperadmin($uid: String!) {
-      platformAdmin(key: { uid: $uid }) {
-        active
+      userProfile(key: { uid: $uid }) {
+        isPlatformAdmin
+        status
       }
     }`,
     { uid: ctx.uid },
   );
-  if (res.platformAdmin && res.platformAdmin.active === false) {
+  if (res.userProfile && (!res.userProfile.isPlatformAdmin || res.userProfile.status !== 'active')) {
     throw new ApiError(403, 'FORBIDDEN', 'Superadmin access has been revoked.');
   }
   return ctx;

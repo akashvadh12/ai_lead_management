@@ -6,10 +6,8 @@ test('buildMaskedAiSettings masks secrets and never leaks raw key material', () 
   const rawGemini = 'AIzaSyVerySecretRawToken9999';
   const res = buildMaskedAiSettings({
     provider: 'gemini',
-    baseUrl: '',
-    transcriptionModel: 'gemini-2.5-flash',
-    analysisModel: 'gemini-2.5-flash',
-    speechModel: '',
+    transcriptionModel: 'gemini-3.5-transcribe',
+    analysisModel: 'gemini-3.8-flash',
     decryptedKeys: [{ provider: 'gemini', plaintext: rawGemini, keyVersion: 1 }],
   });
 
