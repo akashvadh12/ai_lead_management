@@ -7,6 +7,7 @@ import '../../../core/errors/app_exception.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/plan_repository.dart';
@@ -59,25 +60,29 @@ class _PlansView extends StatelessWidget {
                 )
               : RefreshIndicator(
                   onRefresh: cubit.load,
-                  child: ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                    itemCount: plans.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (context, i) {
-                      final p = plans[i];
-                      return Card(
-                        child: ListTile(
-                          leading: CircleAvatar(child: Text('v${p.version}')),
-                          title: Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          subtitle: Text(
-                            '${p.phases.length} phases · ${p.taskCount} tasks · ${p.estimateHours.round()}h'
-                            '${p.createdByName.isNotEmpty ? ' · ${p.createdByName}' : ''}',
+                  child: ContentWidth(
+                    child: ListView.separated(
+                      padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 16, 16, 96)),
+                      itemCount: plans.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, i) {
+                        final p = plans[i];
+                        return Card(
+                          child: ListTile(
+                            leading: CircleAvatar(child: Text('v${p.version}')),
+                            title: Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(
+                              '${p.phases.length} phases · ${p.taskCount} tasks · ${p.estimateHours.round()}h'
+                              '${p.createdByName.isNotEmpty ? ' · ${p.createdByName}' : ''}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: StatusChip(label: p.status),
+                            onTap: () => context.push(AppRoutes.projectPlan(leadId, projectId, p.id)),
                           ),
-                          trailing: StatusChip(label: p.status),
-                          onTap: () => context.push(AppRoutes.projectPlan(leadId, projectId, p.id)),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
         ),
@@ -119,12 +124,14 @@ class _PlansView extends StatelessWidget {
         ),
       ),
     );
+    final instructionText = instructions.text;
+    instructions.dispose();
     if (go != true || !context.mounted) return;
     final cubit = context.read<ProjectPlansCubit>();
-    showSnack(context, 'Generating plan… this can take up to a minute');
+    showSnack(context, 'Generating plan… this can take up to a minute', type: SnackType.info);
     try {
       final created = await cubit.generate(
-        instructions: instructions.text,
+        instructions: instructionText,
         reviseFromPlanId: revise ? latest?.id : null,
       );
       if (context.mounted) {

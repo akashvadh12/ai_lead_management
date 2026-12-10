@@ -13,19 +13,176 @@ Color readableOn(Color base, bool isDark) {
   return base.computeLuminance() > 0.25 ? Color.lerp(base, Colors.black, 0.35)! : base;
 }
 
-void showSnack(BuildContext context, String message, {bool isError = false}) {
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  if (messenger == null) return;
-  final scheme = Theme.of(context).colorScheme;
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? scheme.error : null,
-        behavior: SnackBarBehavior.floating,
+enum SnackType { success, error, warning, info }
+
+OverlayEntry? _activeSnackEntry;
+
+void showSnack(
+  BuildContext context,
+  String message, {
+  bool isError = false,
+  SnackType? type,
+  Duration duration = const Duration(seconds: 3),
+}) {
+  final resolved = type ?? (isError ? SnackType.error : SnackType.success);
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: resolved == SnackType.error
+              ? AppPalette.danger
+              : resolved == SnackType.warning
+                  ? AppPalette.warning
+                  : AppPalette.success,
+          behavior: SnackBarBehavior.floating,
+          duration: duration,
+        ),
+      );
+    return;
+  }
+
+  _activeSnackEntry?.remove();
+  _activeSnackEntry = null;
+
+  late OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (ctx) => _TopSnackOverlay(
+      message: message,
+      type: resolved,
+      duration: duration,
+      onDismissed: () {
+        if (_activeSnackEntry == entry) {
+          _activeSnackEntry?.remove();
+          _activeSnackEntry = null;
+        }
+      },
+    ),
+  );
+  _activeSnackEntry = entry;
+  overlay.insert(entry);
+}
+
+class _TopSnackOverlay extends StatefulWidget {
+  const _TopSnackOverlay({
+    required this.message,
+    required this.type,
+    required this.duration,
+    required this.onDismissed,
+  });
+
+  final String message;
+  final SnackType type;
+  final Duration duration;
+  final VoidCallback onDismissed;
+
+  @override
+  State<_TopSnackOverlay> createState() => _TopSnackOverlayState();
+}
+
+class _TopSnackOverlayState extends State<_TopSnackOverlay> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 240),
+    reverseDuration: const Duration(milliseconds: 180),
+  );
+  late final Animation<Offset> _slide = Tween<Offset>(
+    begin: const Offset(0, -1),
+    end: Offset.zero,
+  ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic));
+  bool _dismissing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.forward();
+    Future<void>.delayed(widget.duration, _dismiss);
+  }
+
+  Future<void> _dismiss() async {
+    if (_dismissing || !mounted) return;
+    _dismissing = true;
+    await _controller.reverse();
+    if (mounted) widget.onDismissed();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg, icon) = switch (widget.type) {
+      SnackType.success => (AppPalette.success, Colors.white, Icons.check_circle_outline_rounded),
+      SnackType.error => (AppPalette.danger, Colors.white, Icons.error_outline_rounded),
+      SnackType.warning => (AppPalette.warning, const Color(0xFF1F1600), Icons.warning_amber_rounded),
+      SnackType.info => (AppPalette.info, Colors.white, Icons.info_outline_rounded),
+    };
+
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: SlideTransition(
+                position: _slide,
+                child: FadeTransition(
+                  opacity: _controller,
+                  child: Dismissible(
+                    key: ValueKey('${widget.type.name}:${widget.message}'),
+                    direction: DismissDirection.up,
+                    onDismissed: (_) => widget.onDismissed(),
+                    child: Material(
+                      color: bg,
+                      elevation: 6,
+                      shadowColor: Colors.black38,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: _dismiss,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          child: Row(
+                            children: [
+                              Icon(icon, color: fg, size: 20),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  widget.message,
+                                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                        color: fg,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Icon(Icons.close_rounded, color: fg.withValues(alpha: 0.8), size: 18),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
+  }
 }
 
 /// Runs [action], showing an error snackbar on failure. Returns true on success.
@@ -177,7 +334,14 @@ class StatusChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[Icon(icon, size: 13, color: fg), const SizedBox(width: 4)],
-          Text(label, style: theme.textTheme.labelSmall?.copyWith(color: fg, fontWeight: FontWeight.w700)),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(color: fg, fontWeight: FontWeight.w700),
+            ),
+          ),
         ],
       ),
     );

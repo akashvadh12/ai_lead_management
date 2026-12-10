@@ -51,6 +51,7 @@ class ProjectCard extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(width: 8),
           Text(Formatters.relative(project.updatedAt), style: theme.textTheme.labelSmall),
         ],
       ),
