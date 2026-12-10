@@ -5,9 +5,22 @@ import '../domain/meeting.dart';
 /// Organisation meetings, newest first (own meetings only without
 /// `meetings.view` + `projects.view`).
 class MeetingListCubit extends StreamCubit<List<Meeting>> {
-  MeetingListCubit(MeetingRepository repository,
-      {required String orgId, required String uid, required bool canViewAll, int limit = 50})
-      : super(() => repository.watchMeetings(orgId: orgId, uid: uid, canViewAll: canViewAll, limit: limit));
+  MeetingListCubit(
+    MeetingRepository repository, {
+    required String orgId,
+    required String uid,
+    required bool canViewAll,
+    String? projectId,
+    int limit = 50,
+  }) : super(
+          () => repository.watchMeetings(
+            orgId: orgId,
+            uid: uid,
+            canViewAll: canViewAll,
+            projectId: projectId,
+            limit: limit,
+          ),
+        );
 }
 
 class MeetingCubit extends StreamCubit<Meeting?> {
