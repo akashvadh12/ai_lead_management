@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/theme/app_tokens.dart';
 import '../../../app/app_stage.dart';
 import '../../../app/theme/neo.dart';
 import '../../../core/permissions/app_permissions.dart';
@@ -123,14 +124,20 @@ class _LeadFormState extends State<_LeadForm> {
     final orgState = context.watch<OrganizationCubit>().state;
     final canAssign = orgState.permissions.can(AppPermission.leadsAssign);
     final members = context.watch<MembersCubit>().activeMembers;
-    const gap = SizedBox(height: 14);
+    const gap = SizedBox(height: 16);
     return Scaffold(
       appBar: AppBar(title: Text(_isEdit ? 'Edit lead' : 'New lead')),
+      bottomNavigationBar: AppBottomActionBar(
+        maxWidth: AppSizes.formMaxWidth,
+        child: AppButton.primary(label: _isEdit ? 'Save changes' : 'Create lead', icon: Icons.check_rounded, onPressed: _save),
+      ),
       body: Form(
         key: _formKey,
         child: ContentWidth(
+          maxWidth: AppSizes.formMaxWidth,
           child: ListView(
-            padding: scrollPadding(context, const EdgeInsets.all(16)),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: scrollPadding(context, AppSpacing.pagePadding),
             children: [
               NeoCard(
                 padding: const EdgeInsets.all(16),
@@ -145,7 +152,7 @@ class _LeadFormState extends State<_LeadForm> {
                       decoration: const InputDecoration(
                         labelText: 'Lead name *',
                         helperText: 'e.g. ABC Hospital',
-                        prefixIcon: Icon(Icons.person_outline),
+                        prefixIcon: Icon(Icons.person_outline, size: 20),
                       ),
                       validator: (v) => Validators.required(v, field: 'Lead name') ?? Validators.maxLength(v, 200),
                     ),
@@ -153,7 +160,7 @@ class _LeadFormState extends State<_LeadForm> {
                     TextFormField(
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline)),
+                      decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline, size: 20)),
                       validator: (v) => Validators.email(v, optional: true),
                     ),
                     gap,
@@ -173,7 +180,7 @@ class _LeadFormState extends State<_LeadForm> {
                   TextFormField(
                     controller: _company,
                     textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(labelText: 'Company name', prefixIcon: Icon(Icons.apartment)),
+                    decoration: const InputDecoration(labelText: 'Company name', prefixIcon: Icon(Icons.apartment, size: 20)),
                     validator: (v) => Validators.maxLength(v, 200),
                   ),
                   gap,
@@ -239,8 +246,7 @@ class _LeadFormState extends State<_LeadForm> {
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
-              BusyButton(label: _isEdit ? 'Save changes' : 'Create lead', icon: Icons.check, onPressed: _save),
+              const SizedBox(height: 8),
             ],
           ),
         ),
@@ -265,7 +271,8 @@ class _MoreDetails extends StatelessWidget {
             leading: const Icon(Icons.tune_rounded),
             title: const Text('More details'),
             subtitle: const Text('Company, WhatsApp, source, status, tags…'),
-            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
             children: children,
           ),
         ),

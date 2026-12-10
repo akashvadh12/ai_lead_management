@@ -113,10 +113,9 @@ class _RoleEditorState extends State<_RoleEditor> {
         ],
       ),
       bottomNavigationBar: editable
-          ? SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: BusyButton(
+          ? AppBottomActionBar(
+              maxWidth: 720,
+                child: AppButton.primary(
                   label: 'Save permissions',
                   icon: Icons.save_outlined,
                   onPressed: () async {
@@ -132,7 +131,6 @@ class _RoleEditorState extends State<_RoleEditor> {
                     if (ok && context.mounted) Navigator.of(context).pop();
                   },
                 ),
-              ),
             )
           : null,
       body: ListView(

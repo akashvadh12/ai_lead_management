@@ -216,7 +216,7 @@ class _OverviewTab extends StatelessWidget {
           SectionCard(
             title: 'Consolidated overview${project.overviewVersion > 0 ? ' · v${project.overviewVersion}' : ''}',
             icon: Icons.auto_awesome_outlined,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               if (project.overview.isEmpty)
                 const EmptyState(
                   icon: Icons.auto_awesome_outlined,

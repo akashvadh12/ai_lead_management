@@ -49,14 +49,25 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               TextFormField(
                 controller: _email,
                 keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline)),
+                decoration: authFieldDecoration(context, 'Email', icon: Icons.mail_outline_rounded),
+                textInputAction: TextInputAction.done,
+                autofillHints: const [AutofillHints.email],
                 validator: Validators.email,
                 onFieldSubmitted: (_) => _submit(),
               ),
               const SizedBox(height: 24),
               BusyButton(label: 'Send reset link', onPressed: _submit),
-            ] else
-              FilledButton(onPressed: () => context.go(AppRoutes.login), child: const Text('Back to sign in')),
+              const SizedBox(height: 8),
+              AppButton.text(label: 'Back to sign in', onPressed: () => context.go(AppRoutes.login), expand: true),
+            ] else ...[
+              const InfoBanner(
+                icon: Icons.mark_email_read_outlined,
+                title: 'Check your inbox',
+                message: 'The link expires after a while. If it does not arrive, check spam or try again.',
+              ),
+              const SizedBox(height: 24),
+              AppButton.primary(label: 'Back to sign in', onPressed: () => context.go(AppRoutes.login)),
+            ],
           ],
         ),
       ),

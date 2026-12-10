@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/app_stage.dart';
 import '../../../../app/theme/app_palette.dart';
+import '../../../../app/theme/app_tokens.dart';
 import '../../../../app/theme/neo.dart';
 import '../../../../core/permissions/app_permissions.dart';
 import '../../../../core/utils/formatters.dart';
@@ -72,7 +73,7 @@ class MeetingTile extends StatelessWidget {
     ].join(' · ');
     return NeoCard(
       onTap: () => context.push(AppRoutes.meeting(m.id)),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -197,7 +198,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
               Text('Results are also saved to the project and its client.', style: theme.textTheme.bodySmall),
               const SizedBox(height: 12),
               TextField(
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search projects or clients'),
+                decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 20), hintText: 'Search projects or clients'),
                 onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
               ),
             ]),
@@ -230,7 +231,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
                   itemBuilder: (context, i) {
                     final p = filtered[i];
                     return ListTile(
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.sm)),
                       leading: const IconBadge(icon: Icons.folder_outlined, size: 36),
                       title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                       subtitle: Text(p.leadName, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -302,7 +303,7 @@ class _PasteSheetState extends State<_PasteSheet> {
             decoration: const InputDecoration(hintText: 'Transcript or notes…', alignLabelWithHint: true),
           ),
           const SizedBox(height: 16),
-          FilledButton.icon(onPressed: _submit, icon: const Icon(Icons.auto_awesome), label: const Text('Analyse')),
+          AppButton.primary(onPressed: _submit, icon: Icons.auto_awesome, label: 'Analyse'),
         ],
       ),
     );

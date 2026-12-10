@@ -2,18 +2,17 @@ import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
 
-/// Soft neumorphism helpers (M3-friendly). Cards only — not inputs/nav.
+/// Flat card helpers. The app used soft neumorphism; the classic product look
+/// uses a white surface with a 1px hairline border and an almost invisible
+/// shadow. The names are kept so existing call sites keep working.
 class Neo {
   const Neo._();
 
   static List<BoxShadow> softShadows(BuildContext context, {double blur = 12, double offset = 5}) {
-    final scheme = Theme.of(context).colorScheme;
-    final isDark = scheme.brightness == Brightness.dark;
-    final dark = Colors.black.withValues(alpha: isDark ? 0.55 : 0.10);
-    final light = Colors.white.withValues(alpha: isDark ? 0.08 : 0.90);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (isDark) return const [];
     return [
-      BoxShadow(color: dark, offset: Offset(offset, offset), blurRadius: blur),
-      BoxShadow(color: light, offset: Offset(-offset, -offset), blurRadius: blur),
+      BoxShadow(color: const Color(0xFF1B1428).withValues(alpha: 0.04), offset: const Offset(0, 1), blurRadius: 2),
     ];
   }
 
@@ -28,12 +27,13 @@ class Neo {
     return BoxDecoration(
       color: color ?? scheme.surfaceContainerLow,
       borderRadius: borderRadius ?? BorderRadius.circular(AppTheme.radiusMd),
+      border: Border.all(color: scheme.outlineVariant),
       boxShadow: softShadows(context, blur: blur, offset: offset),
     );
   }
 }
 
-/// Soft extruded surface for list cards / section panels.
+/// Bordered surface for list cards / section panels.
 class NeoCard extends StatelessWidget {
   const NeoCard({
     super.key,
@@ -62,6 +62,8 @@ class NeoCard extends StatelessWidget {
         decoration: Neo.decoration(context, borderRadius: radius, color: color ?? scheme.surfaceContainerLow),
         child: Material(
           type: MaterialType.transparency,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
             borderRadius: radius,

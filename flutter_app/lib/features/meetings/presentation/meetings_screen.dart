@@ -32,7 +32,7 @@ class MeetingsScreen extends StatelessWidget {
         floatingActionButton: canRecord
             ? FloatingActionButton.extended(
                 onPressed: () => context.push(AppRoutes.startMeeting()),
-                icon: const Icon(Icons.mic),
+                icon: const Icon(Icons.mic_rounded),
                 label: const Text('New meeting'),
               )
             : null,
@@ -107,7 +107,7 @@ class _SwipeDeleteBackground extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       decoration: BoxDecoration(
         color: scheme.error,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Icon(Icons.delete_outline, color: scheme.onError),
     );

@@ -104,7 +104,7 @@ class _ProjectsView extends StatelessWidget {
                             itemCount: projects.length + (state.mayHaveMore ? 1 : 0),
                             itemBuilder: (context, i) {
                               if (i == projects.length) {
-                                return OutlinedButton(onPressed: cubit.loadMore, child: const Text('Load more'));
+                                return AppButton.secondary(onPressed: cubit.loadMore, icon: Icons.expand_more_rounded, label: 'Load more');
                               }
                               final project = projects[i];
                               final card = ProjectCard(
@@ -169,7 +169,7 @@ class _SwipeDeleteBackground extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       decoration: BoxDecoration(
         color: scheme.error,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Icon(Icons.delete_outline, color: scheme.onError),
     );

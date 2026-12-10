@@ -5,6 +5,7 @@ import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_config.dart';
 import '../../../app/app_stage.dart';
+import '../../../app/theme/app_tokens.dart';
 import '../../../app/theme/theme_cubit.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/utils/validators.dart';
@@ -24,96 +25,98 @@ class ProfileScreen extends StatelessWidget {
     final themeMode = context.watch<ThemeCubit>().state;
     final theme = Theme.of(context);
 
+    final phone = session.profile?.phone ?? '';
+    Widget nav(IconData icon, String title, VoidCallback onTap, {String? subtitle}) => ListTile(
+          leading: Icon(icon, size: 22),
+          title: Text(title),
+          subtitle: subtitle == null ? null : Text(subtitle),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: onTap,
+        );
+
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
       body: ContentWidth(
         child: ListView(
-          padding: scrollPadding(context, const EdgeInsets.all(16)),
+          padding: scrollPadding(context, AppSpacing.pagePadding),
           children: [
-            Card(
-              child: ListTile(
-                contentPadding: const EdgeInsets.all(16),
-                leading: NameAvatar(name: session.displayName, radius: 26),
-                title: Text(session.displayName, style: theme.textTheme.titleMedium),
-                subtitle: Text([session.email ?? '', if ((session.profile?.phone ?? '').isNotEmpty) session.profile!.phone].join('\n')),
-                trailing: IconButton(
+            SectionCard(
+              child: Row(children: [
+                NameAvatar(name: session.displayName, radius: 28),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(session.displayName, style: theme.textTheme.titleLarge, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    const SizedBox(height: 2),
+                    Text(session.email ?? '', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    if (phone.isNotEmpty) Text(phone, style: theme.textTheme.bodySmall),
+                  ]),
+                ),
+                IconButton.outlined(
                   tooltip: 'Edit profile',
-                  icon: const Icon(Icons.edit_outlined),
+                  icon: const Icon(Icons.edit_outlined, size: 20),
                   onPressed: () => _editProfile(context, session),
                 ),
-              ),
+              ]),
             ),
-            const SizedBox(height: 16),
-            SectionCard(
+            const SizedBox(height: 24),
+            AppListGroup(
               title: 'Organization',
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Column(children: [
+              children: [
                 ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: NameAvatar(name: orgState.organization?.name ?? '?'),
+                  leading: NameAvatar(name: orgState.organization?.name ?? '?', radius: 18),
                   title: Text(orgState.organization?.name ?? ''),
                   subtitle: Text(p.role.label),
                   trailing: TextButton(onPressed: () => context.go(AppRoutes.organizations), child: const Text('Switch')),
                 ),
-                const Divider(),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.apartment_outlined),
-                  title: const Text('Organization settings'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.push(AppRoutes.organizationSettings),
-                ),
+                nav(Icons.apartment_outlined, 'Organization settings', () => context.push(AppRoutes.organizationSettings)),
                 if (p.can(AppPermission.membersView))
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.group_outlined),
-                    title: const Text('Team members'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push(AppRoutes.team),
-                  ),
+                  nav(Icons.group_outlined, 'Team members', () => context.push(AppRoutes.team)),
                 if (AppConfig.cloudFunctionsEnabled && p.can(AppPermission.activityView))
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.history),
-                    title: const Text('Activity log'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push(AppRoutes.activity),
-                  ),
-              ]),
-            ),
-            const SizedBox(height: 16),
-            SectionCard(
-              title: 'Settings',
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.auto_awesome_outlined),
-                title: const Text('AI management'),
-                subtitle: const Text('AI provider, models and your own API key'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push(AppRoutes.aiSettings),
-              ),
-            ),
-            const SizedBox(height: 16),
-            SectionCard(
-              title: 'Appearance',
-              child: SegmentedButton<ThemeMode>(
-                segments: const [
-                  ButtonSegment(value: ThemeMode.system, label: Text('System'), icon: Icon(Icons.brightness_auto)),
-                  ButtonSegment(value: ThemeMode.light, label: Text('Light'), icon: Icon(Icons.light_mode_outlined)),
-                  ButtonSegment(value: ThemeMode.dark, label: Text('Dark'), icon: Icon(Icons.dark_mode_outlined)),
-                ],
-                selected: {themeMode},
-                onSelectionChanged: (s) => context.read<ThemeCubit>().setMode(s.first),
-              ),
+                  nav(Icons.history_rounded, 'Activity log', () => context.push(AppRoutes.activity)),
+              ],
             ),
             const SizedBox(height: 24),
+            AppListGroup(
+              title: 'Settings',
+              children: [
+                nav(
+                  Icons.auto_awesome_outlined,
+                  'AI management',
+                  () => context.push(AppRoutes.aiSettings),
+                  subtitle: 'Gemini API key and models',
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+            AppListGroup(
+              title: 'Appearance',
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: SegmentedButton<ThemeMode>(
+                    segments: const [
+                      ButtonSegment(value: ThemeMode.system, label: Text('System'), icon: Icon(Icons.brightness_auto_outlined)),
+                      ButtonSegment(value: ThemeMode.light, label: Text('Light'), icon: Icon(Icons.light_mode_outlined)),
+                      ButtonSegment(value: ThemeMode.dark, label: Text('Dark'), icon: Icon(Icons.dark_mode_outlined)),
+                    ],
+                    selected: {themeMode},
+                    onSelectionChanged: (s) => context.read<ThemeCubit>().setMode(s.first),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 32),
             OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: theme.colorScheme.error,
+                side: BorderSide(color: theme.colorScheme.error.withValues(alpha: 0.5)),
+              ),
               onPressed: () async {
                 final ok = await confirmDialog(context, title: 'Sign out?', message: 'You can sign in again any time.', confirmLabel: 'Sign out');
                 if (ok && context.mounted) await context.read<SessionCubit>().signOut();
               },
-              icon: const Icon(Icons.logout),
+              icon: const Icon(Icons.logout_rounded, size: 20),
               label: const Text('Sign out'),
             ),
             const SizedBox(height: 16),
@@ -133,26 +136,34 @@ class ProfileScreen extends StatelessWidget {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Edit profile'),
-        content: Form(
-          key: formKey,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextFormField(
-              controller: name,
-              decoration: const InputDecoration(labelText: 'Full name'),
-              validator: (v) => Validators.required(v, field: 'Name') ?? Validators.maxLength(v, 100),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: phone,
-              keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'Phone'),
-              validator: Validators.phone,
-            ),
-          ]),
+        content: SizedBox(
+          width: 420,
+          child: Form(
+            key: formKey,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              AppTextField(
+                controller: name,
+                label: 'Full name',
+                icon: Icons.person_outline_rounded,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
+                validator: (v) => Validators.required(v, field: 'Name') ?? Validators.maxLength(v, 100),
+              ),
+              const SizedBox(height: 16),
+              AppTextField(
+                controller: phone,
+                label: 'Phone',
+                icon: Icons.phone_outlined,
+                keyboardType: TextInputType.phone,
+                validator: Validators.phone,
+              ),
+            ]),
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancel')),
           BusyButton(
+            compact: true,
             label: 'Save',
             onPressed: () async {
               if (!formKey.currentState!.validate()) return;
