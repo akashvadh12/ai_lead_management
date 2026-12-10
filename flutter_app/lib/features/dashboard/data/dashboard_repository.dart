@@ -61,9 +61,7 @@ class DashboardRepository {
 
     final projects = (projectsRes['items'] as List? ?? const []).whereType<Map>().where((p) {
       if (canAllProjects) return true;
-      final team = p['assignedTeam'] is List
-          ? asStringList(p['assignedTeam'])
-          : decodeStringList(p['assignedTeamJson'] as String?);
+      final team = asStringList(p['assignedTeam']);
       return team.contains(uid);
     }).toList();
 

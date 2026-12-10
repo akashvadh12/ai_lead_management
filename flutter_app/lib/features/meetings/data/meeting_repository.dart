@@ -39,10 +39,10 @@ class MeetingRepository {
   Meeting _fromMap(Map<String, dynamic> m) {
     final tMap = m['transcript'] is Map
         ? Map<String, dynamic>.from(m['transcript'] as Map)
-        : decodeJsonMap(m['transcriptJson'] as String?);
+        : const <String, dynamic>{};
     final aMap = m['analysis'] is Map
         ? Map<String, dynamic>.from(m['analysis'] as Map)
-        : decodeJsonMap(m['analysisJson'] as String?);
+        : const <String, dynamic>{};
     return Meeting(
       id: asString(m['id']),
       organizationId: asString(m['organizationId']),
@@ -61,7 +61,7 @@ class MeetingRepository {
       summary: asString(m['summary']),
       errorMessage: asString(m['errorMessage']),
       transcript: tMap.isEmpty ? null : Transcript.fromMap(tMap),
-      transcripts: _decodeTranscripts(m['transcripts'] ?? m['transcriptsJson']),
+      transcripts: _decodeTranscripts(m['transcripts']),
       analysis: aMap.isEmpty ? null : MeetingAnalysis.fromMap(aMap),
       transcriptionModel: asNullableString(m['transcriptionModel']),
       analysisModel: asNullableString(m['analysisModel']),

@@ -16,10 +16,10 @@ class AiAnalysisRepository {
   AiAnalysisRecord _fromMap(Map<String, dynamic> r, {required String orgId, required String leadId, required String projectId}) {
     final transcriptRaw = r['transcript'] is Map
         ? Map<String, dynamic>.from(r['transcript'] as Map)
-        : decodeJsonMap(r['transcriptJson'] as String?);
+        : const <String, dynamic>{};
     final analysisRaw = r['analysis'] is Map
         ? Map<String, dynamic>.from(r['analysis'] as Map)
-        : decodeJsonMap(r['analysisJson'] as String?);
+        : const <String, dynamic>{};
     return AiAnalysisRecord(
       id: asString(r['id']),
       organizationId: asString(r['organizationId'], orgId),

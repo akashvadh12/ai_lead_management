@@ -23,12 +23,8 @@ class ProjectRepository {
         budget: (r['budget'] as num?)?.toDouble(),
         currency: asString(r['currency'], 'INR'),
         timeline: asString(r['timeline']),
-        technologies: r['technologies'] is List
-            ? asStringList(r['technologies'])
-            : decodeStringList(r['technologiesJson'] as String?),
-        assignedTeam: r['assignedTeam'] is List
-            ? asStringList(r['assignedTeam'])
-            : decodeStringList(r['assignedTeamJson'] as String?),
+        technologies: asStringList(r['technologies']),
+        assignedTeam: asStringList(r['assignedTeam']),
         overview: asString(r['overview']),
         overviewVersion: (r['overviewVersion'] as num?)?.toInt() ?? 0,
         createdBy: asString(r['createdBy']),

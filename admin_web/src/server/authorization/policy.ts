@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { ApiError } from '../http/errors.ts';
 
 export function assertTenantMatch(
@@ -20,11 +19,4 @@ export function isProjectVisibleToMember(input: {
   if (input.canViewAllProjects) return true;
   if (input.createdBy === input.uid) return true;
   return input.assignedTeam.includes(input.uid);
-}
-
-export function deterministicInvitationId(orgId: string, email: string): string {
-  return createHash('sha256')
-    .update(`${orgId}:${email.trim().toLowerCase()}`)
-    .digest('hex')
-    .slice(0, 32);
 }

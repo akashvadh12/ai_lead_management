@@ -174,17 +174,17 @@ export function ProjectsPage() {
         analyses?: Array<{
           id: string;
           title: string;
-          analysisJson: string;
+          analysis?: Record<string, unknown> | null;
           createdByName: string;
           createdAt?: string | null;
         }>;
       }>(`/organizations/${activeOrgId}/projects/${selected.id}`);
       setAnalyses(
         (res.analyses ?? []).map((a) => {
-          let analysis: Record<string, unknown> = {};
-          try {
-            analysis = JSON.parse(a.analysisJson) as Record<string, unknown>;
-          } catch {}
+          const analysis =
+            a.analysis && typeof a.analysis === 'object' && !Array.isArray(a.analysis)
+              ? a.analysis
+              : {};
           return {
             id: a.id,
             title: a.title,

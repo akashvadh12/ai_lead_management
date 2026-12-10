@@ -1,4 +1,4 @@
-/** Structured project plan (client-safe types). Stored as `ProjectPlan.planJson`. */
+/** Structured project plan (client-safe types). Stored as `ProjectPlan.plan`. */
 
 export type PlanPriority = 'high' | 'medium' | 'low';
 export type PlanTaskStatus = 'todo' | 'in_progress' | 'done' | 'blocked';
