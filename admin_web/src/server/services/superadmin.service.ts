@@ -10,6 +10,7 @@ import {
 } from '../authorization/rbac.ts';
 import { adminAuth, ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
+import { dcUuidSchema } from '../http/validation.ts';
 import { recordActivity } from './activity.service.ts';
 import {
   hydrateMeetingDto,
@@ -42,7 +43,7 @@ export const superadminCreateUserSchema = z.object({
   name: z.string().trim().min(1).max(120),
   email: z.string().trim().email().max(254),
   password: z.string().min(6).max(128),
-  organizationId: z.string().uuid().optional(),
+  organizationId: dcUuidSchema.optional(),
   role: z.string().trim().max(20).optional().default('member'),
 });
 
@@ -54,22 +55,22 @@ export const superadminManageUserSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('verify_email') }),
   z.object({
     action: z.literal('assign_to_org'),
-    organizationId: z.string().uuid(),
+    organizationId: dcUuidSchema,
     role: z.string().trim().min(1).max(20),
   }),
   z.object({
     action: z.literal('update_org_role'),
-    organizationId: z.string().uuid(),
+    organizationId: dcUuidSchema,
     role: z.string().trim().min(1).max(20),
   }),
   z.object({
     action: z.literal('set_org_status'),
-    organizationId: z.string().uuid(),
+    organizationId: dcUuidSchema,
     status: z.enum(['active', 'inactive']),
   }),
   z.object({
     action: z.literal('remove_from_org'),
-    organizationId: z.string().uuid(),
+    organizationId: dcUuidSchema,
   }),
 ]);
 

@@ -13,6 +13,7 @@ import {
 import { requireOrgPermission } from '../authorization/tenant.ts';
 import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
+import { dcUuidSchema } from '../http/validation.ts';
 import { recordActivity } from './activity.service.ts';
 import {
   hydrateInvitationDto,
@@ -24,7 +25,7 @@ import {
 } from './hydration.ts';
 
 const INVITATION_TTL_DAYS = 14;
-const uuidSchema = z.string().uuid();
+const uuidSchema = dcUuidSchema;
 
 export const inviteMemberSchema = z.object({
   email: z.string().trim().email().max(254),

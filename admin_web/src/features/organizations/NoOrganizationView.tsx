@@ -1,7 +1,7 @@
 'use client';
 
 import { Building2, Check, Mail, Plus, RefreshCw, X } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -28,6 +28,7 @@ export function NoOrganizationView() {
   const [orgName, setOrgName] = useState('');
   const [industry, setIndustry] = useState('');
   const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
   const [busyInvite, setBusyInvite] = useState<string | null>(null);
   const [sendingVerification, setSendingVerification] = useState(false);
   const [checkingVerification, setCheckingVerification] = useState(false);
@@ -64,7 +65,8 @@ export function NoOrganizationView() {
 
   async function handleCreateOrg(e: FormEvent) {
     e.preventDefault();
-    if (!orgName.trim()) return;
+    if (creatingRef.current || !orgName.trim()) return;
+    creatingRef.current = true;
     setCreating(true);
     try {
       await apiPost('/organizations', {
@@ -78,6 +80,7 @@ export function NoOrganizationView() {
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not create organization', 'error');
     } finally {
+      creatingRef.current = false;
       setCreating(false);
     }
   }

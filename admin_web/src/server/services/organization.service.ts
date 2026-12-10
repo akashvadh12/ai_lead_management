@@ -6,10 +6,14 @@ import type { AuthContext } from '../auth/context.ts';
 import { requireOrgMembership, requireOrgPermission } from '../authorization/tenant.ts';
 import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
+import { findRecentDuplicateOrg } from '../http/validation.ts';
 import { recordActivity } from './activity.service.ts';
 import { hydrateOrgSummary, type RawOrgRow } from './hydration.ts';
 
 const MAX_ORGS_PER_USER = 5;
+
+type OrganizationDetail = Awaited<ReturnType<typeof getOrganizationDetail>>;
+const inFlightOrgCreates = new Map<string, Promise<OrganizationDetail>>();
 
 export const createOrganizationSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -91,14 +95,40 @@ export async function listMyOrganizations(ctx: AuthContext) {
 export async function createOrganization(
   ctx: AuthContext,
   input: z.infer<typeof createOrganizationSchema>,
-) {
-  const owned = await gqlRead<{ organizations: Array<{ id: string }> }>(
+): Promise<OrganizationDetail> {
+  const dedupeKey = `${ctx.uid}:${input.name.trim().toLowerCase()}`;
+  const inFlight = inFlightOrgCreates.get(dedupeKey);
+  if (inFlight) return inFlight;
+
+  const task = createOrganizationInternal(ctx, input).finally(() => {
+    inFlightOrgCreates.delete(dedupeKey);
+  });
+  inFlightOrgCreates.set(dedupeKey, task);
+  return task;
+}
+
+async function createOrganizationInternal(
+  ctx: AuthContext,
+  input: z.infer<typeof createOrganizationSchema>,
+): Promise<OrganizationDetail> {
+  const owned = await gqlRead<{
+    organizations: Array<{ id: string; name: string; createdAt: string }>;
+  }>(
     `query CheckOwnedOrgs($ownerUid: String!) {
-      organizations(where: { ownerUid: { eq: $ownerUid } }) { id }
+      organizations(where: { ownerUid: { eq: $ownerUid } }) {
+        id
+        name
+        createdAt
+      }
     }`,
     { ownerUid: ctx.uid },
   );
-  if ((owned.organizations?.length ?? 0) >= MAX_ORGS_PER_USER) {
+  const ownedList = owned.organizations ?? [];
+  const recentDuplicate = findRecentDuplicateOrg(ownedList, input.name);
+  if (recentDuplicate) {
+    return getOrganizationDetail(ctx, recentDuplicate.id);
+  }
+  if (ownedList.length >= MAX_ORGS_PER_USER) {
     throw new ApiError(429, 'RATE_LIMITED', `You can own at most ${MAX_ORGS_PER_USER} organizations.`);
   }
 

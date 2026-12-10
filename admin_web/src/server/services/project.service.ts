@@ -4,11 +4,12 @@ import type { AuthContext } from '../auth/context.ts';
 import { requireOrgMembership, requireOrgPermission } from '../authorization/tenant.ts';
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
+import { dcUuidSchema } from '../http/validation.ts';
 import { recordActivity } from './activity.service.ts';
 import { hydrateProjectDto, type RawProjectRow } from './hydration.ts';
 
 export const createProjectSchema = z.object({
-  leadId: z.string().uuid(),
+  leadId: dcUuidSchema,
   name: z.string().trim().min(1).max(160),
   description: z.string().trim().max(4000).optional().default(''),
   category: z.string().trim().max(40).optional().default('other'),

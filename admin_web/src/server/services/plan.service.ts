@@ -5,6 +5,7 @@ import type { AuthContext } from '../auth/context.ts';
 import { requireOrgMembership, requireOrgPermission } from '../authorization/tenant.ts';
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
+import { dcUuidSchema } from '../http/validation.ts';
 import { generateProjectPlanServer } from '../ai/provider.ts';
 import { normalizeProjectPlan } from '../../lib/plans/normalize.ts';
 import { renderPlanHtml, renderPlanText } from '../../lib/plans/render.ts';
@@ -15,14 +16,14 @@ import { deliverToRecipients, resolveProjectRecipients } from './delivery.servic
 import { getProjectDetail } from './project.service.ts';
 
 export const generatePlanSchema = z.object({
-  meetingIds: z.array(z.string().uuid()).max(100).optional(),
+  meetingIds: z.array(dcUuidSchema).max(100).optional(),
   instructions: z.string().trim().max(4000).optional().default(''),
   startDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
   /** Revise the latest version instead of starting from scratch. */
-  reviseFromPlanId: z.string().uuid().optional(),
+  reviseFromPlanId: dcUuidSchema.optional(),
 });
 
 export const updatePlanSchema = z.object({

@@ -20,6 +20,7 @@ class CreateOrganizationScreen extends StatefulWidget {
 class _CreateOrganizationScreenState extends State<CreateOrganizationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
+  bool _submitting = false;
 
   @override
   void dispose() {
@@ -28,19 +29,25 @@ class _CreateOrganizationScreenState extends State<CreateOrganizationScreen> {
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
     if (!_formKey.currentState!.validate()) return;
-    String? orgId;
-    final ok = await runGuarded(context, () async {
-      orgId = await context.read<OrganizationRepository>().createOrganization(
-        name: _name.text,
-      );
-    });
-    if (!ok || orgId == null) return;
-    if (!mounted) return;
-    final organizations = context.read<OrganizationCubit>();
-    await organizations.select(orgId);
-    await organizations.waitUntilActive(orgId!);
-    if (mounted) context.go(AppRoutes.home);
+    setState(() => _submitting = true);
+    try {
+      String? orgId;
+      final ok = await runGuarded(context, () async {
+        orgId = await context.read<OrganizationRepository>().createOrganization(
+          name: _name.text,
+        );
+      });
+      if (!ok || orgId == null) return;
+      if (!mounted) return;
+      final organizations = context.read<OrganizationCubit>();
+      await organizations.select(orgId);
+      await organizations.waitUntilActive(orgId!);
+      if (mounted) context.go(AppRoutes.home);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
@@ -61,6 +68,7 @@ class _CreateOrganizationScreenState extends State<CreateOrganizationScreen> {
               TextFormField(
                 controller: _name,
                 autofocus: true,
+                enabled: !_submitting,
                 textCapitalization: TextCapitalization.words,
                 textInputAction: TextInputAction.done,
                 onFieldSubmitted: (_) => _submit(),
@@ -75,7 +83,7 @@ class _CreateOrganizationScreenState extends State<CreateOrganizationScreen> {
               BusyButton(
                 label: 'Create organization',
                 icon: Icons.check,
-                onPressed: _submit,
+                onPressed: _submitting ? null : _submit,
               ),
             ],
           ),

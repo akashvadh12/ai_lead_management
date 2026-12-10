@@ -8,10 +8,11 @@ import {
   roleRowsToOverrideMap,
 } from '../authorization/rbac.ts';
 import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
+import { dcUuidSchema } from '../http/validation.ts';
 
 export const updatePreferencesSchema = z.object({
   themeMode: z.enum(['system', 'light', 'dark']).optional(),
-  activeOrganizationId: z.string().uuid().nullable().optional(),
+  activeOrganizationId: dcUuidSchema.nullable().optional(),
   name: z.string().trim().min(1).max(120).optional(),
   phone: z.string().trim().max(40).optional(),
 });

@@ -5,6 +5,7 @@ import type { AuthContext } from '../auth/context.ts';
 import { requireOrgMembership, requireOrgPermission } from '../authorization/tenant.ts';
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
+import { dcUuidSchema } from '../http/validation.ts';
 import { recordActivity } from './activity.service.ts';
 import { hydrateMeetingDto, type RawMeetingRow } from './hydration.ts';
 import {
@@ -22,9 +23,9 @@ import {
 
 export const createMeetingSchema = z.object({
   title: z.string().trim().min(1).max(200),
-  leadId: z.string().uuid().nullable().optional(),
+  leadId: dcUuidSchema.nullable().optional(),
   leadName: z.string().trim().max(160).optional().default(''),
-  projectId: z.string().uuid().nullable().optional(),
+  projectId: dcUuidSchema.nullable().optional(),
   projectName: z.string().trim().max(160).optional().default(''),
   source: z.enum(['recording', 'upload', 'transcript']).optional().default('recording'),
   language: z.enum(['auto', 'en', 'hi', 'hinglish']).optional().default('auto'),
@@ -38,11 +39,11 @@ export const createMeetingSchema = z.object({
 export const updateMeetingSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   status: z.string().trim().max(40).optional(),
-  leadId: z.string().uuid().nullable().optional(),
+  leadId: dcUuidSchema.nullable().optional(),
   leadName: z.string().trim().max(160).optional(),
-  projectId: z.string().uuid().nullable().optional(),
+  projectId: dcUuidSchema.nullable().optional(),
   projectName: z.string().trim().max(160).optional(),
-  analysisId: z.string().uuid().nullable().optional(),
+  analysisId: dcUuidSchema.nullable().optional(),
   summary: z.string().max(16000).optional(),
   errorMessage: z.string().max(2000).optional(),
   provider: z.literal('gemini').optional(),
