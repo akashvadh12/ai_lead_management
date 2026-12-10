@@ -11,7 +11,7 @@ import { SlidingTabs } from '@/components/ui/sliding-tabs';
 import { useOrg } from '@/features/organizations/useOrg';
 import { brieflyApi } from '@/lib/briefly/api';
 import { planStats, type ProjectPlanRecord } from '@/lib/plans/types';
-import { notifySql } from '@/lib/sqlSync';
+import { notifySql, subscribeSql } from '@/lib/sqlSync';
 import { cn } from '@/lib/utils';
 
 type Notification = Awaited<ReturnType<typeof brieflyApi.notifications>>['items'][number];
@@ -36,27 +36,41 @@ export function PlansPage() {
     router.replace(next === 'inbox' ? '/plans?tab=inbox' : '/plans', { scroll: false });
   }
 
-  const load = useCallback(async () => {
-    if (!activeOrgId) {
-      setPlans([]);
-      setInbox([]);
-      return;
-    }
-    setLoading(true);
-    setPlans([]);
-    setInbox([]);
-    setOpen(null);
-    const [p, n] = await Promise.all([
-      brieflyApi.orgPlans(activeOrgId).catch(() => ({ items: [] as ProjectPlanRecord[] })),
-      brieflyApi.notifications(activeOrgId).catch(() => ({ items: [] as Notification[], unread: 0 })),
-    ]);
-    setPlans(p.items);
-    setInbox(n.items);
-    setLoading(false);
-  }, [activeOrgId]);
+  const load = useCallback(
+    async (opts: { silent?: boolean } = {}) => {
+      if (!activeOrgId) {
+        setPlans([]);
+        setInbox([]);
+        setLoading(false);
+        return;
+      }
+      if (!opts.silent) {
+        setLoading(true);
+        setPlans([]);
+        setInbox([]);
+        setOpen(null);
+      }
+      const [p, n] = await Promise.all([
+        brieflyApi.orgPlans(activeOrgId).catch(() => null),
+        brieflyApi.notifications(activeOrgId).catch(() => null),
+      ]);
+      if (p) setPlans(p.items);
+      if (n) setInbox(n.items);
+      if (!opts.silent) setLoading(false);
+    },
+    [activeOrgId],
+  );
 
   useEffect(() => {
     void load();
+    const u1 = subscribeSql('plans', () => void load({ silent: true }));
+    const u2 = subscribeSql('notifications', () => void load({ silent: true }));
+    const u3 = subscribeSql('projects', () => void load({ silent: true }));
+    return () => {
+      u1();
+      u2();
+      u3();
+    };
   }, [load]);
 
   const latestByProject = useMemo(() => {

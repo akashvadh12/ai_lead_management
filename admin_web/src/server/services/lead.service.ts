@@ -4,6 +4,7 @@ import type { AuthContext } from '../auth/context.ts';
 import { requireOrgPermission } from '../authorization/tenant.ts';
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
+import { scheduleRealtimeSignal } from '../realtime/signals.ts';
 import { deleteClientArchive, syncClientArchive } from '../storage/archive.ts';
 import { recordActivity } from './activity.service.ts';
 import {
@@ -449,6 +450,14 @@ export async function deleteLeadNote(
   }
   await gqlWrite(`mutation ServerDeleteNote($id: UUID!) { leadNote_delete(id: $id) }`, { id: noteId });
   await syncClientArchive(organizationId, leadId);
+  scheduleRealtimeSignal({
+    organizationId,
+    channels: ['lead_notes', 'leads'],
+    entityType: 'lead',
+    entityId: leadId,
+    actorUid: ctx.uid,
+    source: 'server',
+  });
   return { deleted: true };
 }
 

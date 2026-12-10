@@ -4,6 +4,7 @@ import { Archive, ArchiveRestore, MessageSquarePlus, Pencil, Plus, RotateCcw, Tr
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
+import { RemoteUpdateBanner, useRemoteEntityConflict } from '@/components/briefly/RemoteUpdateBanner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -84,6 +85,7 @@ export function LeadsPage() {
 
   const [modalOpen, setModalOpen] = useState(() => searchParams?.get('new') === '1');
   const [editingLead, setEditingLead] = useState<LeadRow | null>(null);
+  const [formDirty, setFormDirty] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
 
@@ -161,7 +163,7 @@ export function LeadsPage() {
     return subscribeSql('leads', () => void loadLeads());
   }, [loadLeads]);
 
-  useEffect(() => {
+  const loadMembers = useCallback(async () => {
     if (!activeOrgId || !can('members.view')) return;
     apiGet<{
       members: Array<{
@@ -188,6 +190,11 @@ export function LeadsPage() {
       )
       .catch(() => {});
   }, [activeOrgId, can]);
+
+  useEffect(() => {
+    void loadMembers();
+    return subscribeSql('team', () => void loadMembers());
+  }, [loadMembers]);
 
   const loadNotes = useCallback(async () => {
     if (!activeOrgId || !selectedLead) {
@@ -227,6 +234,14 @@ export function LeadsPage() {
     setModalOpen(true);
   }
 
+  const { hasRemoteUpdate: leadEditConflict, clearRemoteUpdate: clearLeadConflict } =
+    useRemoteEntityConflict({
+      active: modalOpen && Boolean(editingLead),
+      entityType: 'lead',
+      entityId: editingLead?.id,
+      dirty: formDirty,
+    });
+
   function openEdit(lead: LeadRow) {
     setEditingLead(lead);
     setForm({
@@ -243,6 +258,8 @@ export function LeadsPage() {
       description: lead.description,
       tags: lead.tags.join(', '),
     });
+    setFormDirty(false);
+    clearLeadConflict();
     setModalOpen(true);
   }
 
@@ -516,7 +533,19 @@ export function LeadsPage() {
         subtitle="Capture client details, pipeline status, and ownership."
         maxWidth="max-w-xl"
       >
-        <form onSubmit={handleSaveLead} className="space-y-4">
+        <form
+          onSubmit={handleSaveLead}
+          onChange={() => setFormDirty(true)}
+          className="space-y-4"
+        >
+          <RemoteUpdateBanner
+            show={leadEditConflict}
+            label="This lead was updated on another device."
+            onReload={() => {
+              const latest = editingLead ? rows.find((r) => r.id === editingLead.id) : null;
+              if (latest) openEdit(latest);
+            }}
+          />
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <label htmlFor="lead-name" className="text-xs font-medium text-[var(--text-muted)]">Lead Name *</label>

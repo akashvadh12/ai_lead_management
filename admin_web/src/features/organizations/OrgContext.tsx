@@ -7,6 +7,7 @@ import { useAuth } from '@/features/auth/useAuth';
 import { apiGet, apiPatch } from '@/lib/api/client';
 import { getMeCached, invalidateMeCache } from '@/lib/api/meCache';
 import { hasPermission, type OrgRoleKey } from '@/lib/permissions';
+import { useRealtimeSync } from '@/lib/realtime/client';
 import { notifySql, subscribeSql } from '@/lib/sqlSync';
 import type { MembershipSummary, OrganizationDoc, OrgMemberDoc } from './types';
 import { OrgContext, type OrgContextValue } from './useOrg';
@@ -132,6 +133,8 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const inspectOrgId = user && isSuperadmin ? inspectOrgIdState : null;
   const activeOrgId = user ? (inspectOrgId ?? activeOrgIdState) : null;
   const isInspectingAsSuperadmin = Boolean(user && isSuperadmin && inspectOrgId);
+
+  useRealtimeSync(user?.uid ?? null, activeOrgId);
 
   const loadActiveOrg = useCallback(async () => {
     const reqId = ++orgReqRef.current;

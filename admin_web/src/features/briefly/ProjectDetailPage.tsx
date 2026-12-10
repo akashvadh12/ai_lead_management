@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 
 import { AppConfig } from '@/app/config';
 import { EmptyState, Panel, PanelTitle, StatCard, StatusDot } from '@/components/briefly/ui';
+import { RemoteUpdateBanner, useRemoteEntityConflict } from '@/components/briefly/RemoteUpdateBanner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -126,6 +127,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
 
   const [generatingOverview, setGeneratingOverview] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [editDirty, setEditDirty] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editForm, setEditForm] = useState({
     name: '',
@@ -206,9 +208,13 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     void load();
     const unsubProj = subscribeSql('projects', () => void load());
     const unsubMeet = subscribeSql('meetings', () => void load());
+    const unsubPlans = subscribeSql('plans', () => void load());
+    const unsubAnalyses = subscribeSql('analyses', () => void load());
     return () => {
       unsubProj();
       unsubMeet();
+      unsubPlans();
+      unsubAnalyses();
     };
   }, [load]);
 
@@ -302,6 +308,13 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     }
   }
 
+  const { hasRemoteUpdate: editConflict, clearRemoteUpdate: clearEditConflict } = useRemoteEntityConflict({
+    active: editOpen,
+    entityType: 'project',
+    entityId: project?.id,
+    dirty: editDirty,
+  });
+
   function openEditModal() {
     if (!project) return;
     setEditForm({
@@ -317,6 +330,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       scope: project.scope || '',
       deliverables: project.deliverables || '',
     });
+    setEditDirty(false);
+    clearEditConflict();
     setEditOpen(true);
   }
 
@@ -805,7 +820,16 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         subtitle="Update scope, budget, timeline, and technology stack."
         maxWidth="max-w-xl"
       >
-        <form onSubmit={handleSaveEdit} className="space-y-4">
+        <form
+          onSubmit={handleSaveEdit}
+          onChange={() => setEditDirty(true)}
+          className="space-y-4"
+        >
+          <RemoteUpdateBanner
+            show={editConflict}
+            label="This project was updated on another device."
+            onReload={openEditModal}
+          />
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1 sm:col-span-2">
               <label className="text-xs font-medium text-[var(--text-muted)]">Project Name *</label>

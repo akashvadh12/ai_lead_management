@@ -6,6 +6,7 @@ import { requireOrgMembership, requireOrgPermission } from '../authorization/ten
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { dcUuidSchema } from '../http/validation.ts';
+import { scheduleRealtimeSignal } from '../realtime/signals.ts';
 import { recordActivity } from './activity.service.ts';
 import { hydrateMeetingDto, type RawMeetingRow } from './hydration.ts';
 import {
@@ -481,6 +482,15 @@ export async function updateMeeting(
   }
 
   await syncMeetingArchive(organizationId, meetingId);
+  scheduleRealtimeSignal({
+    organizationId,
+    channels: ['meetings', 'projects', 'analyses', 'dashboard'],
+    entityType: 'meeting',
+    entityId: meetingId,
+    projectId: input.projectId ?? existing.projectId,
+    actorUid: ctx.uid,
+    source: 'server',
+  });
 
   return getMeetingDetail(ctx, organizationId, meetingId);
 }
@@ -613,6 +623,14 @@ export async function confirmMeetingRecording(
   );
 
   await syncMeetingArchive(organizationId, meetingId);
+  scheduleRealtimeSignal({
+    organizationId,
+    channels: ['meetings'],
+    entityType: 'meeting',
+    entityId: meetingId,
+    actorUid: ctx.uid,
+    source: 'server',
+  });
 
   return getMeetingDetail(ctx, organizationId, meetingId);
 }

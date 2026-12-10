@@ -5,6 +5,7 @@ import type { AuthContext } from '../auth/context.ts';
 import { decryptSecret, encryptSecret, maskSecret } from '../crypto/secrets.ts';
 import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
+import { scheduleRealtimeSignal } from '../realtime/signals.ts';
 import { buildMaskedAiSettings } from '../ai/mask.ts';
 import { decideOverviewRefresh, decideTranscriptRouting } from '../ai/gemini/decisions.ts';
 import { geminiKeyChain } from '../ai/gemini/client.ts';
@@ -171,6 +172,14 @@ export async function updateAiSettingsPreferences(
     }`,
     vars,
   );
+  scheduleRealtimeSignal({
+    targetUids: [ctx.uid],
+    channels: ['profile'],
+    entityType: 'profile',
+    entityId: ctx.uid,
+    actorUid: ctx.uid,
+    source: 'server',
+  });
   return getAiSettingsMasked(ctx);
 }
 
@@ -216,6 +225,14 @@ export async function saveEncryptedProviderKey(
     },
   );
 
+  scheduleRealtimeSignal({
+    targetUids: [ctx.uid],
+    channels: ['profile'],
+    entityType: 'profile',
+    entityId: ctx.uid,
+    actorUid: ctx.uid,
+    source: 'server',
+  });
   return { provider, configured: true, masked: maskSecret(apiKey), keyVersion: encrypted.keyVersion };
 }
 
@@ -230,6 +247,14 @@ export async function deleteProviderKey(ctx: AuthContext, providerRaw: string) {
     }`,
     { uid: ctx.uid, provider },
   );
+  scheduleRealtimeSignal({
+    targetUids: [ctx.uid],
+    channels: ['profile'],
+    entityType: 'profile',
+    entityId: ctx.uid,
+    actorUid: ctx.uid,
+    source: 'server',
+  });
   return { provider, configured: false };
 }
 

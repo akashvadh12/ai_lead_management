@@ -4,6 +4,7 @@ import { decryptSecret } from "../lib/crypto";
 import { gqlRead, gqlWrite } from "../lib/dataconnect";
 import { decideAudioPreFlight } from "../lib/decisions";
 import { getDefaultBucket } from "../lib/firebase";
+import { publishWorkerRealtimeSignal } from "../lib/realtime";
 import {
   ANALYSIS_SCHEMA,
   GEMINI_FAST_MODEL,
@@ -171,6 +172,14 @@ export const processMeetingJob = onTaskDispatched(
         meetingId: meeting.id,
       },
     );
+    await publishWorkerRealtimeSignal({
+      organizationId: meeting.organizationId,
+      channels: ["meetings"],
+      entityType: "meeting",
+      entityId: meeting.id,
+      projectId: meeting.projectId,
+      actorUid: payload.triggeredBy,
+    });
 
     try {
       const provider = "gemini";
@@ -425,6 +434,14 @@ export const processMeetingJob = onTaskDispatched(
         actorUid: payload.triggeredBy,
         summary: `Completed AI transcription & analysis for "${meeting.title}"`,
       });
+      await publishWorkerRealtimeSignal({
+        organizationId: meeting.organizationId,
+        channels: ["meetings", "analyses", "projects", "activity", "dashboard"],
+        entityType: "meeting",
+        entityId: meeting.id,
+        projectId: meeting.projectId,
+        actorUid: payload.triggeredBy,
+      });
 
       // Stage 2: translate remaining languages in parallel without blocking Stage 1 availability.
       const translationRows: Array<{ language: CanonicalMeetingLanguage; transcript: TranscriptPayload }> = [];
@@ -515,6 +532,14 @@ export const processMeetingJob = onTaskDispatched(
                   model: GEMINI_FAST_MODEL,
                 },
               );
+              await publishWorkerRealtimeSignal({
+                organizationId: meeting.organizationId,
+                channels: ["meetings"],
+                entityType: "meeting",
+                entityId: meeting.id,
+                projectId: meeting.projectId,
+                actorUid: payload.triggeredBy,
+              });
             } catch (err) {
               errors[target] = err instanceof Error ? err.message.slice(0, 300) : "Translation failed.";
             }
@@ -555,6 +580,14 @@ export const processMeetingJob = onTaskDispatched(
             model: txModel,
           },
         ).catch(() => undefined);
+        await publishWorkerRealtimeSignal({
+          organizationId: meeting.organizationId,
+          channels: ["meetings"],
+          entityType: "meeting",
+          entityId: meeting.id,
+          projectId: meeting.projectId,
+          actorUid: payload.triggeredBy,
+        });
       }
 
       const meetingFolder = extractMeetingFolderFromAudioPath(meeting.audioStoragePath);
@@ -620,6 +653,14 @@ export const processMeetingJob = onTaskDispatched(
         }`,
         { jobId: job.id, meetingId: meeting.id, msg: msg.slice(0, 1500) },
       );
+      await publishWorkerRealtimeSignal({
+        organizationId: meeting.organizationId,
+        channels: ["meetings", "dashboard"],
+        entityType: "meeting",
+        entityId: meeting.id,
+        projectId: meeting.projectId,
+        actorUid: payload.triggeredBy,
+      });
       throw err;
     }
   },

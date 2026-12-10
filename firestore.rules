@@ -1,9 +1,15 @@
 rules_version = '2';
 
-// Cloud Firestore is retired; SQL Connect is the canonical database.
-// All client Firestore access is explicitly denied.
+// SQL Connect (Data Connect / PostgreSQL) is the canonical database.
+// Cloud Firestore is used strictly as a per-user real-time invalidation signal bus
+// (no PII or business records are stored here).
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /sync_users/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

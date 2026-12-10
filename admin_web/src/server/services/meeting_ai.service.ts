@@ -20,6 +20,7 @@ import {
 } from '../ai/provider.ts';
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
+import { publishRealtimeSignal, scheduleRealtimeSignal } from '../realtime/signals.ts';
 import { syncMeetingArchive } from '../storage/archive.ts';
 import { downloadStorageObject } from '../storage/gcs.ts';
 import { isOrgMeetingAudioPath } from '../storage/policy.ts';
@@ -198,8 +199,37 @@ export async function transcribeMeeting(
             model: meeting.transcriptionModel || cfg.transcriptionModel,
           }),
         syncArchive: () => syncMeetingArchive(organizationId, meetingId),
+        onLanguageCompleted: () =>
+          publishRealtimeSignal({
+            organizationId,
+            channels: ['meetings'],
+            entityType: 'meeting',
+            entityId: meetingId,
+            projectId: meeting.projectId,
+            actorUid: ctx.uid,
+            source: 'server',
+          }),
+        onBackgroundSettled: () =>
+          publishRealtimeSignal({
+            organizationId,
+            channels: ['meetings'],
+            entityType: 'meeting',
+            entityId: meetingId,
+            projectId: meeting.projectId,
+            actorUid: ctx.uid,
+            source: 'server',
+          }),
       }),
     );
+    scheduleRealtimeSignal({
+      organizationId,
+      channels: ['meetings'],
+      entityType: 'meeting',
+      entityId: meetingId,
+      projectId: meeting.projectId,
+      actorUid: ctx.uid,
+      source: 'server',
+    });
     return getMeetingDetail(ctx, organizationId, meetingId);
   }
 
@@ -221,6 +251,15 @@ export async function transcribeMeeting(
       downloadStorageObject(audioStoragePath),
       input.analyze ? loadProjectContext(organizationId, meeting.projectId) : Promise.resolve(null),
     ]);
+    scheduleRealtimeSignal({
+      organizationId,
+      channels: ['meetings'],
+      entityType: 'meeting',
+      entityId: meetingId,
+      projectId: meeting.projectId,
+      actorUid: ctx.uid,
+      source: 'server',
+    });
     const mimeType = (meeting.audioMimeType || contentType || 'audio/webm').split(';')[0]!.trim() || 'audio/webm';
     const fileName = meeting.audioFileName || 'recording.webm';
     const keys = cfg.geminiKeys?.length ? cfg.geminiKeys : [cfg.apiKey];
@@ -437,6 +476,26 @@ export async function transcribeMeeting(
                     model: cfg.transcriptionModel,
                   }),
                 syncArchive: () => syncMeetingArchive(organizationId, meetingId),
+                onLanguageCompleted: () =>
+                  publishRealtimeSignal({
+                    organizationId,
+                    channels: ['meetings'],
+                    entityType: 'meeting',
+                    entityId: meetingId,
+                    projectId: meeting.projectId,
+                    actorUid: ctx.uid,
+                    source: 'server',
+                  }),
+                onBackgroundSettled: () =>
+                  publishRealtimeSignal({
+                    organizationId,
+                    channels: ['meetings'],
+                    entityType: 'meeting',
+                    entityId: meetingId,
+                    projectId: meeting.projectId,
+                    actorUid: ctx.uid,
+                    source: 'server',
+                  }),
               }),
         });
       },
@@ -451,6 +510,15 @@ export async function transcribeMeeting(
         await setStatus(meetingId, meeting.transcript ? meeting.status : 'failed', errMsg(err), ctx.uid).catch(
           () => undefined,
         );
+        await publishRealtimeSignal({
+          organizationId,
+          channels: ['meetings', 'dashboard'],
+          entityType: 'meeting',
+          entityId: meetingId,
+          projectId: meeting.projectId,
+          actorUid: ctx.uid,
+          source: 'server',
+        });
       }
     });
     return getMeetingDetail(ctx, organizationId, meetingId);
@@ -460,6 +528,15 @@ export async function transcribeMeeting(
     await runWork();
   } catch (err) {
     await setStatus(meetingId, meeting.transcript ? meeting.status : 'failed', errMsg(err), ctx.uid).catch(() => undefined);
+    scheduleRealtimeSignal({
+      organizationId,
+      channels: ['meetings', 'dashboard'],
+      entityType: 'meeting',
+      entityId: meetingId,
+      projectId: meeting.projectId,
+      actorUid: ctx.uid,
+      source: 'server',
+    });
     throw err;
   }
 

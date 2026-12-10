@@ -2,7 +2,7 @@
 
 import { ArrowUpRight, AudioLines, ClipboardList, FolderKanban, Inbox, Mic, Search, Sparkles, X } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
   ActivityBarChart,
@@ -19,6 +19,7 @@ import { PageLoader } from '@/components/ui/page-loader';
 import { useAuth } from '@/features/auth/useAuth';
 import { useOrg } from '@/features/organizations/useOrg';
 import { brieflyApi, type DashboardData } from '@/lib/briefly/api';
+import { subscribeSql } from '@/lib/sqlSync';
 import { cn } from '@/lib/utils';
 
 export function DashboardPage() {
@@ -29,30 +30,45 @@ export function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
 
+  const loadDashboard = useCallback(
+    async (opts: { silent?: boolean } = {}) => {
+      if (!activeOrgId) {
+        setData(null);
+        setError(null);
+        setLoading(false);
+        return;
+      }
+      if (!opts.silent) {
+        setData(null);
+        setError(null);
+        setLoading(true);
+      }
+      try {
+        const d = await brieflyApi.dashboard(activeOrgId);
+        setData(d);
+        setError(null);
+      } catch (e: unknown) {
+        if (!opts.silent) {
+          setError(e instanceof Error ? e.message : 'Failed to load dashboard');
+        }
+      } finally {
+        if (!opts.silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [activeOrgId],
+  );
+
   useEffect(() => {
-    setData(null);
-    setError(null);
-    if (!activeOrgId) {
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    brieflyApi
-      .dashboard(activeOrgId)
-      .then((d) => {
-        if (!cancelled) setData(d);
-      })
-      .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load dashboard');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    void loadDashboard();
+    const unsubs = (
+      ['meetings', 'leads', 'projects', 'team', 'dashboard', 'analyses', 'plans'] as const
+    ).map((ch) => subscribeSql(ch, () => void loadDashboard({ silent: true })));
     return () => {
-      cancelled = true;
+      unsubs.forEach((u) => u());
     };
-  }, [activeOrgId]);
+  }, [loadDashboard]);
 
   const name = member?.name || user?.displayName || user?.email?.split('@')[0] || 'there';
   const recent = useMemo(() => {

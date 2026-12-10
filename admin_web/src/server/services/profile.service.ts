@@ -9,6 +9,7 @@ import {
 } from '../authorization/rbac.ts';
 import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { dcUuidSchema } from '../http/validation.ts';
+import { scheduleRealtimeSignal } from '../realtime/signals.ts';
 
 export const updatePreferencesSchema = z.object({
   themeMode: z.enum(['system', 'light', 'dark']).optional(),
@@ -234,5 +235,13 @@ export async function updateMyPreferences(
     }`,
     variables,
   );
+  scheduleRealtimeSignal({
+    targetUids: [ctx.uid],
+    channels: ['profile', 'organizations'],
+    entityType: 'profile',
+    entityId: ctx.uid,
+    actorUid: ctx.uid,
+    source: 'server',
+  });
   return getMe(ctx);
 }

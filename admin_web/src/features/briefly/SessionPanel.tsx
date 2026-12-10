@@ -27,7 +27,7 @@ import { useOrg } from '@/features/organizations/useOrg';
 import { apiDelete } from '@/lib/api/client';
 import { brieflyApi, type SessionRecord } from '@/lib/briefly/api';
 import { formatDate, formatDuration } from '@/lib/formatters';
-import { notifySql } from '@/lib/sqlSync';
+import { isRealtimeConnected, notifySql, subscribeSql } from '@/lib/sqlSync';
 import { cn } from '@/lib/utils';
 import { SendDialog } from './SendDialog';
 
@@ -117,34 +117,53 @@ export function SessionPanel({
   }, [onChanged]);
 
   const pendingKey = (session.pendingLanguages ?? []).join(',');
+  const inFlight =
+    Boolean(pendingKey) ||
+    session.status === 'transcribing' ||
+    session.status === 'analyzing' ||
+    session.status === 'queued' ||
+    session.status === 'processing';
 
   useEffect(() => {
-    if (!pendingKey) return;
     let cancelled = false;
-    let attempts = 0;
-    const timer = window.setInterval(async () => {
-      attempts++;
-      if (attempts > 90) {
-        window.clearInterval(timer);
-        return;
-      }
+    const refreshSession = async () => {
       try {
         const fresh = await brieflyApi.session(orgId, session.id);
         if (cancelled) return;
         onChangedRef.current(fresh);
-        if (!fresh.pendingLanguages?.length) {
-          notifySql('meetings');
-          window.clearInterval(timer);
-        }
       } catch {
-        // Ignore transient poll errors; next tick retries.
+        // Ignore transient fetch errors; next signal or retry recovers.
       }
-    }, 2000);
+    };
+
+    const unsubMeet = subscribeSql('meetings', () => void refreshSession());
+    const unsubAnalysis = subscribeSql('analyses', () => void refreshSession());
+
+    if (!inFlight) {
+      return () => {
+        cancelled = true;
+        unsubMeet();
+        unsubAnalysis();
+      };
+    }
+
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      if (isRealtimeConnected()) return;
+      if (++attempts > 25) {
+        window.clearInterval(timer);
+        return;
+      }
+      void refreshSession();
+    }, 10_000);
+
     return () => {
       cancelled = true;
+      unsubMeet();
+      unsubAnalysis();
       window.clearInterval(timer);
     };
-  }, [orgId, session.id, pendingKey]);
+  }, [orgId, session.id, inFlight]);
 
   const canProcess =
     isSuperadmin || session.createdBy === user?.uid || can('meetings.record') || can('projects.manage');

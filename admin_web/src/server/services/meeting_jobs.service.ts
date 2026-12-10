@@ -6,6 +6,7 @@ import type { AuthContext } from '../auth/context.ts';
 import { requireOrgMembership, requireOrgPermission } from '../authorization/tenant.ts';
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
+import { publishRealtimeSignal, scheduleRealtimeSignal } from '../realtime/signals.ts';
 import { getMeetingDetail } from './meeting.service.ts';
 import { analyzeMeeting, transcribeMeeting } from './meeting_ai.service.ts';
 
@@ -100,6 +101,14 @@ async function runInProcessMeetingJob(opts: {
       }`,
       { jobId: opts.jobId, msg },
     ).catch(() => undefined);
+    await publishRealtimeSignal({
+      organizationId: opts.organizationId,
+      channels: ['meetings', 'dashboard'],
+      entityType: 'meeting',
+      entityId: opts.meetingId,
+      actorUid: opts.ctx.uid,
+      source: 'server',
+    });
   }
 }
 
@@ -202,6 +211,15 @@ export async function enqueueMeetingProcessing(
   }
 
   const job = await getMeetingJobStatus(ctx, organizationId, meetingId, jobId);
+  scheduleRealtimeSignal({
+    organizationId,
+    channels: ['meetings'],
+    entityType: 'meeting',
+    entityId: meetingId,
+    projectId: meeting.projectId,
+    actorUid: ctx.uid,
+    source: 'server',
+  });
   return { job, deduplicated: false };
 }
 

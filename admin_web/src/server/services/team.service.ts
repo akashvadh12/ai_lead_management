@@ -14,6 +14,7 @@ import { requireOrgPermission } from '../authorization/tenant.ts';
 import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { dcUuidSchema } from '../http/validation.ts';
+import { scheduleRealtimeSignal } from '../realtime/signals.ts';
 import { removeMemberArchive, syncTeamArchive } from '../storage/archive.ts';
 import { recordActivity } from './activity.service.ts';
 import {
@@ -27,6 +28,20 @@ import {
 
 const INVITATION_TTL_DAYS = 14;
 const uuidSchema = dcUuidSchema;
+
+async function findUidByEmail(email: string): Promise<string | null> {
+  try {
+    const res = await gqlRead<{ userProfiles: Array<{ uid: string }> }>(
+      `query FindUserByEmail($email: String!) {
+        userProfiles(where: { email: { eq: $email } }, limit: 1) { uid }
+      }`,
+      { email: email.trim().toLowerCase() },
+    );
+    return res.userProfiles?.[0]?.uid ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export const inviteMemberSchema = z.object({
   email: z.string().trim().email().max(254),
@@ -300,6 +315,18 @@ export async function inviteMember(
   });
 
   await syncTeamArchive(organizationId);
+  const inviteeUid = await findUidByEmail(email);
+  if (inviteeUid) {
+    scheduleRealtimeSignal({
+      organizationId,
+      targetUids: [inviteeUid],
+      channels: ['organizations'],
+      entityType: 'invitation',
+      entityId: invitationId,
+      actorUid: ctx.uid,
+      source: 'server',
+    });
+  }
 
   return { invitationId, email, role: input.role, expiresAt };
 }
@@ -342,6 +369,18 @@ export async function revokeInvitation(
   });
 
   await syncTeamArchive(organizationId);
+  const inviteeUid = await findUidByEmail(res.invitation.email);
+  if (inviteeUid) {
+    scheduleRealtimeSignal({
+      organizationId,
+      targetUids: [inviteeUid],
+      channels: ['organizations'],
+      entityType: 'invitation',
+      entityId: validId,
+      actorUid: ctx.uid,
+      source: 'server',
+    });
+  }
 
   return { revoked: true };
 }
@@ -657,6 +696,15 @@ export async function updateMemberRoleOrStatus(
   }
 
   await syncTeamArchive(organizationId);
+  scheduleRealtimeSignal({
+    organizationId,
+    targetUids: [targetUid],
+    channels: ['team', 'organizations'],
+    entityType: 'member',
+    entityId: targetUid,
+    actorUid: ctx.uid,
+    source: 'server',
+  });
 
   return { userId: targetUid, role: nextRole, status: nextStatus, permissions: activePerms };
 }
@@ -730,6 +778,15 @@ export async function removeMember(
   });
 
   await removeMemberArchive(organizationId, { uid: targetUid, name: targetName });
+  scheduleRealtimeSignal({
+    organizationId,
+    targetUids: [targetUid],
+    channels: ['team', 'organizations'],
+    entityType: 'member',
+    entityId: targetUid,
+    actorUid: ctx.uid,
+    source: 'server',
+  });
 
   return { removed: true };
 }

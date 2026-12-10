@@ -18,6 +18,7 @@ import { useTheme } from '@/app/theme';
 import { clearAiSettingsCache, syncAiSettingsFromSql } from '@/lib/ai/settings';
 import { apiDelete, apiPost } from '@/lib/api/client';
 import { getMeCached, invalidateMeCache } from '@/lib/api/meCache';
+import { subscribeSql } from '@/lib/sqlSync';
 import { AuthContext, type AuthContextValue } from './useAuth';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -28,7 +29,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const syncedTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
-    return onIdTokenChanged(auth, async (next) => {
+    const unsubProfile = subscribeSql('profile', () => {
+      invalidateMeCache();
+      void syncFromSql();
+    });
+    const unsubAuth = onIdTokenChanged(auth, async (next) => {
       setUser(next);
       if (!next) {
         syncedTokenRef.current = null;
@@ -61,6 +66,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     });
+    return () => {
+      unsubAuth();
+      unsubProfile();
+    };
   }, [syncFromSql]);
 
   const value = useMemo<AuthContextValue>(

@@ -1,7 +1,9 @@
 import 'server-only';
+import { channelsForActivity } from '../../lib/realtime/signals-core.ts';
 import type { AuthContext } from '../auth/context.ts';
 import { requireOrgPermission } from '../authorization/tenant.ts';
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
+import { scheduleRealtimeSignal } from '../realtime/signals.ts';
 import { hydrateActivityLogDto, type RawActivityLogRow } from './hydration.ts';
 
 export interface ActivityEntryInput {
@@ -63,6 +65,15 @@ export async function recordActivity(
       summary: entry.summary,
     },
   );
+  scheduleRealtimeSignal({
+    organizationId,
+    channels: channelsForActivity(entry.entityType, entry.action),
+    entityType: entry.entityType,
+    entityId: entry.entityId ?? null,
+    projectId: entry.projectId ?? null,
+    actorUid,
+    source: 'server',
+  });
 }
 
 export async function listOrgActivity(

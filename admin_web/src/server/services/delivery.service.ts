@@ -2,6 +2,7 @@ import 'server-only';
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { getEmailConfig, isValidEmail, sendEmail } from '../email/provider.ts';
+import { scheduleRealtimeSignal } from '../realtime/signals.ts';
 
 export interface DeliveryRecipient {
   uid: string | null;
@@ -132,6 +133,19 @@ export async function deliverToRecipients(opts: {
     }
     results.push({ ...r, inApp, email, error });
   }
+  const recipientUids = opts.recipients.map((r) => r.uid).filter((uid): uid is string => Boolean(uid));
+  if (recipientUids.length) {
+    scheduleRealtimeSignal({
+      organizationId: opts.organizationId,
+      targetUids: recipientUids,
+      channels: ['notifications'],
+      entityType: opts.entityType,
+      entityId: opts.entityId,
+      projectId: opts.projectId,
+      actorUid: opts.sender.uid,
+      source: 'server',
+    });
+  }
   return { recipients: results, emailProvider: cfg.provider, sentAt: new Date().toISOString() };
 }
 
@@ -209,5 +223,14 @@ export async function markNotificationRead(organizationId: string, uid: string, 
     }`,
     { id, readAt: new Date().toISOString() },
   );
+  scheduleRealtimeSignal({
+    organizationId,
+    targetUids: [uid],
+    channels: ['notifications'],
+    entityType: 'notification',
+    entityId: id,
+    actorUid: uid,
+    source: 'server',
+  });
   return { id, read: true };
 }

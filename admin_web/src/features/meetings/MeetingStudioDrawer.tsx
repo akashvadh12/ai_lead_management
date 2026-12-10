@@ -21,7 +21,7 @@ import {
 } from '@/lib/ai/types';
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { formatDate, formatDuration } from '@/lib/formatters';
-import { notifySql } from '@/lib/sqlSync';
+import { isRealtimeConnected, notifySql, subscribeSql } from '@/lib/sqlSync';
 
 export interface MeetingDetailModel {
   id: string;
@@ -106,36 +106,62 @@ export function MeetingStudioDrawer({
   }, [onChanged]);
 
   const activePendingKey = (activeMeeting?.pendingLanguages ?? []).join(',');
+  const drawerInFlight =
+    Boolean(activePendingKey) ||
+    activeMeeting?.status === 'transcribing' ||
+    activeMeeting?.status === 'analyzing' ||
+    activeMeeting?.status === 'queued' ||
+    activeMeeting?.status === 'processing';
+
   useEffect(() => {
-    if (!activeMeeting?.id || !activeMeeting.organizationId || !activePendingKey) return;
+    if (!open || !activeMeeting?.id || !activeMeeting.organizationId) return;
+    const meetingId = activeMeeting.id;
+    const orgId = activeMeeting.organizationId;
     let cancelled = false;
-    let attempts = 0;
-    const timer = window.setInterval(async () => {
-      attempts++;
-      if (attempts > 90) {
-        window.clearInterval(timer);
-        return;
-      }
+
+    const refreshDrawer = async () => {
       try {
         const fresh = await apiGet<MeetingDetailModel>(
-          `/organizations/${activeMeeting.organizationId}/meetings/${activeMeeting.id}`,
+          `/organizations/${orgId}/meetings/${meetingId}`,
         );
         if (cancelled) return;
         setLiveOverride({ key: propKey, model: fresh });
         if (!fresh.pendingLanguages?.length) {
-          notifySql('meetings');
           onChangedRef.current?.();
-          window.clearInterval(timer);
         }
       } catch {
-        // Ignore transient poll error.
+        // Ignore transient fetch errors.
       }
-    }, 2000);
+    };
+
+    const unsubMeet = subscribeSql('meetings', () => void refreshDrawer());
+    const unsubAnalysis = subscribeSql('analyses', () => void refreshDrawer());
+
+    if (!drawerInFlight) {
+      return () => {
+        cancelled = true;
+        unsubMeet();
+        unsubAnalysis();
+      };
+    }
+
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      if (isRealtimeConnected()) return;
+      if (++attempts > 25) {
+        window.clearInterval(timer);
+        return;
+      }
+      void refreshDrawer();
+    }, 10_000);
+
     return () => {
       cancelled = true;
+      unsubMeet();
+      unsubAnalysis();
       window.clearInterval(timer);
     };
-  }, [activeMeeting?.id, activeMeeting?.organizationId, activePendingKey, propKey]);
+  }, [open, activeMeeting?.id, activeMeeting?.organizationId, drawerInFlight, propKey]);
 
   useEffect(() => {
     let cancelled = false;

@@ -4,6 +4,7 @@ import { ArrowUpRight, Pencil, Plus, RotateCcw } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
+import { RemoteUpdateBanner, useRemoteEntityConflict } from '@/components/briefly/RemoteUpdateBanner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -92,6 +93,7 @@ export function ProjectsPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ProjectRow | null>(null);
+  const [formDirty, setFormDirty] = useState(false);
   const [form, setForm] = useState(EMPTY_PROJECT);
   const [saving, setSaving] = useState(false);
 
@@ -120,7 +122,7 @@ export function ProjectsPage() {
     return subscribeSql('projects', () => void loadProjects());
   }, [loadProjects]);
 
-  useEffect(() => {
+  const loadLeadsOptions = useCallback(async () => {
     if (!activeOrgId || !can('leads.view')) {
       setLeads([]);
       return;
@@ -129,6 +131,11 @@ export function ProjectsPage() {
       .then((res) => setLeads((res.items ?? []).map((l) => ({ id: l.id, name: l.name }))))
       .catch(() => setLeads([]));
   }, [activeOrgId, can]);
+
+  useEffect(() => {
+    void loadLeadsOptions();
+    return subscribeSql('leads', () => void loadLeadsOptions());
+  }, [loadLeadsOptions]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -147,6 +154,14 @@ export function ProjectsPage() {
     setModalOpen(true);
   }
 
+  const { hasRemoteUpdate: projectConflict, clearRemoteUpdate: clearProjectConflict } =
+    useRemoteEntityConflict({
+      active: modalOpen && Boolean(editing),
+      entityType: 'project',
+      entityId: editing?.id,
+      dirty: formDirty,
+    });
+
   function openEdit(project: ProjectRow) {
     setEditing(project);
     setForm({
@@ -163,6 +178,8 @@ export function ProjectsPage() {
       timeline: project.timeline,
       technologies: project.technologies.join(', '),
     });
+    setFormDirty(false);
+    clearProjectConflict();
     setModalOpen(true);
   }
 
@@ -341,7 +358,19 @@ export function ProjectsPage() {
         subtitle="Define scope, budget, timeline, and technology stack."
         maxWidth="max-w-xl"
       >
-        <form onSubmit={handleSaveProject} className="space-y-4">
+        <form
+          onSubmit={handleSaveProject}
+          onChange={() => setFormDirty(true)}
+          className="space-y-4"
+        >
+          <RemoteUpdateBanner
+            show={projectConflict}
+            label="This project was updated on another device."
+            onReload={() => {
+              const latest = editing ? projects.find((p) => p.id === editing.id) : null;
+              if (latest) openEdit(latest);
+            }}
+          />
           <div className="grid gap-3 sm:grid-cols-2">
             {!editing && (
               <div className="space-y-1 sm:col-span-2">

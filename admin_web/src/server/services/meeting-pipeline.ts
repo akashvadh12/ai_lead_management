@@ -157,6 +157,8 @@ export async function runBackgroundTranslations(opts: {
   upsertLanguageRow: (language: CanonicalMeetingLanguage, transcript: TranscriptData) => Promise<void>;
   updatePrimaryBgMeta: (meta: TranscriptBgMeta) => Promise<void>;
   syncArchive: () => Promise<void>;
+  onLanguageCompleted?: (language: CanonicalMeetingLanguage) => Promise<void> | void;
+  onBackgroundSettled?: () => Promise<void> | void;
 }): Promise<void> {
   const startedAt = new Date().toISOString();
   const errors: Record<string, string> = {};
@@ -173,6 +175,7 @@ export async function runBackgroundTranslations(opts: {
             fullText: segments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join('\n'),
           };
           await opts.upsertLanguageRow(target, translated);
+          await opts.onLanguageCompleted?.(target);
         } catch (err) {
           errors[target] = err instanceof Error ? err.message.slice(0, 300) : 'Translation failed.';
         }
@@ -186,6 +189,7 @@ export async function runBackgroundTranslations(opts: {
       ...(Object.keys(errors).length ? { errors } : {}),
       startedAt,
     });
+    await opts.onBackgroundSettled?.();
   } catch {
     // Non-fatal: stale guard expires pending flags cleanly if DB write fails.
   }
