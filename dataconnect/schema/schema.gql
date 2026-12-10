@@ -175,6 +175,15 @@ type ProjectMember
   assignedAt: Timestamp! @default(expr: "request.time")
 }
 
+type ProjectLead
+  @table(key: ["project", "lead"])
+  @index(fields: ["organizationId", "leadId"]) {
+  project: Project!
+  organization: Organization!
+  lead: Lead!
+  linkedAt: Timestamp! @default(expr: "request.time")
+}
+
 type Meeting
   @table(key: "id")
   @index(fields: ["organizationId", "createdAt"], order: [ASC, DESC])

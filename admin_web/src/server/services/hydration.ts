@@ -260,6 +260,11 @@ export interface RawProjectMemberRow {
   } | null;
 }
 
+export interface RawProjectLeadRow {
+  leadId: string;
+  lead?: { id?: string; name: string } | null;
+}
+
 export interface RawProjectRow {
   id: string;
   organizationId: string;
@@ -283,6 +288,7 @@ export interface RawProjectRow {
   updatedByUid: string | null;
   updatedAt: string;
   projectMembers_on_project?: ReadonlyArray<RawProjectMemberRow> | null;
+  projectLeads_on_project?: ReadonlyArray<RawProjectLeadRow> | null;
 }
 
 export function hydrateProjectDto(row: RawProjectRow) {
@@ -297,11 +303,23 @@ export function hydrateProjectDto(row: RawProjectRow) {
     ...(m.assignedAt !== undefined ? { assignedAt: m.assignedAt } : {}),
   }));
 
+  const leadMap = new Map<string, string>();
+  if (row.leadId) leadMap.set(row.leadId, row.lead?.name ?? '');
+  for (const pl of row.projectLeads_on_project ?? []) {
+    if (pl.leadId) {
+      leadMap.set(pl.leadId, pl.lead?.name || leadMap.get(pl.leadId) || '');
+    }
+  }
+  const leads = Array.from(leadMap.entries()).map(([id, name]) => ({ id, name }));
+  const leadIds = leads.map((l) => l.id);
+
   return {
     id: row.id,
     organizationId: row.organizationId,
     leadId: row.leadId,
     leadName: row.lead?.name ?? '',
+    leadIds,
+    leads,
     name: row.name,
     description: row.description,
     category: row.category,

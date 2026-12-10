@@ -158,7 +158,22 @@ class _OverviewTab extends StatelessWidget {
                     StatusChip(label: project.status.label, color: projectStatusColor(project.status)),
                   ],
                 ),
-                if (project.leadName.isNotEmpty) ...[
+                if (project.leads.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final lead in project.leads)
+                        ActionChip(
+                          avatar: const Icon(Icons.person_outline, size: 16),
+                          label: Text(lead.name.isNotEmpty ? lead.name : 'Lead'),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => context.push(AppRoutes.lead(lead.id)),
+                        ),
+                    ],
+                  ),
+                ] else if (project.leadName.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(project.leadName, style: theme.textTheme.bodyMedium),
                 ],

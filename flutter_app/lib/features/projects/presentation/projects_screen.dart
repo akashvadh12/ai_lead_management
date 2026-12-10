@@ -41,6 +41,8 @@ class _ProjectsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.watch<OrganizationCubit>().state.permissions;
     final canCreate = p.can(AppPermission.projectsCreate) && p.can(AppPermission.leadsView);
+    final canUpdate = p.can(AppPermission.projectsUpdate);
+    final canDelete = p.can(AppPermission.projectsDelete);
     return BlocBuilder<ProjectListCubit, ProjectListState>(
       builder: (context, state) {
         final cubit = context.read<ProjectListCubit>();
@@ -100,9 +102,29 @@ class _ProjectsView extends StatelessWidget {
                           child: ListView.builder(
                             padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 8, 16, 80)),
                             itemCount: projects.length + (state.mayHaveMore ? 1 : 0),
-                            itemBuilder: (context, i) => i == projects.length
-                                ? OutlinedButton(onPressed: cubit.loadMore, child: const Text('Load more'))
-                                : Padding(padding: const EdgeInsets.only(bottom: 8), child: ProjectCard(project: projects[i])),
+                            itemBuilder: (context, i) {
+                              if (i == projects.length) {
+                                return OutlinedButton(onPressed: cubit.loadMore, child: const Text('Load more'));
+                              }
+                              final project = projects[i];
+                              final card = ProjectCard(
+                                project: project,
+                                onEdit: canUpdate ? () => context.push(AppRoutes.editProject(project.leadId, project.id)) : null,
+                                onDelete: canDelete ? () => _confirmDeleteProject(context, project) : null,
+                              );
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: canDelete
+                                    ? Dismissible(
+                                        key: ValueKey('project-${project.id}'),
+                                        direction: DismissDirection.endToStart,
+                                        confirmDismiss: (_) => _confirmDeleteProject(context, project),
+                                        background: const _SwipeDeleteBackground(),
+                                        child: card,
+                                      )
+                                    : card,
+                              );
+                            },
                           ),
                         ),
                 ),
@@ -111,6 +133,45 @@ class _ProjectsView extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Future<bool> _confirmDeleteProject(BuildContext context, Project project) async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Delete ${project.name}?',
+      message: 'This permanently deletes the project and its analyses. This cannot be undone.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    );
+    if (!ok || !context.mounted) return false;
+    final orgId = context.read<OrganizationCubit>().state.orgId;
+    return runGuarded(
+      context,
+      () => context.read<ProjectRepository>().deleteProject(
+            orgId: orgId,
+            leadId: project.leadId,
+            projectId: project.id,
+          ),
+      successMessage: 'Project deleted',
+    );
+  }
+}
+
+class _SwipeDeleteBackground extends StatelessWidget {
+  const _SwipeDeleteBackground();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      alignment: Alignment.centerRight,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      decoration: BoxDecoration(
+        color: scheme.error,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Icon(Icons.delete_outline, color: scheme.onError),
     );
   }
 }
