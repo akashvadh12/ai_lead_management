@@ -449,7 +449,7 @@ class DefaultConnector {
   static ConnectorConfig connectorConfig = ConnectorConfig(
     'us-central1',
     'default',
-    'ai-lead-management-fdc',
+    'resiliencesoft-briefly-ai-service',
   );
 
   DefaultConnector({required this.dataConnect});

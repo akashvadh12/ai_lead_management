@@ -1,11 +1,11 @@
 specVersion: "v1"
-serviceId: "ai-lead-management-fdc"
+serviceId: "resiliencesoft-briefly-ai-service"
 location: "us-central1"
 schema:
   source: "./schema"
   datasource:
     postgresql:
-      database: "lead_intel"
+      database: "resiliencesoft-briefly-ai-database"
       cloudSql:
         instanceId: "ai-lead-management-fdc"
 connectorDirs: ["./connector"]

@@ -220,6 +220,7 @@ export const acceptInvitation = onCall(async (request) => {
     `mutation AcceptInvite(
       $id: String!
       $orgId: UUID!
+      $activeOrgId: String!
       $uid: String!
       $name: String!
       $email: String!
@@ -242,11 +243,12 @@ export const acceptInvitation = onCall(async (request) => {
         }
       )
       organization_update(id: $orgId, data: { memberCount: $nextCount })
-      userProfile_update(key: { uid: $uid }, data: { activeOrganizationId: $orgId })
+      userProfile_update(key: { uid: $uid }, data: { activeOrganizationId: $activeOrgId })
     }`,
     {
       id: invitationId,
       orgId,
+      activeOrgId: orgId,
       uid: caller.uid,
       name: displayName,
       email: caller.email ?? "",

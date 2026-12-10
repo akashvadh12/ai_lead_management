@@ -90,6 +90,7 @@ export const createOrganization = onCall(async (request) => {
   await gqlWrite(
     `mutation AddOwnerMember(
       $organizationId: UUID!
+      $activeOrgId: String!
       $userUid: String!
       $name: String!
       $email: String!
@@ -109,11 +110,12 @@ export const createOrganization = onCall(async (request) => {
       )
       userProfile_update(
         key: { uid: $userUid }
-        data: { activeOrganizationId: $organizationId }
+        data: { activeOrganizationId: $activeOrgId }
       )
     }`,
     {
       organizationId,
+      activeOrgId: organizationId,
       userUid: caller.uid,
       name: displayName,
       email: caller.email ?? "",

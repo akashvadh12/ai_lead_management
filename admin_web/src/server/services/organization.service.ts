@@ -167,6 +167,7 @@ export async function createOrganization(
   await gqlWrite(
     `mutation ServerSeedOwner(
       $orgId: UUID!
+      $activeOrgId: String!
       $uid: String!
       $name: String!
       $email: String!
@@ -183,10 +184,11 @@ export async function createOrganization(
           status: "active"
         }
       )
-      userProfile_update(key: { uid: $uid }, data: { activeOrganizationId: $orgId, updatedAt_expr: "request.time" })
+      userProfile_update(key: { uid: $uid }, data: { activeOrganizationId: $activeOrgId, updatedAt_expr: "request.time" })
     }`,
     {
       orgId: organizationId,
+      activeOrgId: organizationId,
       uid: ctx.uid,
       name: ctx.name,
       email: ctx.email,

@@ -33,7 +33,7 @@ if (getApps().length === 0) initializeApp({ projectId });
 
 const auth = getAuth();
 const dc = getDataConnect({
-  serviceId: 'ai-lead-management-fdc',
+  serviceId: 'resiliencesoft-briefly-ai-service',
   location: 'us-central1',
   connector: 'default',
 });

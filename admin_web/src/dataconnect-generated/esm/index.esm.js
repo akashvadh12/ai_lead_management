@@ -2,7 +2,7 @@ import { queryRef, executeQuery, validateArgsWithOptions, mutationRef, executeMu
 
 export const connectorConfig = {
   connector: 'default',
-  service: 'ai-lead-management-fdc',
+  service: 'resiliencesoft-briefly-ai-service',
   location: 'us-central1'
 };
 export const upsertMyProfileRef = (dcOrVars, vars) => {

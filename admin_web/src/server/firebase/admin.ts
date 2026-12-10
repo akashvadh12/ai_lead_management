@@ -34,7 +34,7 @@ export const adminAuth = getAuth(adminApp);
 export const adminStorage = getStorage(adminApp);
 export const adminDataConnect = getDataConnect(
   {
-    serviceId: process.env.DATACONNECT_SERVICE_ID || 'ai-lead-management-fdc',
+    serviceId: process.env.DATACONNECT_SERVICE_ID || 'resiliencesoft-briefly-ai-service',
     location: process.env.DATACONNECT_LOCATION || 'us-central1',
     connector: 'default',
   },

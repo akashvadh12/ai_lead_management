@@ -3,7 +3,7 @@ import { HttpsError } from "firebase-functions/v2/https";
 import "./firebase";
 
 export const dc = getDataConnect({
-  serviceId: "ai-lead-management-fdc",
+  serviceId: "resiliencesoft-briefly-ai-service",
   location: "us-central1",
   connector: "default",
 });

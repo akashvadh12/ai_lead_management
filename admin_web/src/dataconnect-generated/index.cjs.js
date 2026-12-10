@@ -2,7 +2,7 @@ const { queryRef, executeQuery, validateArgsWithOptions, mutationRef, executeMut
 
 const connectorConfig = {
   connector: 'default',
-  service: 'ai-lead-management-fdc',
+  service: 'resiliencesoft-briefly-ai-service',
   location: 'us-central1'
 };
 exports.connectorConfig = connectorConfig;

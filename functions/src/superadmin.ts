@@ -460,7 +460,7 @@ export const superadminManageUser = onCall(async (request) => {
         const permissions = effectivePermissions(role, parseJson(org.rolePermissionsJson, {}));
         await gqlWrite(
           `mutation AssignCreatedUser(
-            $orgId: UUID!, $uid: String!, $name: String!, $email: String!,
+            $orgId: UUID!, $activeOrgId: String!, $uid: String!, $name: String!, $email: String!,
             $role: String!, $perms: String!, $by: String!, $nextCount: Int!
           ) {
             organizationMember_upsert(data: {
@@ -468,10 +468,11 @@ export const superadminManageUser = onCall(async (request) => {
               role: $role, permissionsJson: $perms, status: "active", invitedBy: $by
             })
             organization_update(id: $orgId, data: { memberCount: $nextCount })
-            userProfile_update(key: { uid: $uid }, data: { activeOrganizationId: $orgId })
+            userProfile_update(key: { uid: $uid }, data: { activeOrganizationId: $activeOrgId })
           }`,
           {
             orgId,
+            activeOrgId: orgId,
             uid: created.uid,
             name,
             email,

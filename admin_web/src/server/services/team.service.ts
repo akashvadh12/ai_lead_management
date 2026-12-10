@@ -320,6 +320,7 @@ export async function acceptInvitation(ctx: AuthContext, invitationId: string) {
     `mutation ServerAcceptInvite(
       $invId: String!
       $orgId: UUID!
+      $activeOrgId: String!
       $uid: String!
       $name: String!
       $email: String!
@@ -342,11 +343,12 @@ export async function acceptInvitation(ctx: AuthContext, invitationId: string) {
       )
       organization_update(id: $orgId, data: { memberCount: $newMemberCount, updatedBy: $uid, updatedAt_expr: "request.time" })
       invitation_update(id: $invId, data: { status: "accepted" })
-      userProfile_update(key: { uid: $uid }, data: { activeOrganizationId: $orgId, updatedAt_expr: "request.time" })
+      userProfile_update(key: { uid: $uid }, data: { activeOrganizationId: $activeOrgId, updatedAt_expr: "request.time" })
     }`,
     {
       invId: inv.id,
       orgId: inv.organizationId,
+      activeOrgId: inv.organizationId,
       uid: ctx.uid,
       name: ctx.name,
       email: ctx.email,
