@@ -38,8 +38,6 @@ import '../shared/widgets/home_shell.dart';
 import '../shared/widgets/organization_scope.dart';
 import 'app_stage.dart';
 
-final _rootKey = GlobalKey<NavigatorState>(debugLabel: 'root');
-
 /// Re-evaluates redirects whenever the onboarding stage changes.
 class _StageNotifier extends ValueNotifier<AppStage> {
   _StageNotifier(this.session, this.organization) : super(computeStage(session.state, organization.state)) {
@@ -65,9 +63,10 @@ class _StageNotifier extends ValueNotifier<AppStage> {
 }
 
 GoRouter createRouter({required SessionCubit session, required OrganizationCubit organization}) {
+  final rootKey = GlobalKey<NavigatorState>(debugLabel: 'root');
   final refresh = _StageNotifier(session, organization);
   final router = GoRouter(
-    navigatorKey: _rootKey,
+    navigatorKey: rootKey,
     initialLocation: AppRoutes.splash,
     refreshListenable: refresh,
     debugLogDiagnostics: kDebugMode,

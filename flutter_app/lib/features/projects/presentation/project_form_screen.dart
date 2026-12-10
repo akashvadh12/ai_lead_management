@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/theme/app_tokens.dart';
 import '../../../app/app_stage.dart';
 import '../../../app/theme/neo.dart';
 import '../../../core/state/view_state.dart';
@@ -185,14 +186,20 @@ class _ProjectFormState extends State<_ProjectForm> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    const gap = SizedBox(height: 14);
+    const gap = SizedBox(height: 16);
     return Scaffold(
       appBar: AppBar(title: Text(_isEdit ? 'Edit project' : 'New project')),
+      bottomNavigationBar: AppBottomActionBar(
+        maxWidth: AppSizes.formMaxWidth,
+        child: AppButton.primary(label: _isEdit ? 'Save changes' : 'Create project', icon: Icons.check_rounded, onPressed: _save),
+      ),
       body: Form(
         key: _formKey,
         child: ContentWidth(
+          maxWidth: AppSizes.formMaxWidth,
           child: ListView(
-            padding: scrollPadding(context, const EdgeInsets.all(16)),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: scrollPadding(context, AppSpacing.pagePadding),
             children: [
               NeoCard(
                 padding: const EdgeInsets.all(16),
@@ -270,7 +277,7 @@ class _ProjectFormState extends State<_ProjectForm> {
                       decoration: const InputDecoration(
                         labelText: 'Project name *',
                         hintText: 'e.g. Hospital Website',
-                        prefixIcon: Icon(Icons.folder_outlined),
+                        prefixIcon: Icon(Icons.folder_outlined, size: 20),
                       ),
                       validator: (v) => Validators.required(v, field: 'Project name') ?? Validators.maxLength(v, 200),
                     ),
@@ -361,8 +368,7 @@ class _ProjectFormState extends State<_ProjectForm> {
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
-              BusyButton(label: _isEdit ? 'Save changes' : 'Create project', icon: Icons.check, onPressed: _save),
+              const SizedBox(height: 8),
             ],
           ),
         ),
@@ -395,7 +401,8 @@ class _MoreDetails extends StatelessWidget {
             leading: const Icon(Icons.tune_rounded),
             title: const Text('More details'),
             subtitle: const Text('Category, status, scope, budget, timeline…'),
-            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
             children: children,
           ),
         ),
@@ -439,7 +446,7 @@ class _MultiLeadPickerSheetState extends State<_MultiLeadPickerSheet> {
                 ),
                 const SizedBox(height: 12),
                 TextField(
-                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search leads'),
+                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 20), hintText: 'Search leads'),
                   onChanged: (v) => setState(() => _query = v.trim()),
                 ),
               ],

@@ -44,9 +44,10 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return AuthLayout(
-      title: 'Hello\nSign in!',
+      title: 'Welcome back',
+      subtitle: 'Sign in to your Briefly AI workspace.',
       footer: AuthFooter(
-        prompt: "Don't have account?",
+        prompt: "Don't have an account?",
         action: 'Sign up',
         onTap: () => context.go(AppRoutes.register),
       ),
@@ -62,10 +63,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email],
                 textInputAction: TextInputAction.next,
-                decoration: authFieldDecoration(context, 'Email'),
+                decoration: authFieldDecoration(context, 'Email', icon: Icons.mail_outline_rounded),
                 validator: Validators.email,
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
               TextFormField(
                 key: const Key('login-password'),
                 controller: _password,
@@ -76,20 +77,25 @@ class _LoginScreenState extends State<LoginScreen> {
                 decoration: authFieldDecoration(
                   context,
                   'Password',
-                  suffix: authVisibilityToggle(obscured: _obscure, onPressed: () => setState(() => _obscure = !_obscure)),
+                  icon: Icons.lock_outline_rounded,
+                  suffix: authVisibilityToggle(
+                    obscured: _obscure,
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                  ),
                 ),
                 validator: (v) => Validators.required(v, field: 'Password'),
               ),
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
+                  style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
                   onPressed: () => context.push(AppRoutes.forgotPassword),
                   child: const Text('Forgot password?'),
                 ),
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: 8),
               AuthButton(key: const Key('login-submit'), label: 'Sign in', onPressed: _submit),
-              const SizedBox(height: 20),
+              const SizedBox(height: 24),
               AuthGoogleSection(onPressed: _google),
             ],
           ),

@@ -115,15 +115,20 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Export PDF')),
-      bottomNavigationBar: SafeArea(
-        minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: BusyButton(label: 'Export & share PDF', icon: Icons.picture_as_pdf_outlined, onPressed: _exporting ? null : _export),
+      bottomNavigationBar: AppBottomActionBar(
+        maxWidth: 720,
+        child: AppButton.primary(
+          label: 'Export & share PDF',
+          icon: Icons.picture_as_pdf_outlined,
+          loading: _exporting,
+          onPressed: _export,
+        ),
       ),
       body: ContentWidth(
         child: ListView(
-          padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 8, 16, 24)),
+          padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 16, 16, 24)),
           children: [
-            Text('Version', style: theme.textTheme.titleSmall),
+            Text('Version', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
             SegmentedButton<ExportVersion>(
               segments: [for (final v in ExportVersion.values) ButtonSegment(value: v, label: Text(v.label))],
@@ -135,8 +140,8 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
             ),
             const SizedBox(height: 6),
             Text(_version.description, style: theme.textTheme.bodySmall),
-            const SizedBox(height: 18),
-            Text('Transcript language', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 24),
+            Text('Transcript language', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
             SegmentedButton<MeetingLanguage>(
               segments: [for (final l in _languages) ButtonSegment(value: l, label: Text(l.label))],
@@ -146,8 +151,8 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
             const SizedBox(height: 6),
             Text('The summary and insights are written in English. This picks the transcript language.',
                 style: theme.textTheme.bodySmall),
-            const SizedBox(height: 20),
-            Text('Sections', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 24),
+            Text('Sections', style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
             Text('Switch a section off to leave it out, or open it to edit the text.', style: theme.textTheme.bodySmall),
             const SizedBox(height: 8),

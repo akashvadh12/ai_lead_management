@@ -6,6 +6,7 @@ import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_stage.dart';
 import '../../../app/theme/app_palette.dart';
+import '../../../app/theme/app_tokens.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../shared/widgets/common.dart';
@@ -330,7 +331,7 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
     final scheme = theme.colorScheme;
     return ContentWidth(
       child: ListView(
-        padding: scrollPadding(context, const EdgeInsets.fromLTRB(20, 12, 20, 32)),
+        padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 16, 16, 32)),
         children: [
           if (_aiConfigured == false) ...[
             InfoBanner(
@@ -358,8 +359,11 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
             ),
             const SizedBox(height: 16),
           ],
-          Text('Meeting name', style: theme.textTheme.titleSmall),
-          const SizedBox(height: 8),
+          SectionCard(
+            title: 'Meeting details',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
           TextField(
             controller: _title,
             autofocus: widget.initialTitle.isEmpty,
@@ -368,8 +372,9 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
             textInputAction: TextInputAction.go,
             onSubmitted: (_) => _record(),
             decoration: const InputDecoration(
+              labelText: 'Meeting name',
               hintText: 'e.g. Kickoff with ABC Hospital',
-              prefixIcon: Icon(Icons.edit_note_rounded),
+              prefixIcon: Icon(Icons.edit_note_rounded, size: 20),
               counterText: '',
             ),
           ),
@@ -380,7 +385,10 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
             onPick: _pickProject,
             onClear: () => setState(() => _project = null),
           ),
-          const SizedBox(height: 28),
+              ],
+            ),
+          ),
+          const SizedBox(height: 32),
           ValueListenableBuilder<TextEditingValue>(
             valueListenable: _title,
             builder: (context, value, _) {
@@ -399,7 +407,7 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
               );
             },
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 32),
           Row(children: [
             const Expanded(child: Divider()),
             Padding(
@@ -412,20 +420,19 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
           Row(
             children: [
               Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _picking ? null : _upload,
-                  icon: _picking
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.upload_file_rounded),
-                  label: const Text('Upload audio'),
+                child: AppButton.secondary(
+                  onPressed: _upload,
+                  loading: _picking,
+                  icon: Icons.upload_file_rounded,
+                  label: 'Upload audio',
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: OutlinedButton.icon(
+                child: AppButton.secondary(
                   onPressed: _paste,
-                  icon: const Icon(Icons.notes_rounded),
-                  label: const Text('Paste text'),
+                  icon: Icons.notes_rounded,
+                  label: 'Paste text',
                 ),
               ),
             ],
@@ -448,11 +455,14 @@ class _LinkTile extends StatelessWidget {
     final theme = Theme.of(context);
     final p = project;
     return Material(
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-      borderRadius: BorderRadius.circular(12),
+      color: theme.colorScheme.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        side: BorderSide(color: theme.colorScheme.outline),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: ListTile(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        leading: Icon(p == null ? Icons.link_rounded : Icons.folder_rounded, color: theme.colorScheme.primary),
+        leading: IconBadge(icon: p == null ? Icons.link_rounded : Icons.folder_rounded, size: 36),
         title: Text(p == null ? 'Link to a project' : p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(p == null ? 'Optional' : p.leadName, maxLines: 1, overflow: TextOverflow.ellipsis),
         trailing: loading
@@ -466,7 +476,7 @@ class _LinkTile extends StatelessWidget {
   }
 }
 
-/// Large round brand-gradient microphone button.
+/// Large round brand microphone button.
 class _RecordButton extends StatelessWidget {
   const _RecordButton({required this.enabled, required this.onPressed});
   final bool enabled;
@@ -481,18 +491,16 @@ class _RecordButton extends StatelessWidget {
         duration: const Duration(milliseconds: 200),
         opacity: enabled ? 1 : 0.45,
         child: Container(
-          width: 112,
-          height: 112,
+          width: 96,
+          height: 96,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            gradient: const LinearGradient(
-              colors: [AppPalette.brand, AppPalette.accent],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+            color: Theme.of(context).colorScheme.primary,
+            border: Border.all(
+              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
+              width: 10,
+              strokeAlign: BorderSide.strokeAlignOutside,
             ),
-            boxShadow: [
-              BoxShadow(color: AppPalette.brand.withValues(alpha: 0.22), blurRadius: 20, offset: const Offset(0, 6)),
-            ],
           ),
           child: Material(
             type: MaterialType.transparency,
@@ -500,7 +508,7 @@ class _RecordButton extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onPressed,
-              child: const Icon(Icons.mic_rounded, size: 48, color: Colors.white),
+              child: Icon(Icons.mic_rounded, size: 44, color: Theme.of(context).colorScheme.onPrimary),
             ),
           ),
         ),
@@ -531,17 +539,8 @@ class _RecordingView extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final paused = state.paused;
-    final dark = scheme.brightness == Brightness.dark;
-    final glow = Color.alphaBlend(AppPalette.brand.withValues(alpha: dark ? 0.34 : 0.24), scheme.surface);
     return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [scheme.surface, scheme.surface, glow],
-          stops: const [0.0, 0.38, 1.0],
-        ),
-      ),
+      decoration: BoxDecoration(color: theme.cardTheme.color ?? scheme.surface),
       child: SafeArea(
         child: ContentWidth(
           child: Padding(
@@ -550,7 +549,7 @@ class _RecordingView extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    IconButton.filledTonal(
+                    IconButton.outlined(
                       tooltip: 'Discard recording',
                       onPressed: onDiscard,
                       icon: const Icon(Icons.close_rounded),
@@ -564,8 +563,8 @@ class _RecordingView extends StatelessWidget {
                                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                                 decoration: BoxDecoration(
                                   color: scheme.surfaceContainerLowest,
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(color: scheme.outlineVariant),
+                                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                                  border: Border.all(color: scheme.outline),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -593,21 +592,18 @@ class _RecordingView extends StatelessWidget {
                   style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w600, height: 1.2),
                 ),
                 const SizedBox(height: 28),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.circle, size: 9, color: paused ? AppPalette.gold : AppPalette.recording),
-                    const SizedBox(width: 8),
-                    Text(paused ? 'Paused' : 'Recording',
-                        style: theme.textTheme.labelLarge?.copyWith(color: scheme.onSurfaceVariant)),
-                  ],
+                StatusChip(
+                  label: paused ? 'Paused' : 'Recording',
+                  icon: Icons.circle,
+                  color: paused ? AppPalette.warning : AppPalette.recording,
                 ),
                 const SizedBox(height: 4),
                 Text(
                   formatDuration(state.elapsed),
                   style: theme.textTheme.displayLarge?.copyWith(
-                    fontSize: 60,
-                    fontWeight: FontWeight.w500,
+                    fontSize: 56,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
                     letterSpacing: -1,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -622,43 +618,29 @@ class _RecordingView extends StatelessWidget {
                   children: [
                     Expanded(
                       flex: 2,
-                      child: OutlinedButton.icon(
+                      child: AppButton.secondary(
                         onPressed: onPause,
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 56),
-                          shape: const StadiumBorder(),
-                          backgroundColor: scheme.surfaceContainerLowest.withValues(alpha: 0.7),
-                        ),
-                        icon: Icon(paused ? Icons.play_arrow_rounded : Icons.pause_rounded),
-                        label: Text(paused ? 'Resume' : 'Pause'),
+                        icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                        label: paused ? 'Resume' : 'Pause',
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       flex: 3,
-                      child: DecoratedBox(
-                        decoration: const BoxDecoration(
-                          gradient: AppPalette.actionGradient,
-                          borderRadius: BorderRadius.all(Radius.circular(28)),
-                        ),
-                        child: FilledButton.icon(
-                          onPressed: onStop,
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(0, 56),
-                            shape: const StadiumBorder(),
-                            backgroundColor: Colors.transparent,
-                            foregroundColor: Colors.white,
-                            shadowColor: Colors.transparent,
-                          ),
-                          icon: const Icon(Icons.stop_rounded),
-                          label: const Text('Stop & save'),
-                        ),
+                      child: AppButton.primary(
+                        onPressed: onStop,
+                        icon: Icons.stop_rounded,
+                        label: 'Stop & save',
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 14),
-                Text('The audio is saved on this device. Transcribe it afterwards.', style: theme.textTheme.bodySmall),
+                Text(
+                  'The audio is saved on this device. Transcribe it afterwards.',
+                  style: theme.textTheme.bodySmall,
+                  textAlign: TextAlign.center,
+                ),
               ],
             ),
           ),
@@ -777,12 +759,15 @@ class _ProcessingView extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const AppLogo(size: 64),
+              const IconBadge(icon: Icons.auto_awesome_rounded, size: 64),
               const SizedBox(height: 24),
               Text(title.isEmpty ? 'Analysing your meeting' : title,
                   style: theme.textTheme.titleLarge, textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              const LinearProgressIndicator(),
+              const SizedBox(height: 20),
+              const ClipRRect(
+                borderRadius: BorderRadius.all(Radius.circular(4)),
+                child: LinearProgressIndicator(),
+              ),
               const SizedBox(height: 12),
               Text((state.progress ?? AiProgress.preparing).label, style: theme.textTheme.bodyMedium),
               const SizedBox(height: 8),

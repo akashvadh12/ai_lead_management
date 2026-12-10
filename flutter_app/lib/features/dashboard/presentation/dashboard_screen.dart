@@ -5,6 +5,7 @@ import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_stage.dart';
 import '../../../app/theme/app_palette.dart';
+import '../../../app/theme/app_tokens.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../shared/widgets/common.dart';
@@ -68,14 +69,14 @@ class _DashboardView extends StatelessWidget {
       appBar: AppBar(
         title: Row(
           children: [
-            const AppLogo(size: 32),
-            const SizedBox(width: 12),
+            const AppLogo(size: 30),
+            const SizedBox(width: AppSpacing.sm),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(orgName, style: theme.textTheme.titleMedium, overflow: TextOverflow.ellipsis),
-                  Text(roleLabel, style: theme.textTheme.labelSmall),
+                  Text(roleLabel, style: theme.textTheme.bodySmall),
                 ],
               ),
             ),
@@ -85,7 +86,7 @@ class _DashboardView extends StatelessWidget {
           if (membershipCount > 1)
             IconButton(
               tooltip: 'Switch organization',
-              icon: const Icon(Icons.swap_horiz),
+              icon: const Icon(Icons.swap_horiz_rounded),
               onPressed: () => context.go(AppRoutes.organizations),
             ),
         ],
@@ -96,16 +97,13 @@ class _DashboardView extends StatelessWidget {
           maxWidth: 900,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 8, 16, 24)),
+            padding: scrollPadding(context, AppSpacing.pagePadding),
             children: [
               if (canRecord)
                 RepaintBoundary(child: _StartMeetingCard(greeting: 'Hello, ${name.split(' ').first}'))
               else
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text('Hello, ${name.split(' ').first}', style: theme.textTheme.headlineSmall),
-                ),
-              const SizedBox(height: 20),
+                _Greeting(text: 'Hello, ${name.split(' ').first}'),
+              const SizedBox(height: AppSpacing.lg),
               BlocBuilder<DashboardCubit, ViewState<DashboardStats>>(
                 builder: (context, state) => switch (state) {
                   ViewLoading() => const SizedBox(height: 88, child: LoadingView()),
@@ -113,7 +111,7 @@ class _DashboardView extends StatelessWidget {
                   ViewData(data: final stats) => _StatsRow(stats: stats),
                 },
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: AppSpacing.lg),
               SectionLabel(
                 'Recent meetings',
                 trailing: TextButton(onPressed: () => context.go(AppRoutes.meetings), child: const Text('View all')),
@@ -150,7 +148,7 @@ class _DashboardView extends StatelessWidget {
   }
 }
 
-/// Brand gradient card: type a meeting name and start recording.
+/// Start-a-meeting panel: type a meeting name and start recording.
 class _StartMeetingCard extends StatefulWidget {
   const _StartMeetingCard({required this.greeting});
   final String greeting;
@@ -178,65 +176,72 @@ class _StartMeetingCardState extends State<_StartMeetingCard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    const onBrand = Colors.white;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: const LinearGradient(
-          colors: [AppPalette.brand, AppPalette.accent],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Greeting(text: widget.greeting),
+        const SizedBox(height: AppSpacing.md),
+        SectionCard(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const IconBadge(icon: Icons.mic_none_rounded, size: 40),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Start a meeting', style: theme.textTheme.titleMedium),
+                        const SizedBox(height: 2),
+                        Text(
+                          'AI writes the transcript, summary and next steps.',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _name,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.go,
+                onSubmitted: (_) => _start(),
+                decoration: const InputDecoration(
+                  labelText: 'Meeting name',
+                  hintText: 'e.g. Discovery call with Acme',
+                  prefixIcon: Icon(Icons.edit_note_rounded, size: 20),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              AppButton.primary(onPressed: _start, icon: Icons.mic_rounded, label: 'Start recording'),
+            ],
+          ),
         ),
-        boxShadow: [
-          BoxShadow(color: AppPalette.brand.withValues(alpha: 0.16), blurRadius: 18, offset: const Offset(0, 6)),
-        ],
-      ),
+      ],
+    );
+  }
+}
+
+class _Greeting extends StatelessWidget {
+  const _Greeting({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(left: 2, top: AppSpacing.xs),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(widget.greeting, style: theme.textTheme.bodyMedium?.copyWith(color: onBrand.withValues(alpha: 0.85))),
-          const SizedBox(height: 4),
-          Text('Start a meeting',
-              style: theme.textTheme.headlineSmall?.copyWith(color: onBrand, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          Text('Record it here. AI writes the transcript, summary and next steps.',
-              style: theme.textTheme.bodySmall?.copyWith(color: onBrand.withValues(alpha: 0.85))),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _name,
-            textCapitalization: TextCapitalization.sentences,
-            textInputAction: TextInputAction.go,
-            onSubmitted: (_) => _start(),
-            style: const TextStyle(color: Color(0xFF1B1428)),
-            cursorColor: AppPalette.brand,
-            decoration: InputDecoration(
-              hintText: 'Meeting name',
-              hintStyle: const TextStyle(color: AppPalette.mutedText),
-              prefixIcon: const Icon(Icons.edit_note_rounded, color: AppPalette.brand),
-              filled: true,
-              fillColor: Colors.white,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: AppPalette.gold, width: 2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: AppPalette.brand,
-              ),
-              onPressed: _start,
-              icon: const Icon(Icons.mic_rounded),
-              label: const Text('Start'),
-            ),
-          ),
+          Text(text, style: theme.textTheme.headlineSmall),
+          const SizedBox(height: 2),
+          Text("Here's what's happening in your workspace.", style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         ],
       ),
     );
@@ -253,16 +258,16 @@ class _StatsRow extends StatelessWidget {
     final candidates = <(String, int?, IconData, Color, String)>[
       ('Open leads', stats.openLeads, Icons.trending_up_rounded, AppPalette.brand, AppRoutes.leads),
       ('Assigned to me', stats.myLeads, Icons.assignment_ind_outlined, AppPalette.brand, AppRoutes.leads),
-      ('Active projects', stats.activeProjects, Icons.rocket_launch_outlined, AppPalette.accent, AppRoutes.projects),
-      ('Converted', stats.convertedLeads, Icons.verified_outlined, AppPalette.gold, AppRoutes.leads),
-      ('Projects', stats.totalProjects, Icons.folder_outlined, AppPalette.accent, AppRoutes.projects),
+      ('Active projects', stats.activeProjects, Icons.rocket_launch_outlined, AppPalette.indigo, AppRoutes.projects),
+      ('Converted', stats.convertedLeads, Icons.verified_outlined, AppPalette.green, AppRoutes.leads),
+      ('Projects', stats.totalProjects, Icons.folder_outlined, AppPalette.indigo, AppRoutes.projects),
     ];
     final tiles = candidates.where((t) => t.$2 != null).take(3).toList();
     if (tiles.isEmpty) return const SizedBox.shrink();
     return Row(
       children: [
         for (var i = 0; i < tiles.length; i++) ...[
-          if (i > 0) const SizedBox(width: 10),
+          if (i > 0) const SizedBox(width: AppSpacing.sm),
           Expanded(child: _StatTile(label: tiles[i].$1, value: tiles[i].$2!, icon: tiles[i].$3, color: tiles[i].$4, route: tiles[i].$5)),
         ],
       ],
@@ -286,13 +291,14 @@ class _StatTile extends StatelessWidget {
       child: InkWell(
         onTap: () => context.go(route),
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(AppSpacing.sm + 2),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               IconBadge(icon: icon, color: color, size: 32),
-              const SizedBox(height: 10),
-              Text('$value', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: AppSpacing.sm),
+              Text('$value', style: theme.textTheme.headlineSmall),
+              const SizedBox(height: 2),
               Text(label, style: theme.textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
             ],
           ),

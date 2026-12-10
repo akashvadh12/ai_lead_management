@@ -65,13 +65,21 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const InfoBanner(
+            icon: Icons.mark_email_unread_outlined,
+            title: 'Check your inbox',
+            message:
+                'This page updates automatically once your email is verified. Check spam if you cannot find the email.',
+          ),
+          const SizedBox(height: 24),
           BusyButton(label: "I've verified my email", icon: Icons.check_circle_outline, onPressed: _check),
           const SizedBox(height: 12),
           BusyButton(label: 'Resend email', icon: Icons.refresh, outlined: true, onPressed: _resend),
           const SizedBox(height: 12),
-          TextButton(
+          AppButton.text(
+            label: 'Use a different account',
+            expand: true,
             onPressed: () => context.read<SessionCubit>().signOut(),
-            child: const Text('Use a different account'),
           ),
         ],
       ),

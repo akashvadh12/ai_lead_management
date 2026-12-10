@@ -50,7 +50,7 @@ class _InviteMemberDialogState extends State<_InviteMemberDialog> {
                 controller: _email,
                 autofocus: true,
                 keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: 'Email address', prefixIcon: Icon(Icons.mail_outline)),
+                decoration: const InputDecoration(labelText: 'Email address', prefixIcon: Icon(Icons.mail_outline, size: 20)),
                 validator: Validators.email,
               ),
               const SizedBox(height: 16),
@@ -74,6 +74,7 @@ class _InviteMemberDialogState extends State<_InviteMemberDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
         BusyButton(
+          compact: true,
           label: 'Send invite',
           onPressed: roles.isEmpty
               ? null

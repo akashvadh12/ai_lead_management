@@ -2,14 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/app_config.dart';
-import '../../../app/theme/app_palette.dart';
+import '../../../app/theme/app_tokens.dart';
 import '../../../app/theme/system_bars.dart';
+import '../../../shared/widgets/app_button.dart';
 
-const _authGradient = AppPalette.logoGradient;
-
-/// Shared scaffold for the authentication screens: a logo-gradient header with
-/// the brand mark and title, and a rounded sheet below holding the form and a
-/// footer link.
+/// Shared scaffold for the authentication screens.
+///
+/// Classic, centred layout: brand mark, title and subtitle, then the form and
+/// a footer link. On phones it fills a white page; on tablets / web the form
+/// sits in a bordered card on the grey page background. Scrolls with the
+/// keyboard and respects the safe area.
 class AuthLayout extends StatelessWidget {
   const AuthLayout({
     super.key,
@@ -29,177 +31,102 @@ class AuthLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final sheetColor = theme.colorScheme.surface;
-    final screenHeight = MediaQuery.sizeOf(context).height;
+    final scheme = theme.colorScheme;
+    final wide = MediaQuery.sizeOf(context).width >= 600;
+    final pageColor = wide ? theme.scaffoldBackgroundColor : (theme.cardTheme.color ?? scheme.surface);
+
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Align(alignment: Alignment.centerLeft, child: AuthLogo(size: 56)),
+        const SizedBox(height: AppSpacing.xl),
+        Text(title, style: theme.textTheme.headlineMedium),
+        if (subtitle != null) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(subtitle!, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant, fontSize: 15)),
+        ],
+        const SizedBox(height: AppSpacing.xxl),
+        child,
+        if (footer != null) ...[const SizedBox(height: AppSpacing.lg), footer!],
+      ],
+    );
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: systemBarsFor(theme.colorScheme, background: sheetColor, lightStatusIcons: true),
+      value: systemBarsFor(scheme, background: pageColor),
       child: Scaffold(
-        backgroundColor: sheetColor,
-        body: Stack(
-          children: [
-            // Fixed gradient backdrop; the sheet's rounded corners reveal it.
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: screenHeight * 0.56,
-              child: const DecoratedBox(
-                decoration: BoxDecoration(gradient: _authGradient),
-                child: Stack(
-                  children: [
-                    Positioned(
-                      right: -60,
-                      top: -50,
-                      child: _Circle(size: 190, alpha: 0.10),
-                    ),
-                    Positioned(
-                      left: -70,
-                      top: 150,
-                      child: _Circle(size: 150, alpha: 0.07),
-                    ),
-                  ],
+        backgroundColor: pageColor,
+        appBar: showBack
+            ? AppBar(
+                backgroundColor: pageColor,
+                shape: const Border(),
+                leading: IconButton(
+                  tooltip: 'Back',
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
+              )
+            : null,
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.symmetric(
+                horizontal: AppSpacing.xl,
+                vertical: showBack ? AppSpacing.xs : AppSpacing.xxl,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: (constraints.maxHeight - (showBack ? AppSpacing.md : AppSpacing.xxl * 2)).clamp(
+                    0,
+                    double.infinity,
+                  ),
+                ),
+                child: Align(
+                  alignment: wide ? Alignment.center : Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: AppSizes.authMaxWidth),
+                    child: wide
+                        ? Card(
+                            child: Padding(padding: const EdgeInsets.all(AppSpacing.xxl), child: content),
+                          )
+                        : content,
+                  ),
                 ),
               ),
             ),
-            CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: SafeArea(
-                    bottom: false,
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 440),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(32, 40, 32, 64),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (showBack)
-                                IconButton(
-                                  tooltip: 'Back',
-                                  padding: EdgeInsets.zero,
-                                  alignment: Alignment.centerLeft,
-                                  color: Colors.white,
-                                  icon: const Icon(Icons.arrow_back_rounded),
-                                  onPressed: () =>
-                                      Navigator.of(context).maybePop(),
-                                )
-                              else
-                                const SizedBox(height: 8),
-                              const SizedBox(height: 8),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  const AuthLogo(),
-                                  const SizedBox(width: 18),
-                                  Expanded(
-                                    child: Text(
-                                      title,
-                                      style: theme.textTheme.headlineLarge
-                                          ?.copyWith(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w700,
-                                            height: 1.15,
-                                          ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (subtitle != null) ...[
-                                const SizedBox(height: 14),
-                                Text(
-                                  subtitle!,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: Colors.white.withValues(alpha: 0.9),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                SliverLayoutBuilder(
-                  builder: (context, constraints) => SliverToBoxAdapter(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: constraints.remainingPaintExtent,
-                      ),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: sheetColor,
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(36),
-                          ),
-                        ),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 440),
-                            child: Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                32,
-                                28,
-                                32,
-                                28 + MediaQuery.paddingOf(context).bottom,
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  child,
-                                  if (footer != null) ...[
-                                    const SizedBox(height: 20),
-                                    footer!,
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// The Resiliencesoft mark on its own black tile, like the app icon.
+/// The Resiliencesoft mark on a bordered white tile, like the app icon.
 class AuthLogo extends StatelessWidget {
-  const AuthLogo({super.key, this.size = 84});
+  const AuthLogo({super.key, this.size = 56});
   final double size;
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final px = (size * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 512);
     return Semantics(
       label: AppConfig.appName,
       image: true,
       child: Container(
         width: size,
         height: size,
-        padding: EdgeInsets.all(size * 0.14),
+        padding: EdgeInsets.all(size * 0.16),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(size * 0.28),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.22),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
-            ),
-          ],
+          borderRadius: BorderRadius.circular(size * 0.26),
+          border: Border.all(color: scheme.outlineVariant),
         ),
         child: Image.asset(
           'assets/logo.png',
-          cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 512),
-          cacheHeight: (size * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 512),
+          cacheWidth: px,
+          cacheHeight: px,
           filterQuality: FilterQuality.medium,
           fit: BoxFit.contain,
         ),
@@ -208,151 +135,44 @@ class AuthLogo extends StatelessWidget {
   }
 }
 
-class _Circle extends StatelessWidget {
-  const _Circle({required this.size, required this.alpha});
-  final double size;
-  final double alpha;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: Colors.white.withValues(alpha: alpha),
-    ),
-  );
-}
-
-/// Underline-style field: coloured label above the value, no box or icon.
+/// Standard outlined field decoration for the auth forms (same look as every
+/// other form in the app, from the theme).
 InputDecoration authFieldDecoration(
   BuildContext context,
   String label, {
   Widget? suffix,
   String? helper,
+  IconData? icon,
 }) {
-  final scheme = Theme.of(context).colorScheme;
-  final line = UnderlineInputBorder(
-    borderSide: BorderSide(color: scheme.outline),
-  );
   return InputDecoration(
     labelText: label,
     helperText: helper,
+    prefixIcon: icon == null ? null : Icon(icon, size: AppSizes.icon),
     suffixIcon: suffix,
-    filled: false,
-    floatingLabelBehavior: FloatingLabelBehavior.always,
-    labelStyle: TextStyle(
-      color: scheme.primary,
-      fontWeight: FontWeight.w500,
-      fontSize: 16,
-    ),
-    floatingLabelStyle: TextStyle(
-      color: scheme.primary,
-      fontWeight: FontWeight.w500,
-    ),
-    isDense: true,
-    contentPadding: const EdgeInsets.fromLTRB(0, 8, 0, 8),
-    border: line,
-    enabledBorder: line,
-    focusedBorder: UnderlineInputBorder(
-      borderSide: BorderSide(color: scheme.primary, width: 2),
-    ),
-    errorBorder: UnderlineInputBorder(
-      borderSide: BorderSide(color: scheme.error),
-    ),
-    focusedErrorBorder: UnderlineInputBorder(
-      borderSide: BorderSide(color: scheme.error, width: 2),
-    ),
   );
 }
 
 /// Show/hide toggle for password fields.
-Widget authVisibilityToggle({
-  required bool obscured,
-  required VoidCallback onPressed,
-}) => IconButton(
+Widget authVisibilityToggle({required bool obscured, required VoidCallback onPressed}) => IconButton(
   tooltip: obscured ? 'Show password' : 'Hide password',
-  icon: Icon(
-    obscured ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-  ),
+  icon: Icon(obscured ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: AppSizes.icon),
   onPressed: onPressed,
 );
 
-/// Full-width gradient pill button with a busy spinner.
-class AuthButton extends StatefulWidget {
+/// Full-width primary button with a busy spinner.
+class AuthButton extends StatelessWidget {
   const AuthButton({super.key, required this.label, required this.onPressed});
 
   final String label;
   final Future<void> Function() onPressed;
 
   @override
-  State<AuthButton> createState() => _AuthButtonState();
+  Widget build(BuildContext context) => AppButton.primary(label: label, onPressed: onPressed);
 }
 
-class _AuthButtonState extends State<AuthButton> {
-  bool _busy = false;
-
-  Future<void> _handle() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await widget.onPressed();
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: widget.label,
-      child: Material(
-        color: Colors.transparent,
-        child: Ink(
-          height: 56,
-          decoration: const BoxDecoration(
-            gradient: AppPalette.actionGradient,
-            borderRadius: BorderRadius.all(Radius.circular(28)),
-          ),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(28),
-            onTap: _busy ? null : _handle,
-            child: Center(
-              child: _busy
-                  ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.4,
-                        color: Colors.white,
-                      ),
-                    )
-                  : Text(
-                      widget.label.toUpperCase(),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// "Don't have account? **Sign up**" as one centred row with a 48dp tap target.
+/// "Don't have an account? **Sign up**" as one centred row with a 48dp tap target.
 class AuthFooter extends StatelessWidget {
-  const AuthFooter({
-    super.key,
-    required this.prompt,
-    required this.action,
-    required this.onTap,
-  });
+  const AuthFooter({super.key, required this.prompt, required this.action, required this.onTap});
 
   final String prompt;
   final String action;
@@ -366,24 +186,14 @@ class AuthFooter extends StatelessWidget {
         alignment: WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Text(
-            prompt,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
+          Text(prompt, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           TextButton(
             onPressed: onTap,
             style: TextButton.styleFrom(
               minimumSize: const Size(48, 48),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
             ),
-            child: Text(
-              action,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+            child: Text(action),
           ),
         ],
       ),
@@ -424,49 +234,32 @@ class _AuthGoogleSectionState extends State<AuthGoogleSection> {
           children: [
             const Expanded(child: Divider()),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
               child: Text('or', style: theme.textTheme.bodySmall),
             ),
             const Expanded(child: Divider()),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: AppSpacing.lg),
         OutlinedButton(
           key: const Key('google-sign-in'),
-          onPressed: _busy ? null : _handle,
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 54),
-            shape: const StadiumBorder(),
-          ),
+          onPressed: _busy ? () {} : _handle,
           child: _busy
-              ? const SizedBox(
+              ? SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2.4),
+                  child: CircularProgressIndicator(strokeWidth: 2.2, color: theme.colorScheme.primary),
                 )
-              : Row(
+              : const Row(
+                  mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Container(
-                      width: 24,
-                      height: 24,
-                      alignment: Alignment.center,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Text(
-                        'G',
-                        style: TextStyle(
-                          color: Color(0xFF4285F4),
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
-                          height: 1,
-                        ),
-                      ),
+                    Text(
+                      'G',
+                      style: TextStyle(color: Color(0xFF4285F4), fontWeight: FontWeight.w800, fontSize: 18, height: 1),
                     ),
-                    const SizedBox(width: 12),
-                    const Text('Continue with Google'),
+                    SizedBox(width: AppSpacing.sm),
+                    Flexible(child: Text('Continue with Google', overflow: TextOverflow.ellipsis)),
                   ],
                 ),
         ),

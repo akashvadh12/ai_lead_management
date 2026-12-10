@@ -296,11 +296,11 @@ class _MeetingViewState extends State<_MeetingView> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text('Re-transcribe from the saved audio', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+                child: Text('Re-transcribe from the saved audio', style: Theme.of(context).textTheme.titleMedium),
               ),
             ),
             for (final l in transcriptLanguages)
@@ -575,14 +575,17 @@ class _MeetingViewState extends State<_MeetingView> {
             SectionCard(
               child: Column(children: [
                 const SizedBox(height: 8),
-                const AppLogo(size: 56),
+                const IconBadge(icon: Icons.auto_awesome_rounded, size: 56),
                 const SizedBox(height: 16),
                 Text(
                   _transcribing != null ? 'Transcribing in ${_transcribing!.label}…' : 'Analysing this meeting…',
                   style: theme.textTheme.titleMedium,
                 ),
-                const SizedBox(height: 12),
-                const LinearProgressIndicator(),
+                const SizedBox(height: 16),
+                const ClipRRect(
+                  borderRadius: BorderRadius.all(Radius.circular(4)),
+                  child: LinearProgressIndicator(),
+                ),
                 const SizedBox(height: 8),
                 Text((_retrying ?? AiProgress.analyzing).label, style: theme.textTheme.bodySmall),
                 const SizedBox(height: 8),
@@ -599,13 +602,13 @@ class _MeetingViewState extends State<_MeetingView> {
             ),
             const SizedBox(height: 16),
             if (canEdit)
-              FilledButton.icon(
+              AppButton.primary(
                 key: const Key('transcribe-with-agent'),
                 onPressed: () => _transcribe(transcriptLanguages),
-                icon: const Icon(Icons.auto_awesome_rounded),
-                label: const Text('Transcribe with Agent'),
+                icon: Icons.auto_awesome_rounded,
+                label: 'Transcribe with Agent',
               ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             Text(
               'The agent transcribes in English, Hindi and Hinglish, then analyses the meeting. You can re-transcribe later, as long as the audio stays on this device.',
               style: theme.textTheme.bodySmall,
@@ -613,7 +616,7 @@ class _MeetingViewState extends State<_MeetingView> {
             ),
           ] else ...[
             if (canEdit)
-              FilledButton.icon(onPressed: _retryText, icon: const Icon(Icons.refresh), label: const Text('Try again')),
+              AppButton.primary(onPressed: _retryText, icon: Icons.refresh_rounded, label: 'Try again'),
           ],
         ],
       ),

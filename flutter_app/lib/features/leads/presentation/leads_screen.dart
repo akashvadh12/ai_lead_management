@@ -90,7 +90,7 @@ class _LeadsViewState extends State<_LeadsView> {
                 controller: _search,
                 decoration: InputDecoration(
                   hintText: 'Search name, company, contact, phone, tag…',
-                  prefixIcon: const Icon(Icons.search),
+                  prefixIcon: const Icon(Icons.search, size: 20),
                   suffixIcon: ValueListenableBuilder<TextEditingValue>(
                     valueListenable: _search,
                     builder: (context, value, _) => value.text.isEmpty
@@ -147,9 +147,10 @@ class _LeadsViewState extends State<_LeadsView> {
                         if (i == leads.length) {
                           return Padding(
                             padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: OutlinedButton(
+                            child: AppButton.secondary(
                               onPressed: context.read<LeadListCubit>().loadMore,
-                              child: const Text('Load more'),
+                              icon: Icons.expand_more_rounded,
+                              label: 'Load more',
                             ),
                           );
                         }
@@ -223,7 +224,7 @@ class _SwipeDeleteBackground extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       decoration: BoxDecoration(
         color: scheme.error,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Icon(Icons.delete_outline, color: scheme.onError),
     );
