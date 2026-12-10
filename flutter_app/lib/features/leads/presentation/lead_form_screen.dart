@@ -10,6 +10,7 @@ import '../../../core/state/view_state.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/phone_field.dart';
+import '../../../shared/widgets/remote_update_banner.dart';
 import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
@@ -70,8 +71,51 @@ class _LeadFormState extends State<_LeadForm> {
   late String? _assignedTo = _initial.assignedTo;
   String _phoneFull = '';
   String _whatsappFull = '';
+  bool _dirty = false;
+  bool _hasRemoteUpdate = false;
+  bool _suppressDirty = false;
 
   bool get _isEdit => widget.lead != null;
+
+  @override
+  void didUpdateWidget(covariant _LeadForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.lead;
+    final prev = oldWidget.lead;
+    if (next == null || prev == null) return;
+    if (next == prev) return;
+    if (!_dirty) {
+      _applyLead(next);
+    } else {
+      setState(() => _hasRemoteUpdate = true);
+    }
+  }
+
+  void _applyLead(Lead lead) {
+    final nextInput = LeadInput.fromLead(lead);
+    _suppressDirty = true;
+    _name.text = nextInput.name;
+    _company.text = nextInput.companyName;
+    _email.text = nextInput.email;
+    _description.text = nextInput.description;
+    _tags.text = nextInput.tags.join(', ');
+    _phoneFull = nextInput.phone;
+    _whatsappFull = nextInput.whatsapp;
+    _suppressDirty = false;
+    setState(() {
+      _source = nextInput.source;
+      _status = nextInput.status;
+      _priority = nextInput.priority;
+      _assignedTo = nextInput.assignedTo;
+      _dirty = false;
+      _hasRemoteUpdate = false;
+    });
+  }
+
+  void _markDirty() {
+    if (_suppressDirty || _dirty) return;
+    setState(() => _dirty = true);
+  }
 
   @override
   void dispose() {
@@ -133,12 +177,21 @@ class _LeadFormState extends State<_LeadForm> {
       ),
       body: Form(
         key: _formKey,
+        onChanged: _markDirty,
         child: ContentWidth(
           maxWidth: AppSizes.formMaxWidth,
           child: ListView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: scrollPadding(context, AppSpacing.pagePadding),
             children: [
+              RemoteUpdateBanner(
+                visible: _isEdit && _hasRemoteUpdate,
+                message: 'This lead was updated on another device.',
+                onRefresh: () {
+                  final current = widget.lead;
+                  if (current != null) _applyLead(current);
+                },
+              ),
               NeoCard(
                 padding: const EdgeInsets.all(16),
                 child: Column(

@@ -125,13 +125,13 @@ class MeetingRepository {
             .where((m) => canViewAll || m.createdBy == uid)
             .where((m) => projectId == null || m.link.projectId == projectId)
             .toList();
-      }, const ['meetings']);
+      }, const ['meetings', 'analyses']);
 
   Stream<Meeting?> watchMeeting(String orgId, String meetingId) => watchSql<Meeting?>(() async {
         final data = await _api.get('/organizations/$orgId/meetings/$meetingId');
         if (asString(data['id']).isEmpty) return null;
         return _fromMap(data);
-      }, const ['meetings']);
+      }, const ['meetings', 'analyses']);
 
   Future<Meeting> getMeeting(String orgId, String meetingId) async {
     final data = await _api.get('/organizations/$orgId/meetings/$meetingId');

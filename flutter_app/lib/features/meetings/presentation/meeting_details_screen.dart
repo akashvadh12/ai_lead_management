@@ -107,7 +107,7 @@ class _MeetingViewState extends State<_MeetingView> {
   }
 
   void _syncBackgroundPolling() {
-    if (m.pendingLanguages.isEmpty) {
+    if (m.pendingLanguages.isEmpty || SqlSyncBus.instance.isRealtimeConnected) {
       _bgPollTimer?.cancel();
       _bgPollTimer = null;
       _bgPollAttempts = 0;
@@ -115,8 +115,11 @@ class _MeetingViewState extends State<_MeetingView> {
     }
     if (_bgPollTimer != null) return;
     _bgPollAttempts = 0;
-    _bgPollTimer = Timer.periodic(const Duration(seconds: 2), (timer) {
-      if (!mounted || m.pendingLanguages.isEmpty || ++_bgPollAttempts > 90) {
+    _bgPollTimer = Timer.periodic(const Duration(seconds: 8), (timer) {
+      if (!mounted ||
+          m.pendingLanguages.isEmpty ||
+          SqlSyncBus.instance.isRealtimeConnected ||
+          ++_bgPollAttempts > 24) {
         timer.cancel();
         _bgPollTimer = null;
         return;

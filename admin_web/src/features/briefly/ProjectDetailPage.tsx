@@ -17,7 +17,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 
 import { AppConfig } from '@/app/config';
 import { EmptyState, Panel, PanelTitle, StatCard, StatusDot } from '@/components/briefly/ui';
-import { RemoteUpdateBanner, useRemoteEntityConflict } from '@/components/briefly/RemoteUpdateBanner';
+import { RemoteUpdateBanner } from '@/components/briefly/RemoteUpdateBanner';
+import { useRemoteEntityConflict } from '@/hooks/useRemoteEntityConflict';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';

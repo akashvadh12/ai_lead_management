@@ -174,6 +174,7 @@ class InMemoryMeetingRepository extends MeetingRepository {
     List<String> languages = const [],
     bool analyze = false,
     bool onlyMissing = false,
+    bool asyncMode = true,
   }) async {
     transcribeCalls.add((language: language, languages: languages, analyze: analyze, onlyMissing: onlyMissing));
     final cur = store[meetingId]!;
@@ -269,8 +270,19 @@ class InMemoryMeetingRepository extends MeetingRepository {
   Stream<Meeting?> watchMeeting(String orgId, String meetingId) => Stream.value(store[meetingId]);
 
   @override
-  Stream<List<Meeting>> watchMeetings({required String orgId, required String uid, required bool canViewAll, int limit = 50}) =>
-      Stream.value(store.values.where((m) => m.organizationId == orgId && (canViewAll || m.createdBy == uid)).toList());
+  Stream<List<Meeting>> watchMeetings({
+    required String orgId,
+    required String uid,
+    required bool canViewAll,
+    String? projectId,
+    int limit = 50,
+  }) =>
+      Stream.value(
+        store.values
+            .where((m) => m.organizationId == orgId && (canViewAll || m.createdBy == uid))
+            .where((m) => projectId == null || m.link.projectId == projectId)
+            .toList(),
+      );
 
   @override
   Future<String> create({

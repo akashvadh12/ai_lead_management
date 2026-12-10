@@ -5,92 +5,108 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_stage.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/permissions/app_permissions.dart';
-import '../../../core/state/view_state.dart';
+import '../../../core/utils/firestore_utils.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/plan_repository.dart';
 import '../domain/project_plan.dart';
-import 'plan_cubits.dart';
 
-/// Versioned AI project plans for one project, with "Generate plan".
-class ProjectPlansScreen extends StatelessWidget {
+/// Versioned AI project plans for one project, driven in real time via StreamBuilder.
+class ProjectPlansScreen extends StatefulWidget {
   const ProjectPlansScreen({super.key, required this.leadId, required this.projectId});
   final String leadId;
   final String projectId;
 
   @override
-  Widget build(BuildContext context) {
-    final orgId = context.read<OrganizationCubit>().state.orgId;
-    return BlocProvider(
-      create: (c) => ProjectPlansCubit(c.read<PlanRepository>(), orgId: orgId, projectId: projectId),
-      child: _PlansView(leadId: leadId, projectId: projectId),
-    );
-  }
+  State<ProjectPlansScreen> createState() => _ProjectPlansScreenState();
 }
 
-class _PlansView extends StatelessWidget {
-  const _PlansView({required this.leadId, required this.projectId});
-  final String leadId;
-  final String projectId;
+class _ProjectPlansScreenState extends State<ProjectPlansScreen> {
+  Stream<List<ProjectPlan>>? _stream;
+  String? _orgId;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final orgId = context.watch<OrganizationCubit>().state.orgId;
+    if (_stream == null || _orgId != orgId) {
+      _orgId = orgId;
+      _stream = context.read<PlanRepository>().watchProjectPlans(orgId, widget.projectId);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final canEdit = context.watch<OrganizationCubit>().state.permissions.can(AppPermission.projectsUpdate);
-    final cubit = context.read<ProjectPlansCubit>();
-    return Scaffold(
-      appBar: AppBar(title: const Text('Project plans')),
-      floatingActionButton: canEdit
-          ? FloatingActionButton.extended(
-              onPressed: () => _generate(context, cubit.state.dataOrNull?.firstOrNull),
-              icon: const Icon(Icons.auto_awesome),
-              label: const Text('Generate plan'),
-            )
-          : null,
-      body: BlocBuilder<ProjectPlansCubit, ViewState<List<ProjectPlan>>>(
-        builder: (context, state) => ViewStateView<List<ProjectPlan>>(
-          state: state,
-          onRetry: cubit.load,
-          data: (plans) => plans.isEmpty
-              ? const EmptyState(
+    final orgId = _orgId ?? '';
+    return StreamBuilder<List<ProjectPlan>>(
+      stream: _stream,
+      builder: (context, snapshot) {
+        final plans = snapshot.data ?? const <ProjectPlan>[];
+        return Scaffold(
+          appBar: AppBar(title: const Text('Project plans')),
+          floatingActionButton: canEdit
+              ? FloatingActionButton.extended(
+                  onPressed: () => _generate(context, orgId, plans.firstOrNull),
+                  icon: const Icon(Icons.auto_awesome),
+                  label: const Text('Generate plan'),
+                )
+              : null,
+          body: Builder(
+            builder: (context) {
+              if (snapshot.hasError && !snapshot.hasData) {
+                return ErrorView(
+                  error: snapshot.error!,
+                  onRetry: () => SqlSyncBus.instance.notify('plans'),
+                );
+              }
+              if (!snapshot.hasData) {
+                return const LoadingView();
+              }
+              if (plans.isEmpty) {
+                return const EmptyState(
                   icon: Icons.assignment_outlined,
                   title: 'No plans yet',
                   message: 'Analyse this project\'s meetings, then generate a structured project plan.',
-                )
-              : RefreshIndicator(
-                  onRefresh: cubit.load,
-                  child: ContentWidth(
-                    child: ListView.separated(
-                      padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 16, 16, 96)),
-                      itemCount: plans.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, i) {
-                        final p = plans[i];
-                        return Card(
-                          child: ListTile(
-                            leading: CircleAvatar(child: Text('v${p.version}')),
-                            title: Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            subtitle: Text(
-                              '${p.phases.length} phases · ${p.taskCount} tasks · ${p.estimateHours.round()}h'
-                              '${p.createdByName.isNotEmpty ? ' · ${p.createdByName}' : ''}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: StatusChip(label: p.status),
-                            onTap: () => context.push(AppRoutes.projectPlan(leadId, projectId, p.id)),
+                );
+              }
+              return RefreshIndicator(
+                onRefresh: () async => SqlSyncBus.instance.notify('plans'),
+                child: ContentWidth(
+                  child: ListView.separated(
+                    padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 16, 16, 96)),
+                    itemCount: plans.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, i) {
+                      final p = plans[i];
+                      return Card(
+                        child: ListTile(
+                          leading: CircleAvatar(child: Text('v${p.version}')),
+                          title: Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text(
+                            '${p.phases.length} phases · ${p.taskCount} tasks · ${p.estimateHours.round()}h'
+                            '${p.createdByName.isNotEmpty ? ' · ${p.createdByName}' : ''}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                        );
-                      },
-                    ),
+                          trailing: StatusChip(label: p.status),
+                          onTap: () => context.push(AppRoutes.projectPlan(widget.leadId, widget.projectId, p.id)),
+                        ),
+                      );
+                    },
                   ),
                 ),
-        ),
-      ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
-  Future<void> _generate(BuildContext context, ProjectPlan? latest) async {
+  Future<void> _generate(BuildContext context, String orgId, ProjectPlan? latest) async {
     final instructions = TextEditingController();
     var revise = false;
     final go = await showDialog<bool>(
@@ -127,16 +143,18 @@ class _PlansView extends StatelessWidget {
     final instructionText = instructions.text;
     instructions.dispose();
     if (go != true || !context.mounted) return;
-    final cubit = context.read<ProjectPlansCubit>();
+    final repo = context.read<PlanRepository>();
     showSnack(context, 'Generating plan… this can take up to a minute', type: SnackType.info);
     try {
-      final created = await cubit.generate(
+      final created = await repo.generate(
+        orgId,
+        widget.projectId,
         instructions: instructionText,
         reviseFromPlanId: revise ? latest?.id : null,
       );
       if (context.mounted) {
         showSnack(context, 'Plan v${created.version} generated');
-        context.push(AppRoutes.projectPlan(leadId, projectId, created.id));
+        context.push(AppRoutes.projectPlan(widget.leadId, widget.projectId, created.id));
       }
     } catch (e) {
       if (context.mounted) showSnack(context, describeError(e), isError: true);

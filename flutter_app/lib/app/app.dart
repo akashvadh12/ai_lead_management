@@ -37,6 +37,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   OrganizationCubit? _organization;
   GoRouter? _router;
   StreamSubscription<SessionState>? _sessionSub;
+  StreamSubscription<OrganizationState>? _orgSub;
 
   @override
   void initState() {
@@ -52,7 +53,14 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       );
       _router = createRouter(session: _session!, organization: _organization!);
       _sessionSub = _session!.stream.listen((s) => _syncUserState(s, deps));
+      _orgSub = _organization!.stream.listen(
+        (org) => deps.realtimeSync?.syncTarget(uid: org.uid, activeOrgId: org.activeOrganizationId),
+      );
       _syncUserState(_session!.state, deps);
+      deps.realtimeSync?.syncTarget(
+        uid: _organization!.state.uid,
+        activeOrgId: _organization!.state.activeOrganizationId,
+      );
     }
   }
 
@@ -81,6 +89,8 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _sessionSub?.cancel();
+    _orgSub?.cancel();
+    unawaited(widget.dependencies?.realtimeSync?.dispose());
     _router?.disposeAll();
     _organization?.close();
     _session?.close();

@@ -7,56 +7,89 @@ import '../../../app/app_stage.dart';
 import '../../../app/theme/app_palette.dart';
 import '../../../app/theme/app_tokens.dart';
 import '../../../core/permissions/app_permissions.dart';
-import '../../../core/state/view_state.dart';
+import '../../../core/permissions/permission_set.dart';
+import '../../../core/utils/firestore_utils.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/home_shell.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../authentication/presentation/session_cubit.dart';
 import '../../meetings/data/meeting_repository.dart';
 import '../../meetings/domain/meeting.dart';
-import '../../meetings/presentation/meeting_cubits.dart';
 import '../../meetings/presentation/widgets/meeting_ui.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/dashboard_repository.dart';
-import 'dashboard_cubit.dart';
 
-/// Home: start a meeting by name, a few key numbers, and recent meetings.
+/// Home: start a meeting by name, live key numbers, and recent meetings via StreamBuilder.
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     final org = context.watch<OrganizationCubit>().state;
-    final permissions = org.permissions;
-    final canViewAll = canViewAllMeetings(org);
-    return MultiBlocProvider(
-      key: ValueKey('${org.activeOrganizationId}:${permissions.permissions.length}'),
-      providers: [
-        BlocProvider(
-          create: (context) => DashboardCubit(
-            context.read<DashboardRepository>(),
-            orgId: org.orgId,
-            uid: org.uid!,
-            permissions: permissions,
-          ),
-        ),
-        BlocProvider(
-          create: (context) => MeetingListCubit(
-            context.read<MeetingRepository>(),
-            orgId: org.orgId,
-            uid: org.uid!,
-            canViewAll: canViewAll,
-            limit: 5,
-          ),
-        ),
-      ],
-      child: const _DashboardView(),
+    return _DashboardView(
+      orgId: org.orgId,
+      uid: org.uid ?? '',
+      permissions: org.permissions,
+      canViewAll: canViewAllMeetings(org),
     );
   }
 }
 
-class _DashboardView extends StatelessWidget {
-  const _DashboardView();
+class _DashboardView extends StatefulWidget {
+  const _DashboardView({
+    required this.orgId,
+    required this.uid,
+    required this.permissions,
+    required this.canViewAll,
+  });
+
+  final String orgId;
+  final String uid;
+  final PermissionSet permissions;
+  final bool canViewAll;
+
+  @override
+  State<_DashboardView> createState() => _DashboardViewState();
+}
+
+class _DashboardViewState extends State<_DashboardView> {
+  late Stream<DashboardStats> _statsStream;
+  late Stream<List<Meeting>> _meetingsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _initStreams();
+  }
+
+  @override
+  void didUpdateWidget(covariant _DashboardView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.orgId != widget.orgId ||
+        oldWidget.uid != widget.uid ||
+        oldWidget.canViewAll != widget.canViewAll ||
+        oldWidget.permissions.permissions.length != widget.permissions.permissions.length) {
+      _initStreams();
+    }
+  }
+
+  void _initStreams() {
+    _statsStream = context.read<DashboardRepository>().watchStats(
+          orgId: widget.orgId,
+          uid: widget.uid,
+          permissions: widget.permissions,
+        );
+    _meetingsStream = context.read<MeetingRepository>().watchMeetings(
+          orgId: widget.orgId,
+          uid: widget.uid,
+          canViewAll: widget.canViewAll,
+          limit: 5,
+        );
+  }
+
+  Future<void> _refresh() async {
+    SqlSyncBus.instance.notifyChannels(const ['dashboard', 'leads', 'projects', 'team', 'meetings']);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -94,7 +127,7 @@ class _DashboardView extends StatelessWidget {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () => context.read<DashboardCubit>().refresh(),
+        onRefresh: _refresh,
         child: ContentWidth(
           maxWidth: 900,
           child: ListView(
@@ -106,11 +139,19 @@ class _DashboardView extends StatelessWidget {
               else
                 _Greeting(text: 'Hello, ${name.split(' ').first}'),
               const SizedBox(height: AppSpacing.lg),
-              BlocBuilder<DashboardCubit, ViewState<DashboardStats>>(
-                builder: (context, state) => switch (state) {
-                  ViewLoading() => const SizedBox(height: 88, child: LoadingView()),
-                  ViewFailure(:final error) => ErrorView(error: error, onRetry: context.read<DashboardCubit>().refresh),
-                  ViewData(data: final stats) => _StatsRow(stats: stats),
+              StreamBuilder<DashboardStats>(
+                stream: _statsStream,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError && !snapshot.hasData) {
+                    return ErrorView(
+                      error: snapshot.error!,
+                      onRetry: () => SqlSyncBus.instance.notify('dashboard'),
+                    );
+                  }
+                  if (!snapshot.hasData) {
+                    return const SizedBox(height: 88, child: LoadingView());
+                  }
+                  return _StatsRow(stats: snapshot.data!);
                 },
               ),
               const SizedBox(height: AppSpacing.lg),
@@ -118,29 +159,39 @@ class _DashboardView extends StatelessWidget {
                 'Recent meetings',
                 trailing: TextButton(onPressed: () => context.go(AppRoutes.meetings), child: const Text('View all')),
               ),
-              BlocBuilder<MeetingListCubit, ViewState<List<Meeting>>>(
-                builder: (context, state) => ViewStateView<List<Meeting>>(
-                  state: state,
-                  onRetry: context.read<MeetingListCubit>().retry,
-                  data: (meetings) => meetings.isEmpty
-                      ? EmptyState(
-                          icon: Icons.graphic_eq,
-                          title: 'No meetings yet',
-                          message: canRecord
-                              ? 'Type a meeting name above and tap Start.'
-                              : 'Meetings recorded by your team will appear here.',
-                          compact: true,
-                        )
-                      : Column(
-                          children: [
-                            for (final m in meetings)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: RepaintBoundary(child: MeetingTile(meeting: m)),
-                              ),
-                          ],
+              StreamBuilder<List<Meeting>>(
+                stream: _meetingsStream,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError && !snapshot.hasData) {
+                    return ErrorView(
+                      error: snapshot.error!,
+                      onRetry: () => SqlSyncBus.instance.notify('meetings'),
+                    );
+                  }
+                  if (!snapshot.hasData) {
+                    return const SizedBox(height: 120, child: LoadingView());
+                  }
+                  final meetings = snapshot.data!;
+                  if (meetings.isEmpty) {
+                    return EmptyState(
+                      icon: Icons.graphic_eq,
+                      title: 'No meetings yet',
+                      message: canRecord
+                          ? 'Type a meeting name above and tap Start.'
+                          : 'Meetings recorded by your team will appear here.',
+                      compact: true,
+                    );
+                  }
+                  return Column(
+                    children: [
+                      for (final m in meetings)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: RepaintBoundary(child: MeetingTile(meeting: m)),
                         ),
-                ),
+                    ],
+                  );
+                },
               ),
             ],
           ),

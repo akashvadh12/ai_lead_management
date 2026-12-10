@@ -22,7 +22,7 @@ const RESUME_CATCHUP_MS = 25_000;
 export function useRealtimeSync(uid: string | null, activeOrgId: string | null): void {
   const activeOrgIdRef = useRef<string | null>(activeOrgId);
   const prevDocRef = useRef<SyncSignalDoc | null>(null);
-  const lastActivityRef = useRef<number>(Date.now());
+  const lastActivityRef = useRef<number>(0);
   const timerRef = useRef<number | null>(null);
   const pendingChannelsRef = useRef<Set<RealtimeChannel>>(new Set());
 
@@ -32,6 +32,7 @@ export function useRealtimeSync(uid: string | null, activeOrgId: string | null):
 
   useEffect(() => {
     prevDocRef.current = null;
+    lastActivityRef.current = Date.now();
     pendingChannelsRef.current.clear();
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);

@@ -17,6 +17,15 @@ class PlanRepository {
         : const [];
   }
 
+  Stream<List<ProjectPlan>> watchProjectPlans(String orgId, String projectId) =>
+      watchSql(() => listProjectPlans(orgId, projectId), const ['plans', 'projects']);
+
+  Stream<List<ProjectPlan>> watchOrgPlans(String orgId) =>
+      watchSql(() => listOrgPlans(orgId), const ['plans', 'projects']);
+
+  Stream<ProjectPlan> watchPlan(String orgId, String projectId, String planId) =>
+      watchSql(() => getPlan(orgId, projectId, planId), const ['plans']);
+
   Future<List<ProjectPlan>> listProjectPlans(String orgId, String projectId) async =>
       _items(await _api.get(_base(orgId, projectId)));
 

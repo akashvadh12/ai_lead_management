@@ -4,7 +4,8 @@ import { ArrowUpRight, Pencil, Plus, RotateCcw } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
-import { RemoteUpdateBanner, useRemoteEntityConflict } from '@/components/briefly/RemoteUpdateBanner';
+import { RemoteUpdateBanner } from '@/components/briefly/RemoteUpdateBanner';
+import { useRemoteEntityConflict } from '@/hooks/useRemoteEntityConflict';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';

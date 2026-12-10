@@ -8,6 +8,7 @@ import '../../../app/theme/neo.dart';
 import '../../../core/state/view_state.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/remote_update_banner.dart';
 import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../leads/data/lead_repository.dart';
@@ -91,8 +92,53 @@ class _ProjectFormState extends State<_ProjectForm> {
   late final Stream<List<Lead>> _leadsStream;
   late final Set<String> _selectedLeadIds;
   List<Lead> _allLeads = const [];
+  bool _dirty = false;
+  bool _hasRemoteUpdate = false;
+  bool _suppressDirty = false;
 
   bool get _isEdit => widget.project != null;
+
+  @override
+  void didUpdateWidget(covariant _ProjectForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.project;
+    final prev = oldWidget.project;
+    if (next == null || prev == null || next == prev) return;
+    if (!_dirty) {
+      _applyProject(next);
+    } else {
+      setState(() => _hasRemoteUpdate = true);
+    }
+  }
+
+  void _applyProject(Project project) {
+    final nextInput = ProjectInput.fromProject(project);
+    _suppressDirty = true;
+    _name.text = nextInput.name;
+    _description.text = nextInput.description;
+    _objectives.text = nextInput.objectives;
+    _scope.text = nextInput.scope;
+    _deliverables.text = nextInput.deliverables;
+    _budget.text = nextInput.budget?.toString() ?? '';
+    _currency.text = nextInput.currency;
+    _timeline.text = nextInput.timeline;
+    _technologies.text = nextInput.technologies.join(', ');
+    _suppressDirty = false;
+    setState(() {
+      _category = nextInput.category;
+      _status = nextInput.status;
+      _selectedLeadIds
+        ..clear()
+        ..addAll(nextInput.leadIds);
+      _dirty = false;
+      _hasRemoteUpdate = false;
+    });
+  }
+
+  void _markDirty() {
+    if (_suppressDirty || _dirty) return;
+    setState(() => _dirty = true);
+  }
 
   @override
   void initState() {
@@ -125,6 +171,7 @@ class _ProjectFormState extends State<_ProjectForm> {
         _selectedLeadIds
           ..clear()
           ..addAll(picked);
+        _dirty = true;
       });
     }
   }
@@ -195,12 +242,21 @@ class _ProjectFormState extends State<_ProjectForm> {
       ),
       body: Form(
         key: _formKey,
+        onChanged: _markDirty,
         child: ContentWidth(
           maxWidth: AppSizes.formMaxWidth,
           child: ListView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: scrollPadding(context, AppSpacing.pagePadding),
             children: [
+              RemoteUpdateBanner(
+                visible: _isEdit && _hasRemoteUpdate,
+                message: 'This project was updated on another device.',
+                onRefresh: () {
+                  final current = widget.project;
+                  if (current != null) _applyProject(current);
+                },
+              ),
               NeoCard(
                 padding: const EdgeInsets.all(16),
                 child: StreamBuilder<List<Lead>>(
