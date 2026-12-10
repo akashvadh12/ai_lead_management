@@ -1,4 +1,5 @@
 import 'server-only';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuthContext } from '../auth/context.ts';
 import { requireOrgMembership, requireOrgPermission } from '../authorization/tenant.ts';
@@ -76,33 +77,71 @@ export async function transcribeMeeting(
       language,
     });
 
-    const transcripts: Record<string, TranscriptData & { language: string }> = {};
     const primaryKey = language === 'auto' ? 'en' : language;
-    transcripts[primaryKey] = { ...transcript, language: primaryKey };
+    const transcriptRows: Array<{
+      meetingId: string;
+      organizationId: string;
+      language: string;
+      isPrimary: boolean;
+      transcript: TranscriptData & { language: string };
+      provider: string;
+      model: string;
+    }> = [
+      {
+        meetingId,
+        organizationId,
+        language: primaryKey,
+        isPrimary: true,
+        transcript: { ...transcript, language: primaryKey },
+        provider: cfg.provider,
+        model: cfg.transcriptionModel,
+      },
+    ];
+
     for (const target of input.languages) {
       if (target === primaryKey || !transcript.segments.length) continue;
-      const segments = await convertTranscriptLanguageServer({ cfg, segments: transcript.segments, targetLanguage: target });
-      transcripts[target] = {
+      const segments = await convertTranscriptLanguageServer({
+        cfg,
+        segments: transcript.segments,
+        targetLanguage: target,
+      });
+      transcriptRows.push({
+        meetingId,
+        organizationId,
         language: target,
-        speakers: transcript.speakers,
-        segments,
-        fullText: segments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join('\n'),
-      };
+        isPrimary: false,
+        transcript: {
+          language: target,
+          speakers: transcript.speakers,
+          segments,
+          fullText: segments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join('\n'),
+        },
+        provider: cfg.provider,
+        model: cfg.transcriptionModel,
+      });
     }
 
     await gqlWrite(
-      `mutation ServerSaveTranscript($id: UUID!, $t: String!, $ts: String!, $model: String, $provider: String!, $uid: String!) {
-        meeting_update(id: $id, data: {
-          transcriptJson: $t transcriptsJson: $ts transcriptionModel: $model provider: $provider
-          status: "transcribed" errorMessage: "" updatedBy: $uid updatedAt_expr: "request.time"
-        })
+      `mutation ServerSaveTranscriptsTx(
+        $id: UUID!
+        $rows: [MeetingTranscript_Data!]!
+        $uid: String!
+      ) @transaction {
+        meetingTranscript_deleteMany(where: { meetingId: { eq: $id } })
+        meetingTranscript_insertMany(data: $rows)
+        meeting_update(
+          id: $id
+          data: {
+            status: "transcribed"
+            errorMessage: ""
+            updatedByUid: $uid
+            updatedAt_expr: "request.time"
+          }
+        )
       }`,
       {
         id: meetingId,
-        t: JSON.stringify(transcript),
-        ts: JSON.stringify(transcripts),
-        model: cfg.transcriptionModel,
-        provider: cfg.provider,
+        rows: transcriptRows,
         uid: ctx.uid,
       },
     );
@@ -112,8 +151,7 @@ export async function transcribeMeeting(
       entityId: meetingId,
       leadId: meeting.leadId,
       projectId: meeting.projectId,
-      actorId: ctx.uid,
-      actorName: ctx.name,
+      actorUid: ctx.uid,
       summary: `${ctx.name} generated the transcript for "${meeting.title}"`,
     });
   } catch (err) {
@@ -142,7 +180,9 @@ export async function analyzeMeeting(
 
   let project: { name: string; description: string; overview: string } | null = null;
   if (meeting.projectId) {
-    const res = await gqlRead<{ project: { organizationId: string; name: string; description: string; overview: string } | null }>(
+    const res = await gqlRead<{
+      project: { organizationId: string; name: string; description: string; overview: string } | null;
+    }>(
       `query ServerAnalyzeProject($id: UUID!) { project(id: $id) { organizationId name description overview } }`,
       { id: meeting.projectId },
     );
@@ -164,20 +204,51 @@ export async function analyzeMeeting(
       },
     });
 
-    const saved = await gqlWrite<{ aiAnalysis_insert: { id: string } }>(
-      `mutation ServerInsertMeetingAnalysis(
-        $orgId: UUID! $leadId: UUID $projectId: UUID $meetingId: UUID! $title: String! $sourceType: String!
-        $sourceFileName: String! $language: String! $provider: String! $txModel: String $axModel: String!
-        $transcriptJson: String! $analysisJson: String! $uid: String! $name: String!
-      ) {
+    const analysisId = randomUUID();
+    await gqlWrite(
+      `mutation ServerSaveMeetingAnalysisTx(
+        $analysisId: UUID!
+        $orgId: UUID!
+        $leadId: UUID
+        $projectId: UUID
+        $meetingId: UUID!
+        $title: String!
+        $sourceType: String!
+        $sourceFileName: String!
+        $language: String!
+        $provider: String!
+        $txModel: String
+        $axModel: String!
+        $analysis: Any!
+        $summary: String!
+        $uid: String!
+      ) @transaction {
         aiAnalysis_insert(data: {
-          organizationId: $orgId leadId: $leadId projectId: $projectId meetingId: $meetingId title: $title
-          sourceType: $sourceType sourceFileName: $sourceFileName language: $language provider: $provider
-          transcriptionModel: $txModel analysisModel: $axModel transcriptJson: $transcriptJson
-          analysisJson: $analysisJson createdBy: $uid createdByName: $name
+          id: $analysisId
+          organizationId: $orgId
+          leadId: $leadId
+          projectId: $projectId
+          meetingId: $meetingId
+          title: $title
+          sourceType: $sourceType
+          sourceFileName: $sourceFileName
+          language: $language
+          provider: $provider
+          transcriptionModel: $txModel
+          analysisModel: $axModel
+          analysis: $analysis
+          createdByUid: $uid
+        })
+        meeting_update(id: $meetingId, data: {
+          summary: $summary
+          status: "completed"
+          errorMessage: ""
+          updatedByUid: $uid
+          updatedAt_expr: "request.time"
         })
       }`,
       {
+        analysisId,
         orgId: organizationId,
         leadId: meeting.leadId,
         projectId: project ? meeting.projectId : null,
@@ -189,37 +260,19 @@ export async function analyzeMeeting(
         provider: cfg.provider,
         txModel: meeting.transcriptionModel,
         axModel: cfg.analysisModel,
-        transcriptJson: JSON.stringify(transcript),
-        analysisJson: JSON.stringify(analysis),
+        analysis,
+        summary: String(analysis.summary ?? '').slice(0, 4000),
         uid: ctx.uid,
-        name: ctx.name,
       },
     );
 
-    await gqlWrite(
-      `mutation ServerSaveAnalysis($id: UUID!, $a: String!, $summary: String!, $analysisId: UUID!, $model: String!, $uid: String!) {
-        meeting_update(id: $id, data: {
-          analysisJson: $a summary: $summary analysisId: $analysisId analysisModel: $model
-          status: "completed" errorMessage: "" updatedBy: $uid updatedAt_expr: "request.time"
-        })
-      }`,
-      {
-        id: meetingId,
-        a: JSON.stringify(analysis),
-        summary: String(analysis.summary ?? '').slice(0, 4000),
-        analysisId: saved.aiAnalysis_insert.id,
-        model: cfg.analysisModel,
-        uid: ctx.uid,
-      },
-    );
     await recordActivity(organizationId, {
       action: 'meeting.analyzed',
       entityType: 'analysis',
-      entityId: saved.aiAnalysis_insert.id,
+      entityId: analysisId,
       leadId: meeting.leadId,
       projectId: meeting.projectId,
-      actorId: ctx.uid,
-      actorName: ctx.name,
+      actorUid: ctx.uid,
       summary: `${ctx.name} generated the analysis for "${meeting.title}"`,
     });
   } catch (err) {
@@ -241,23 +294,33 @@ export async function sendMeetingAnalysis(
   const analysis = meeting.analysis as Record<string, unknown> | null;
   if (!analysis) throw new ApiError(400, 'BAD_REQUEST', 'This session has no analysis yet.');
 
-  let team: string[] = [meeting.createdBy];
+  let team: string[] = [meeting.createdBy].filter(Boolean);
   if (meeting.projectId) {
-    const res = await gqlRead<{ project: { organizationId: string; assignedTeamJson: string; createdBy: string } | null }>(
-      `query ServerSendAnalysisProject($id: UUID!) { project(id: $id) { organizationId assignedTeamJson createdBy } }`,
+    const res = await gqlRead<{
+      project: {
+        organizationId: string;
+        createdByUid: string | null;
+        projectMembers_on_project: Array<{ userUid: string }>;
+      } | null;
+    }>(
+      `query ServerSendAnalysisProject($id: UUID!) {
+        project(id: $id) {
+          organizationId
+          createdByUid
+          projectMembers_on_project { userUid }
+        }
+      }`,
       { id: meeting.projectId },
     );
     if (res.project?.organizationId === organizationId) {
-      let assigned: unknown[] = [];
-      try {
-        assigned = JSON.parse(res.project.assignedTeamJson || '[]');
-      } catch {
-        assigned = [];
-      }
-      const uids = assigned
-        .map((a) => (typeof a === 'string' ? a : (a as { userId?: string })?.userId ?? ''))
-        .filter(Boolean);
-      team = Array.from(new Set([...uids, res.project.createdBy, meeting.createdBy]));
+      const uids = (res.project.projectMembers_on_project ?? []).map((m) => m.userUid).filter(Boolean);
+      team = Array.from(
+        new Set([
+          ...uids,
+          ...(res.project.createdByUid ? [res.project.createdByUid] : []),
+          ...(meeting.createdBy ? [meeting.createdBy] : []),
+        ]),
+      );
     }
   }
   const recipients = await resolveProjectRecipients(organizationId, team, input);
@@ -279,8 +342,7 @@ export async function sendMeetingAnalysis(
     entityType: 'analysis',
     entityId: meeting.analysisId ?? meetingId,
     projectId: meeting.projectId,
-    actorId: ctx.uid,
-    actorName: ctx.name,
+    actorUid: ctx.uid,
     summary: `${ctx.name} sent the analysis of "${meeting.title}" to ${recipients.length} member(s)`,
   });
   return delivery;
@@ -293,7 +355,7 @@ function errMsg(err: unknown): string {
 async function setStatus(meetingId: string, status: string, errorMessage: string, uid: string) {
   await gqlWrite(
     `mutation ServerSetMeetingStatus($id: UUID!, $status: String!, $msg: String!, $uid: String!) {
-      meeting_update(id: $id, data: { status: $status, errorMessage: $msg, updatedBy: $uid, updatedAt_expr: "request.time" })
+      meeting_update(id: $id, data: { status: $status, errorMessage: $msg, updatedByUid: $uid, updatedAt_expr: "request.time" })
     }`,
     { id: meetingId, status, msg: errorMessage, uid },
   );

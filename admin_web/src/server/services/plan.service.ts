@@ -1,4 +1,5 @@
 import 'server-only';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuthContext } from '../auth/context.ts';
 import { requireOrgMembership, requireOrgPermission } from '../authorization/tenant.ts';
@@ -37,11 +38,18 @@ export const sendPlanSchema = z.object({
   message: z.string().trim().max(2000).optional().default(''),
 });
 
-const PLAN_FIELDS = `id organizationId projectId version title summary status planJson sourceMeetingIdsJson
-  sourceAnalysisIdsJson instructions provider model generatedBy parentPlanId lastSentAt
-  createdBy createdByName createdAt updatedBy updatedAt`;
-const PLAN_LIST_FIELDS = `id organizationId projectId version title summary status provider model generatedBy
-  parentPlanId lastSentAt createdBy createdByName createdAt updatedAt`;
+const PLAN_FIELDS = `
+  id organizationId projectId version title summary status plan
+  instructions provider model generatedBy parentPlanId lastSentAt
+  createdByUid createdBy { name } createdAt updatedByUid updatedAt
+  projectPlanMeetings_on_plan { meetingId }
+  projectPlanAnalyses_on_plan { analysisId }
+`;
+
+const PLAN_LIST_FIELDS = `
+  id organizationId projectId version title summary status provider model generatedBy
+  parentPlanId lastSentAt createdByUid createdBy { name } createdAt updatedAt
+`;
 
 interface SqlPlan {
   id: string;
@@ -51,31 +59,22 @@ interface SqlPlan {
   title: string;
   summary: string;
   status: string;
-  planJson?: string;
-  sourceMeetingIdsJson?: string;
-  sourceAnalysisIdsJson?: string;
+  plan?: unknown;
   instructions?: string;
   provider: string;
   model: string;
   generatedBy: string;
   parentPlanId: string | null;
   lastSentAt: string | null;
-  createdBy: string;
-  createdByName: string;
+  createdByUid: string | null;
+  createdBy?: { name: string } | null;
   createdAt: string;
-  updatedBy?: string;
+  updatedByUid?: string | null;
   updatedAt: string;
   project?: { name: string } | null;
+  projectPlanMeetings_on_plan?: Array<{ meetingId: string }> | null;
+  projectPlanAnalyses_on_plan?: Array<{ analysisId: string }> | null;
 }
-
-const parse = <T>(raw: string | undefined | null, fallback: T): T => {
-  if (!raw) return fallback;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-};
 
 export function serializePlan(row: SqlPlan): ProjectPlanRecord {
   return {
@@ -87,19 +86,19 @@ export function serializePlan(row: SqlPlan): ProjectPlanRecord {
     title: row.title,
     summary: row.summary,
     status: row.status,
-    plan: row.planJson ? normalizeProjectPlan(parse(row.planJson, {}), row.title) : null,
-    sourceMeetingIds: parse<string[]>(row.sourceMeetingIdsJson, []),
-    sourceAnalysisIds: parse<string[]>(row.sourceAnalysisIdsJson, []),
+    plan: row.plan ? normalizeProjectPlan(row.plan, row.title) : null,
+    sourceMeetingIds: (row.projectPlanMeetings_on_plan ?? []).map((m) => m.meetingId),
+    sourceAnalysisIds: (row.projectPlanAnalyses_on_plan ?? []).map((a) => a.analysisId),
     instructions: row.instructions ?? '',
     provider: row.provider,
     model: row.model,
     generatedBy: row.generatedBy,
     parentPlanId: row.parentPlanId,
     lastSentAt: row.lastSentAt,
-    createdBy: row.createdBy,
-    createdByName: row.createdByName,
+    createdBy: row.createdByUid ?? '',
+    createdByName: row.createdBy?.name ?? '',
     createdAt: row.createdAt,
-    updatedBy: row.updatedBy,
+    updatedBy: row.updatedByUid ?? undefined,
     updatedAt: row.updatedAt,
   };
 }
@@ -169,39 +168,79 @@ async function insertPlan(opts: {
   generatedBy: 'ai' | 'manual';
   parentPlanId: string | null;
 }): Promise<string> {
+  const planId = randomUUID();
   const version = await nextVersion(opts.projectId);
-  const res = await gqlWrite<{ projectPlan_insert: { id: string } }>(
-    `mutation ServerInsertPlan(
-      $orgId: UUID! $projectId: UUID! $version: Int! $title: String! $summary: String! $planJson: String!
-      $meetingIds: String! $analysisIds: String! $instructions: String! $provider: String! $model: String!
-      $generatedBy: String! $parentPlanId: UUID $uid: String! $name: String!
-    ) {
+  const uniqueMeetingIds = Array.from(new Set(opts.meetingIds.filter(Boolean)));
+  const uniqueAnalysisIds = Array.from(new Set(opts.analysisIds.filter(Boolean)));
+
+  const extraVarDecls: string[] = [];
+  const extraOps: string[] = [];
+  const vars: Record<string, unknown> = {
+    id: planId,
+    orgId: opts.organizationId,
+    projectId: opts.projectId,
+    version,
+    title: opts.plan.title.slice(0, 200),
+    summary: opts.plan.summary.slice(0, 4000),
+    plan: opts.plan,
+    instructions: opts.instructions,
+    provider: opts.provider,
+    model: opts.model,
+    generatedBy: opts.generatedBy,
+    parentPlanId: opts.parentPlanId,
+    uid: opts.ctx.uid,
+  };
+
+  if (uniqueMeetingIds.length > 0) {
+    extraVarDecls.push('$meetingLinks: [ProjectPlanMeeting_Data!]!');
+    extraOps.push('projectPlanMeeting_insertMany(data: $meetingLinks)');
+    vars.meetingLinks = uniqueMeetingIds.map((meetingId) => ({ planId, meetingId }));
+  }
+  if (uniqueAnalysisIds.length > 0) {
+    extraVarDecls.push('$analysisLinks: [ProjectPlanAnalysis_Data!]!');
+    extraOps.push('projectPlanAnalysis_insertMany(data: $analysisLinks)');
+    vars.analysisLinks = uniqueAnalysisIds.map((analysisId) => ({ planId, analysisId }));
+  }
+
+  await gqlWrite(
+    `mutation ServerInsertPlanTx(
+      $id: UUID!
+      $orgId: UUID!
+      $projectId: UUID!
+      $version: Int!
+      $title: String!
+      $summary: String!
+      $plan: Any!
+      $instructions: String!
+      $provider: String!
+      $model: String!
+      $generatedBy: String!
+      $parentPlanId: UUID
+      $uid: String!
+      ${extraVarDecls.join('\n      ')}
+    ) @transaction {
       projectPlan_insert(data: {
-        organizationId: $orgId projectId: $projectId version: $version title: $title summary: $summary
-        status: "draft" planJson: $planJson sourceMeetingIdsJson: $meetingIds sourceAnalysisIdsJson: $analysisIds
-        instructions: $instructions provider: $provider model: $model generatedBy: $generatedBy
-        parentPlanId: $parentPlanId createdBy: $uid createdByName: $name updatedBy: $uid
+        id: $id
+        organizationId: $orgId
+        projectId: $projectId
+        version: $version
+        title: $title
+        summary: $summary
+        status: "draft"
+        plan: $plan
+        instructions: $instructions
+        provider: $provider
+        model: $model
+        generatedBy: $generatedBy
+        parentPlanId: $parentPlanId
+        createdByUid: $uid
+        updatedByUid: $uid
       })
+      ${extraOps.join('\n      ')}
     }`,
-    {
-      orgId: opts.organizationId,
-      projectId: opts.projectId,
-      version,
-      title: opts.plan.title.slice(0, 200),
-      summary: opts.plan.summary.slice(0, 4000),
-      planJson: JSON.stringify(opts.plan),
-      meetingIds: JSON.stringify(opts.meetingIds),
-      analysisIds: JSON.stringify(opts.analysisIds),
-      instructions: opts.instructions,
-      provider: opts.provider,
-      model: opts.model,
-      generatedBy: opts.generatedBy,
-      parentPlanId: opts.parentPlanId,
-      uid: opts.ctx.uid,
-      name: opts.ctx.name,
-    },
+    vars,
   );
-  return res.projectPlan_insert.id;
+  return planId;
 }
 
 export async function generateProjectPlan(
@@ -213,27 +252,44 @@ export async function generateProjectPlan(
   await requireOrgPermission(ctx, organizationId, 'projects.update');
   const project = await getProjectDetail(ctx, organizationId, projectId);
 
-  // Inputs: saved project analyses + analyses stored on the project's meetings.
+  // Inputs: saved project analyses + latest analyses linked to the project's meetings.
   const meetingsRes = await gqlRead<{
-    meetings: Array<{ id: string; title: string; analysisId: string | null; analysisJson: string | null; createdAt: string }>;
+    meetings: Array<{
+      id: string;
+      title: string;
+      createdAt: string;
+      aiAnalyses_on_meeting: Array<{ id: string; analysis: unknown }>;
+    }>;
   }>(
     `query ServerPlanMeetings($orgId: UUID!, $projectId: UUID!) {
       meetings(where: { organizationId: { eq: $orgId }, projectId: { eq: $projectId } }, orderBy: [{ createdAt: DESC }], limit: 100) {
-        id title analysisId analysisJson createdAt
+        id
+        title
+        createdAt
+        aiAnalyses_on_meeting(orderBy: [{ createdAt: DESC }], limit: 1) {
+          id
+          analysis
+        }
       }
     }`,
     { orgId: organizationId, projectId },
   );
-  let meetings = (meetingsRes.meetings ?? []).filter((m) => m.analysisJson);
+  let meetings = (meetingsRes.meetings ?? []).filter((m) => m.aiAnalyses_on_meeting?.[0]?.analysis != null);
   if (input.meetingIds?.length) meetings = meetings.filter((m) => input.meetingIds!.includes(m.id));
 
-  const fromMeetings = meetings.map((m) => ({ title: m.title, createdAt: m.createdAt, analysis: parse(m.analysisJson, {}) }));
-  const linkedAnalysisIds = new Set(meetings.map((m) => m.analysisId).filter(Boolean));
+  const fromMeetings = meetings.map((m) => ({
+    title: m.title,
+    createdAt: m.createdAt,
+    analysis: m.aiAnalyses_on_meeting[0]!.analysis,
+  }));
+  const linkedAnalysisIds = new Set(
+    meetings.map((m) => m.aiAnalyses_on_meeting[0]?.id).filter((id): id is string => Boolean(id)),
+  );
   const fromAnalyses = input.meetingIds?.length
     ? []
     : project.analyses
-        .filter((a) => !linkedAnalysisIds.has(a.id))
-        .map((a) => ({ title: a.title, createdAt: a.createdAt, analysis: parse(a.analysisJson, {}) }));
+        .filter((a) => !linkedAnalysisIds.has(a.id) && a.analysis != null)
+        .map((a) => ({ title: a.title, createdAt: a.createdAt, analysis: a.analysis }));
   const analyses = [...fromMeetings, ...fromAnalyses].slice(0, 40);
 
   if (!analyses.length && !project.overview && !project.description) {
@@ -248,19 +304,25 @@ export async function generateProjectPlan(
   let parentPlanId: string | null = null;
   if (input.reviseFromPlanId) {
     const prev = await loadPlanRow(organizationId, projectId, input.reviseFromPlanId);
-    previousPlan = parse(prev.planJson, null);
+    previousPlan = prev.plan ?? null;
     parentPlanId = prev.id;
   }
 
-  const team = await gqlRead<{ organizationMembers: Array<{ userUid: string; name: string; role: string }> }>(
+  const team = await gqlRead<{
+    organizationMembers: Array<{ userUid: string; role: string; user: { name: string } | null }>;
+  }>(
     `query ServerPlanTeam($orgId: UUID!) {
-      organizationMembers(where: { organizationId: { eq: $orgId }, status: { eq: "active" } }) { userUid name role }
+      organizationMembers(where: { organizationId: { eq: $orgId }, status: { eq: "active" } }) {
+        userUid
+        role
+        user { name }
+      }
     }`,
     { orgId: organizationId },
   );
   const teamMembers = (team.organizationMembers ?? [])
     .filter((m) => project.assignedTeam.includes(m.userUid))
-    .map((m) => ({ name: m.name, role: m.role }));
+    .map((m) => ({ name: m.user?.name ?? '', role: m.role }));
 
   const cfg = await resolveServerAiConfigForUser(ctx.uid);
   const { plan, model } = await generateProjectPlanServer({
@@ -309,8 +371,7 @@ export async function generateProjectPlan(
     entityId: planId,
     leadId: project.leadId,
     projectId,
-    actorId: ctx.uid,
-    actorName: ctx.name,
+    actorUid: ctx.uid,
     summary: `${ctx.name} generated a project plan for ${project.name}`,
   });
 
@@ -329,14 +390,17 @@ export async function updatePlan(
   const current = await loadPlanRow(organizationId, projectId, planId);
 
   if (input.plan) {
-    const plan = normalizeProjectPlan({ ...input.plan, ...(input.title ? { title: input.title } : {}) }, current.title);
+    const plan = normalizeProjectPlan(
+      { ...input.plan, ...(input.title ? { title: input.title } : {}) },
+      current.title,
+    );
     const newId = await insertPlan({
       ctx,
       organizationId,
       projectId,
       plan,
-      meetingIds: parse(current.sourceMeetingIdsJson, []),
-      analysisIds: parse(current.sourceAnalysisIdsJson, []),
+      meetingIds: (current.projectPlanMeetings_on_plan ?? []).map((m) => m.meetingId),
+      analysisIds: (current.projectPlanAnalyses_on_plan ?? []).map((a) => a.analysisId),
       instructions: current.instructions ?? '',
       provider: current.provider,
       model: current.model,
@@ -349,8 +413,7 @@ export async function updatePlan(
       entityId: newId,
       leadId: project.leadId,
       projectId,
-      actorId: ctx.uid,
-      actorName: ctx.name,
+      actorUid: ctx.uid,
       summary: `${ctx.name} edited the plan for ${project.name} (new version)`,
     });
     return getPlan(ctx, organizationId, projectId, newId);
@@ -358,7 +421,7 @@ export async function updatePlan(
 
   await gqlWrite(
     `mutation ServerUpdatePlanMeta($id: UUID!, $status: String, $title: String, $uid: String!) {
-      projectPlan_update(id: $id, data: { status: $status, title: $title, updatedBy: $uid, updatedAt_expr: "request.time" })
+      projectPlan_update(id: $id, data: { status: $status, title: $title, updatedByUid: $uid, updatedAt_expr: "request.time" })
     }`,
     { id: planId, status: input.status ?? undefined, title: input.title ?? undefined, uid: ctx.uid },
   );
@@ -382,7 +445,7 @@ export async function sendPlan(
 
   const recipients = await resolveProjectRecipients(
     organizationId,
-    Array.from(new Set([...project.assignedTeam, project.createdBy])),
+    Array.from(new Set([...project.assignedTeam, project.createdBy].filter(Boolean))),
     input,
   );
   const subject = `[Briefly AI] ${project.name}: ${record.title} (v${record.version})`;
@@ -407,7 +470,7 @@ export async function sendPlan(
 
   await gqlWrite(
     `mutation ServerMarkPlanSent($id: UUID!, $at: Timestamp!, $uid: String!) {
-      projectPlan_update(id: $id, data: { status: "sent", lastSentAt: $at, updatedBy: $uid, updatedAt_expr: "request.time" })
+      projectPlan_update(id: $id, data: { status: "sent", lastSentAt: $at, updatedByUid: $uid, updatedAt_expr: "request.time" })
     }`,
     { id: planId, at: delivery.sentAt, uid: ctx.uid },
   );
@@ -417,8 +480,7 @@ export async function sendPlan(
     entityId: planId,
     leadId: project.leadId,
     projectId,
-    actorId: ctx.uid,
-    actorName: ctx.name,
+    actorUid: ctx.uid,
     summary: `${ctx.name} sent plan v${record.version} of ${project.name} to ${recipients.length} member(s)`,
   });
   return delivery;

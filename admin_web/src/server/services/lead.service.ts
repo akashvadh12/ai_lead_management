@@ -5,6 +5,12 @@ import { requireOrgPermission } from '../authorization/tenant.ts';
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { recordActivity } from './activity.service.ts';
+import {
+  hydrateLeadDto,
+  hydrateLeadNoteDto,
+  type RawLeadNoteRow,
+  type RawLeadRow,
+} from './hydration.ts';
 
 export const createLeadSchema = z.object({
   name: z.string().trim().min(1).max(160),
@@ -43,40 +49,32 @@ export const createLeadNoteSchema = z.object({
   content: z.string().trim().min(1).max(4000),
 });
 
-interface SqlLead {
-  id: string;
-  organizationId: string;
-  name: string;
-  companyName: string;
-  contactPerson: string;
-  email: string;
-  phone: string;
-  whatsapp: string;
-  source: string;
-  status: string;
-  priority: string;
-  assignedToUid: string | null;
-  assignedToName: string | null;
-  description: string;
-  tagsJson: string;
-  archived: boolean;
-  lastContactedAt: string | null;
-  createdBy: string;
-  createdAt: string;
-  updatedBy: string;
-  updatedAt: string;
-}
-
-function serializeLead(row: SqlLead) {
-  let tags: string[] = [];
-  try {
-    const parsed = JSON.parse(row.tagsJson || '[]');
-    tags = Array.isArray(parsed) ? parsed.filter((t): t is string => typeof t === 'string') : [];
-  } catch {
-    tags = [];
+const LEAD_SELECT = `
+  id
+  organizationId
+  name
+  companyName
+  contactPerson
+  email
+  phone
+  whatsapp
+  source
+  status
+  priority
+  assignedToUid
+  assignedTo {
+    uid
+    name
   }
-  return { ...row, tags };
-}
+  description
+  tags
+  archived
+  lastContactedAt
+  createdByUid
+  createdAt
+  updatedByUid
+  updatedAt
+`;
 
 export async function listLeads(
   ctx: AuthContext,
@@ -88,7 +86,7 @@ export async function listLeads(
   const offset = Math.max(opts.offset ?? 0, 0);
   const archived = opts.archived ?? false;
 
-  const res = await gqlRead<{ leads: SqlLead[] }>(
+  const res = await gqlRead<{ leads: RawLeadRow[] }>(
     `query ServerListLeads($orgId: UUID!, $archived: Boolean!, $limit: Int!, $offset: Int!) {
       leads(
         where: { organizationId: { eq: $orgId }, archived: { eq: $archived } }
@@ -96,27 +94,7 @@ export async function listLeads(
         limit: $limit
         offset: $offset
       ) {
-        id
-        organizationId
-        name
-        companyName
-        contactPerson
-        email
-        phone
-        whatsapp
-        source
-        status
-        priority
-        assignedToUid
-        assignedToName
-        description
-        tagsJson
-        archived
-        lastContactedAt
-        createdBy
-        createdAt
-        updatedBy
-        updatedAt
+        ${LEAD_SELECT}
       }
     }`,
     { orgId: organizationId, archived, limit: limit + 1, offset },
@@ -129,7 +107,7 @@ export async function listLeads(
   if (opts.priority) rows = rows.filter((l) => l.priority === opts.priority);
 
   return {
-    items: rows.map(serializeLead),
+    items: rows.map(hydrateLeadDto),
     nextCursor: hasMore ? String(offset + limit) : null,
   };
 }
@@ -137,48 +115,23 @@ export async function listLeads(
 export async function getLeadDetail(ctx: AuthContext, organizationId: string, leadId: string) {
   await requireOrgPermission(ctx, organizationId, 'leads.view');
   const res = await gqlRead<{
-    lead: SqlLead | null;
-    leadNotes: Array<{
-      id: string;
-      organizationId: string;
-      leadId: string;
-      content: string;
-      authorId: string;
-      authorName: string;
-      createdAt: string;
-    }>;
+    lead: RawLeadRow | null;
+    leadNotes: RawLeadNoteRow[];
   }>(
     `query ServerGetLead($leadId: UUID!) {
       lead(id: $leadId) {
-        id
-        organizationId
-        name
-        companyName
-        contactPerson
-        email
-        phone
-        whatsapp
-        source
-        status
-        priority
-        assignedToUid
-        assignedToName
-        description
-        tagsJson
-        archived
-        lastContactedAt
-        createdBy
-        createdAt
-        updatedBy
-        updatedAt
+        ${LEAD_SELECT}
       }
       leadNotes(where: { leadId: { eq: $leadId } }, orderBy: [{ createdAt: DESC }]) {
         id
         organizationId
         leadId
         content
-        authorId
-        authorName
+        authorUid
+        author {
+          uid
+          name
+        }
         createdAt
       }
     }`,
@@ -189,8 +142,8 @@ export async function getLeadDetail(ctx: AuthContext, organizationId: string, le
     throw new ApiError(404, 'NOT_FOUND', 'Lead not found.');
   }
   return {
-    ...serializeLead(res.lead),
-    notes: res.leadNotes ?? [],
+    ...hydrateLeadDto(res.lead),
+    notes: (res.leadNotes ?? []).map(hydrateLeadNoteDto),
   };
 }
 
@@ -231,9 +184,8 @@ export async function createLead(
       $status: String!
       $priority: String!
       $assignedToUid: String
-      $assignedToName: String
       $description: String!
-      $tagsJson: String!
+      $tags: [String!]!
       $actorUid: String!
     ) {
       lead_insert(
@@ -249,12 +201,11 @@ export async function createLead(
           status: $status
           priority: $priority
           assignedToUid: $assignedToUid
-          assignedToName: $assignedToName
           description: $description
-          tagsJson: $tagsJson
+          tags: $tags
           archived: false
-          createdBy: $actorUid
-          updatedBy: $actorUid
+          createdByUid: $actorUid
+          updatedByUid: $actorUid
         }
       )
     }`,
@@ -269,10 +220,9 @@ export async function createLead(
       source: input.source,
       status: input.status,
       priority: input.priority,
-      assignedToUid: input.assignedToUid ?? null,
-      assignedToName: input.assignedToName ?? null,
+      assignedToUid: input.assignedToUid || null,
       description: input.description,
-      tagsJson: JSON.stringify(input.tags),
+      tags: input.tags,
       actorUid: ctx.uid,
     },
   );
@@ -283,8 +233,7 @@ export async function createLead(
     entityType: 'lead',
     entityId: leadId,
     leadId,
-    actorId: ctx.uid,
-    actorName: ctx.name,
+    actorUid: ctx.uid,
     summary: `${ctx.name} created lead ${input.name}`,
   });
 
@@ -305,10 +254,19 @@ export async function updateLead(
     throw new ApiError(403, 'FORBIDDEN', 'Missing leads.archive permission.');
   }
 
-  const currentRes = await gqlRead<{ lead: SqlLead | null }>(
+  const currentRes = await gqlRead<{
+    lead: {
+      id: string;
+      organizationId: string;
+      name: string;
+      status: string;
+      assignedToUid: string | null;
+      archived: boolean;
+    } | null;
+  }>(
     `query ServerGetLeadBeforeUpdate($leadId: UUID!) {
       lead(id: $leadId) {
-        id organizationId name status assignedToUid assignedToName archived
+        id organizationId name status assignedToUid archived
       }
     }`,
     { leadId },
@@ -319,7 +277,7 @@ export async function updateLead(
     throw new ApiError(404, 'NOT_FOUND', 'Lead not found.');
   }
 
-  const vars: Record<string, unknown> = { id: leadId, updatedBy: ctx.uid };
+  const vars: Record<string, unknown> = { id: leadId, updatedByUid: ctx.uid };
   if (input.name !== undefined) vars.name = input.name;
   if (input.companyName !== undefined) vars.companyName = input.companyName;
   if (input.contactPerson !== undefined) vars.contactPerson = input.contactPerson;
@@ -329,10 +287,9 @@ export async function updateLead(
   if (input.source !== undefined) vars.source = input.source;
   if (input.status !== undefined) vars.status = input.status;
   if (input.priority !== undefined) vars.priority = input.priority;
-  if (input.assignedToUid !== undefined) vars.assignedToUid = input.assignedToUid;
-  if (input.assignedToName !== undefined) vars.assignedToName = input.assignedToName;
+  if (input.assignedToUid !== undefined) vars.assignedToUid = input.assignedToUid || null;
   if (input.description !== undefined) vars.description = input.description;
-  if (input.tags !== undefined) vars.tagsJson = JSON.stringify(input.tags);
+  if (input.tags !== undefined) vars.tags = input.tags;
   if (input.archived !== undefined) vars.archived = input.archived;
 
   await gqlWrite(
@@ -348,11 +305,10 @@ export async function updateLead(
       $status: String
       $priority: String
       $assignedToUid: String
-      $assignedToName: String
       $description: String
-      $tagsJson: String
+      $tags: [String!]
       $archived: Boolean
-      $updatedBy: String!
+      $updatedByUid: String!
     ) {
       lead_update(
         id: $id
@@ -367,26 +323,16 @@ export async function updateLead(
           status: $status
           priority: $priority
           assignedToUid: $assignedToUid
-          assignedToName: $assignedToName
           description: $description
-          tagsJson: $tagsJson
+          tags: $tags
           archived: $archived
-          updatedBy: $updatedBy
+          updatedByUid: $updatedByUid
           updatedAt_expr: "request.time"
         }
       )
     }`,
     vars,
   );
-
-  if (input.name && input.name !== current.name) {
-    await gqlWrite(
-      `mutation SyncLeadNameOnProjects($leadId: UUID!, $leadName: String!) {
-        project_updateMany(where: { leadId: { eq: $leadId } }, data: { leadName: $leadName })
-      }`,
-      { leadId, leadName: input.name },
-    );
-  }
 
   const label = input.name ?? current.name;
   if (input.archived !== undefined && input.archived !== current.archived) {
@@ -395,8 +341,7 @@ export async function updateLead(
       entityType: 'lead',
       entityId: leadId,
       leadId,
-      actorId: ctx.uid,
-      actorName: ctx.name,
+      actorUid: ctx.uid,
       summary: `${ctx.name} ${input.archived ? 'archived' : 'restored'} ${label}`,
     });
   } else if (input.status !== undefined && input.status !== current.status) {
@@ -405,8 +350,7 @@ export async function updateLead(
       entityType: 'lead',
       entityId: leadId,
       leadId,
-      actorId: ctx.uid,
-      actorName: ctx.name,
+      actorUid: ctx.uid,
       summary: `${ctx.name} moved ${label} to ${input.status}`,
     });
   } else if (input.assignedToUid !== undefined && input.assignedToUid !== current.assignedToUid) {
@@ -415,8 +359,7 @@ export async function updateLead(
       entityType: 'lead',
       entityId: leadId,
       leadId,
-      actorId: ctx.uid,
-      actorName: ctx.name,
+      actorUid: ctx.uid,
       summary: input.assignedToUid
         ? `${ctx.name} assigned ${label} to ${input.assignedToName || 'a member'}`
         : `${ctx.name} unassigned ${label}`,
@@ -427,8 +370,7 @@ export async function updateLead(
       entityType: 'lead',
       entityId: leadId,
       leadId,
-      actorId: ctx.uid,
-      actorName: ctx.name,
+      actorUid: ctx.uid,
       summary: `${ctx.name} updated ${label}`,
     });
   }
@@ -452,14 +394,13 @@ export async function addLeadNote(
   }
 
   const inserted = await gqlWrite<{ leadNote_insert: { id: string } }>(
-    `mutation ServerInsertLeadNote($orgId: UUID!, $leadId: UUID!, $content: String!, $authorId: String!, $authorName: String!) {
+    `mutation ServerInsertLeadNote($orgId: UUID!, $leadId: UUID!, $content: String!, $authorUid: String!) {
       leadNote_insert(
         data: {
           organizationId: $orgId
           leadId: $leadId
           content: $content
-          authorId: $authorId
-          authorName: $authorName
+          authorUid: $authorUid
         }
       )
     }`,
@@ -467,8 +408,7 @@ export async function addLeadNote(
       orgId: organizationId,
       leadId,
       content: input.content,
-      authorId: ctx.uid,
-      authorName: ctx.name,
+      authorUid: ctx.uid,
     },
   );
 
@@ -477,8 +417,7 @@ export async function addLeadNote(
     entityType: 'lead',
     entityId: leadId,
     leadId,
-    actorId: ctx.uid,
-    actorName: ctx.name,
+    actorUid: ctx.uid,
     summary: `${ctx.name} added a note on ${leadRes.lead.name}`,
   });
 
@@ -493,9 +432,9 @@ export async function deleteLeadNote(
 ) {
   await requireOrgPermission(ctx, organizationId, 'leads.notes');
   const res = await gqlRead<{
-    leadNote: { id: string; organizationId: string; leadId: string; authorId: string } | null;
+    leadNote: { id: string; organizationId: string; leadId: string; authorUid: string | null } | null;
   }>(
-    `query CheckNote($id: UUID!) { leadNote(id: $id) { id organizationId leadId authorId } }`,
+    `query CheckNote($id: UUID!) { leadNote(id: $id) { id organizationId leadId authorUid } }`,
     { id: noteId },
   );
   if (!res.leadNote || res.leadNote.organizationId !== organizationId || res.leadNote.leadId !== leadId) {
@@ -519,26 +458,9 @@ export async function deleteLeadCascade(
     throw new ApiError(404, 'NOT_FOUND', 'Lead not found.');
   }
 
-  const projectsRes = await gqlRead<{ projects: Array<{ id: string }> }>(
-    `query ListLeadProjectsForDelete($leadId: UUID!) {
-      projects(where: { leadId: { eq: $leadId } }) { id }
-    }`,
-    { leadId },
-  );
-  for (const proj of projectsRes.projects ?? []) {
-    await gqlWrite(
-      `mutation ClearProjMembers($projectId: UUID!) {
-        projectMember_deleteMany(where: { projectId: { eq: $projectId } })
-      }`,
-      { projectId: proj.id },
-    );
-  }
-
   await gqlWrite(
-    `mutation ServerCascadeDeleteLead($leadId: UUID!) {
+    `mutation ServerCascadeDeleteLeadTx($leadId: UUID!) @transaction {
       aiAnalysis_deleteMany(where: { leadId: { eq: $leadId } })
-      project_deleteMany(where: { leadId: { eq: $leadId } })
-      leadNote_deleteMany(where: { leadId: { eq: $leadId } })
       lead_delete(id: $leadId)
     }`,
     { leadId },
@@ -548,9 +470,8 @@ export async function deleteLeadCascade(
     action: 'lead.deleted',
     entityType: 'lead',
     entityId: leadId,
-    leadId,
-    actorId: ctx.uid,
-    actorName: ctx.name,
+    leadId: null,
+    actorUid: ctx.uid,
     summary: `${ctx.name} permanently deleted lead "${res.lead.name}"`,
   });
 

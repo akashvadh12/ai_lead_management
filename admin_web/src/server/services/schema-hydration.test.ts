@@ -4,8 +4,11 @@ import {
   hydrateActivityLogDto,
   hydrateInvitationDto,
   hydrateMeetingDto,
+  hydrateMeetingLatestAnalysis,
+  hydrateMeetingTranscripts,
   hydrateOrgMemberDto,
   hydrateOrgSummary,
+  hydrateProjectDto,
 } from './hydration.ts';
 
 test('hydrateOrgSummary computes memberCount, maps ownerUid -> ownerId, and merges role overrides', () => {
@@ -138,6 +141,67 @@ test('hydrateOrgMemberDto hydrates user profile fields and resolves permissions'
   assert.deepEqual(orphan.permissions, []);
 });
 
+test('hydrateMeetingTranscripts maps primary + secondary languages and handles empty rows', () => {
+  const empty = hydrateMeetingTranscripts([]);
+  assert.equal(empty.transcript, null);
+  assert.deepEqual(empty.transcripts, {});
+  assert.equal(empty.provider, 'gemini');
+  assert.equal(empty.transcriptionModel, null);
+
+  const multi = hydrateMeetingTranscripts([
+    {
+      language: 'hi',
+      isPrimary: false,
+      transcript: { fullText: 'Namaste', segments: [] },
+      provider: 'gemini',
+      model: 'gemini-3.5-transcribe',
+    },
+    {
+      language: 'en',
+      isPrimary: true,
+      transcript: { fullText: 'Hello world', segments: [] },
+      provider: 'gemini',
+      model: 'gemini-3.5-transcribe',
+    },
+  ]);
+  assert.deepEqual(multi.transcript, { fullText: 'Hello world', segments: [] });
+  assert.deepEqual(multi.transcripts, {
+    hi: { fullText: 'Namaste', segments: [] },
+    en: { fullText: 'Hello world', segments: [] },
+  });
+  assert.equal(multi.provider, 'gemini');
+  assert.equal(multi.transcriptionModel, 'gemini-3.5-transcribe');
+});
+
+test('hydrateMeetingLatestAnalysis extracts latest analysis and handles empty rows', () => {
+  assert.deepEqual(hydrateMeetingLatestAnalysis([]), {
+    analysis: null,
+    analysisId: null,
+    analysisModel: null,
+    provider: null,
+    transcriptionModel: null,
+  });
+
+  assert.deepEqual(
+    hydrateMeetingLatestAnalysis([
+      {
+        id: '88888888-8888-4888-8888-888888888888',
+        analysis: { summary: 'Done' },
+        provider: 'gemini',
+        transcriptionModel: 'gemini-3.5-transcribe',
+        analysisModel: 'gemini-3.8-flash',
+      },
+    ]),
+    {
+      analysis: { summary: 'Done' },
+      analysisId: '88888888-8888-4888-8888-888888888888',
+      analysisModel: 'gemini-3.8-flash',
+      provider: 'gemini',
+      transcriptionModel: 'gemini-3.5-transcribe',
+    },
+  );
+});
+
 test('hydrateMeetingDto handles null relations and hydrates transcripts + latest analysis', () => {
   const empty = hydrateMeetingDto({
     id: '44444444-4444-4444-8444-444444444444',
@@ -170,7 +234,7 @@ test('hydrateMeetingDto handles null relations and hydrates transcripts + latest
   assert.equal(empty.createdBy, '');
   assert.equal(empty.createdByName, '');
   assert.equal(empty.transcript, null);
-  assert.equal(empty.transcripts, null);
+  assert.deepEqual(empty.transcripts, {});
   assert.equal(empty.analysis, null);
   assert.equal(empty.analysisId, null);
 
@@ -236,4 +300,66 @@ test('hydrateMeetingDto handles null relations and hydrates transcripts + latest
   assert.equal(populated.provider, 'gemini');
   assert.equal(populated.transcriptionModel, 'gemini-3.5-transcribe');
   assert.equal(populated.analysisModel, 'gemini-3.8-flash');
+});
+
+test('hydrateProjectDto hydrates technologies, assignedTeam UIDs, assignedTeamMembers, and handles null relations', () => {
+  const project = hydrateProjectDto({
+    id: '99999999-9999-4999-8999-999999999999',
+    organizationId: '00000000-0000-4000-8000-000000000001',
+    leadId: '66666666-6666-4666-8666-666666666666',
+    lead: { name: 'Globex' },
+    name: 'Mobile App',
+    description: 'Cross-platform app',
+    category: 'mobile',
+    status: 'active',
+    objectives: '',
+    scope: '',
+    deliverables: '',
+    budget: 50000,
+    currency: 'INR',
+    timeline: 'Q2',
+    technologies: ['Flutter', 'PostgreSQL'],
+    overview: '',
+    overviewVersion: 1,
+    createdByUid: 'uid-owner',
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedByUid: 'uid-owner',
+    updatedAt: '2026-01-02T00:00:00Z',
+    projectMembers_on_project: [
+      {
+        userUid: 'uid-dev',
+        roleTag: 'lead',
+        assignedAt: '2026-01-01T00:00:00Z',
+        user: { uid: 'uid-dev', name: 'Dev', email: 'dev@example.com', photoUrl: null },
+      },
+      {
+        userUid: 'uid-qa',
+        roleTag: 'qa',
+        assignedAt: '2026-01-02T00:00:00Z',
+        user: null,
+      },
+    ],
+  });
+
+  assert.equal(project.leadName, 'Globex');
+  assert.deepEqual(project.technologies, ['Flutter', 'PostgreSQL']);
+  assert.deepEqual(project.assignedTeam, ['uid-dev', 'uid-qa']);
+  assert.deepEqual(project.assignedTeamMembers, [
+    {
+      uid: 'uid-dev',
+      name: 'Dev',
+      email: 'dev@example.com',
+      photoUrl: null,
+      roleTag: 'lead',
+      assignedAt: '2026-01-01T00:00:00Z',
+    },
+    {
+      uid: 'uid-qa',
+      name: '',
+      email: '',
+      photoUrl: null,
+      roleTag: 'qa',
+      assignedAt: '2026-01-02T00:00:00Z',
+    },
+  ]);
 });

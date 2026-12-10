@@ -19,11 +19,18 @@ interface SqlJob {
   status: string;
   attempts: number;
   errorMessage: string;
-  triggeredBy: string;
+  triggeredByUid: string | null;
   startedAt: string | null;
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+function serializeJob(job: SqlJob) {
+  return {
+    ...job,
+    triggeredBy: job.triggeredByUid ?? '',
+  };
 }
 
 export async function enqueueMeetingProcessing(
@@ -42,7 +49,7 @@ export async function enqueueMeetingProcessing(
   const existing = await gqlRead<{ meetingProcessingJobs: SqlJob[] }>(
     `query ServerFindJobByKey($meetingId: UUID!, $key: String!) {
       meetingProcessingJobs(where: { meetingId: { eq: $meetingId }, idempotencyKey: { eq: $key } }, limit: 1) {
-        id organizationId meetingId idempotencyKey status attempts errorMessage triggeredBy
+        id organizationId meetingId idempotencyKey status attempts errorMessage triggeredByUid
         startedAt completedAt createdAt updatedAt
       }
     }`,
@@ -51,7 +58,7 @@ export async function enqueueMeetingProcessing(
 
   if (existing.meetingProcessingJobs?.[0]) {
     return {
-      job: existing.meetingProcessingJobs[0],
+      job: serializeJob(existing.meetingProcessingJobs[0]),
       deduplicated: true,
     };
   }
@@ -61,7 +68,7 @@ export async function enqueueMeetingProcessing(
       $orgId: UUID!
       $meetingId: UUID!
       $key: String!
-      $triggeredBy: String!
+      $triggeredByUid: String!
     ) {
       meetingProcessingJob_insert(
         data: {
@@ -71,7 +78,7 @@ export async function enqueueMeetingProcessing(
           status: "queued"
           attempts: 0
           errorMessage: ""
-          triggeredBy: $triggeredBy
+          triggeredByUid: $triggeredByUid
         }
       )
     }`,
@@ -79,7 +86,7 @@ export async function enqueueMeetingProcessing(
       orgId: organizationId,
       meetingId,
       key,
-      triggeredBy: ctx.uid,
+      triggeredByUid: ctx.uid,
     },
   );
 
@@ -121,7 +128,7 @@ export async function getMeetingJobStatus(
   const res = await gqlRead<{ meetingProcessingJob: SqlJob | null }>(
     `query ServerGetJob($id: UUID!) {
       meetingProcessingJob(id: $id) {
-        id organizationId meetingId idempotencyKey status attempts errorMessage triggeredBy
+        id organizationId meetingId idempotencyKey status attempts errorMessage triggeredByUid
         startedAt completedAt createdAt updatedAt
       }
     }`,
@@ -131,5 +138,5 @@ export async function getMeetingJobStatus(
   if (!job || job.organizationId !== organizationId || job.meetingId !== meetingId) {
     throw new ApiError(404, 'NOT_FOUND', 'Processing job not found.');
   }
-  return job;
+  return serializeJob(job);
 }

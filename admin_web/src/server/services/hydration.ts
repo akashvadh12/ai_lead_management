@@ -176,6 +176,154 @@ export function hydrateOrgMemberDto(
   };
 }
 
+export interface RawLeadRow {
+  id: string;
+  organizationId: string;
+  name: string;
+  companyName: string;
+  contactPerson: string;
+  email: string;
+  phone: string;
+  whatsapp: string;
+  source: string;
+  status: string;
+  priority: string;
+  assignedToUid: string | null;
+  assignedTo?: { uid?: string; name: string } | null;
+  description: string;
+  tags: string[];
+  archived: boolean;
+  lastContactedAt: string | null;
+  createdByUid: string | null;
+  createdAt: string;
+  updatedByUid: string | null;
+  updatedAt: string;
+}
+
+export function hydrateLeadDto(row: RawLeadRow) {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    name: row.name,
+    companyName: row.companyName,
+    contactPerson: row.contactPerson,
+    email: row.email,
+    phone: row.phone,
+    whatsapp: row.whatsapp,
+    source: row.source,
+    status: row.status,
+    priority: row.priority,
+    assignedToUid: row.assignedToUid,
+    assignedToName: row.assignedTo?.name ?? null,
+    description: row.description,
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    archived: row.archived,
+    lastContactedAt: row.lastContactedAt,
+    createdBy: row.createdByUid ?? '',
+    createdAt: row.createdAt,
+    updatedBy: row.updatedByUid ?? '',
+    updatedAt: row.updatedAt,
+  };
+}
+
+export interface RawLeadNoteRow {
+  id: string;
+  organizationId: string;
+  leadId: string;
+  content: string;
+  authorUid: string | null;
+  author?: { uid?: string; name: string } | null;
+  createdAt: string;
+}
+
+export function hydrateLeadNoteDto(row: RawLeadNoteRow) {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    leadId: row.leadId,
+    content: row.content,
+    authorId: row.authorUid ?? '',
+    authorName: row.author?.name ?? '',
+    createdAt: row.createdAt,
+  };
+}
+
+export interface RawProjectMemberRow {
+  userUid: string;
+  roleTag: string;
+  assignedAt?: string;
+  user?: {
+    uid?: string;
+    name: string;
+    email: string;
+    photoUrl?: string | null;
+  } | null;
+}
+
+export interface RawProjectRow {
+  id: string;
+  organizationId: string;
+  leadId: string;
+  lead?: { id?: string; name: string } | null;
+  name: string;
+  description: string;
+  category: string;
+  status: string;
+  objectives: string;
+  scope: string;
+  deliverables: string;
+  budget: number | null;
+  currency: string;
+  timeline: string;
+  technologies: string[];
+  overview: string;
+  overviewVersion: number;
+  createdByUid: string | null;
+  createdAt: string;
+  updatedByUid: string | null;
+  updatedAt: string;
+  projectMembers_on_project?: ReadonlyArray<RawProjectMemberRow> | null;
+}
+
+export function hydrateProjectDto(row: RawProjectRow) {
+  const members = row.projectMembers_on_project ?? [];
+  const assignedTeam = members.map((m) => m.userUid).filter(Boolean);
+  const assignedTeamMembers = members.map((m) => ({
+    uid: m.userUid,
+    name: m.user?.name ?? '',
+    email: m.user?.email ?? '',
+    photoUrl: m.user?.photoUrl ?? null,
+    roleTag: m.roleTag,
+    ...(m.assignedAt !== undefined ? { assignedAt: m.assignedAt } : {}),
+  }));
+
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    leadId: row.leadId,
+    leadName: row.lead?.name ?? '',
+    name: row.name,
+    description: row.description,
+    category: row.category,
+    status: row.status,
+    objectives: row.objectives,
+    scope: row.scope,
+    deliverables: row.deliverables,
+    budget: row.budget,
+    currency: row.currency,
+    timeline: row.timeline,
+    technologies: Array.isArray(row.technologies) ? row.technologies : [],
+    assignedTeam,
+    assignedTeamMembers,
+    overview: row.overview,
+    overviewVersion: row.overviewVersion,
+    createdBy: row.createdByUid ?? '',
+    createdAt: row.createdAt,
+    updatedBy: row.updatedByUid ?? '',
+    updatedAt: row.updatedAt,
+  };
+}
+
 export interface RawMeetingTranscriptRow {
   language: string;
   isPrimary: boolean;
@@ -192,13 +340,52 @@ export interface RawMeetingAnalysisRow {
   analysisModel: string;
 }
 
+export function hydrateMeetingTranscripts(
+  rows: ReadonlyArray<RawMeetingTranscriptRow> | null | undefined,
+) {
+  const list = rows ?? [];
+  const primary = list.find((t) => t.isPrimary) ?? list[0] ?? null;
+  const transcripts: Record<string, unknown> = {};
+  for (const row of list) {
+    transcripts[row.language] = row.transcript;
+  }
+  return {
+    transcript: primary?.transcript ?? null,
+    transcripts,
+    provider: primary?.provider || 'gemini',
+    transcriptionModel: primary?.model ? primary.model : null,
+  };
+}
+
+export function hydrateMeetingLatestAnalysis(
+  rows: ReadonlyArray<RawMeetingAnalysisRow> | null | undefined,
+) {
+  const latest = rows?.[0] ?? null;
+  if (!latest) {
+    return {
+      analysis: null,
+      analysisId: null,
+      analysisModel: null,
+      provider: null,
+      transcriptionModel: null,
+    };
+  }
+  return {
+    analysis: latest.analysis ?? null,
+    analysisId: latest.id,
+    analysisModel: latest.analysisModel || null,
+    provider: latest.provider || null,
+    transcriptionModel: latest.transcriptionModel ?? null,
+  };
+}
+
 export interface RawMeetingRow {
   id: string;
   organizationId: string;
   leadId: string | null;
-  lead?: { name: string } | null;
+  lead?: { id?: string; name: string } | null;
   projectId: string | null;
-  project?: { name: string } | null;
+  project?: { id?: string; name: string } | null;
   title: string;
   status: string;
   source: string;
@@ -211,27 +398,17 @@ export interface RawMeetingRow {
   audioMimeType: string | null;
   audioBytes: number | null;
   createdByUid: string | null;
-  createdBy?: { name: string } | null;
+  createdBy?: { uid?: string; name: string } | null;
   createdAt: string;
+  updatedByUid?: string | null;
   updatedAt?: string;
   meetingTranscripts_on_meeting?: ReadonlyArray<RawMeetingTranscriptRow> | null;
   aiAnalyses_on_meeting?: ReadonlyArray<RawMeetingAnalysisRow> | null;
 }
 
 export function hydrateMeetingDto(row: RawMeetingRow) {
-  const transcriptRows = row.meetingTranscripts_on_meeting ?? [];
-  const primaryTranscript =
-    transcriptRows.find((t) => t.isPrimary) ?? transcriptRows[0] ?? null;
-
-  let transcripts: Record<string, unknown> | null = null;
-  if (transcriptRows.length > 0) {
-    transcripts = {};
-    for (const t of transcriptRows) {
-      transcripts[t.language] = t.transcript;
-    }
-  }
-
-  const latestAnalysis = row.aiAnalyses_on_meeting?.[0] ?? null;
+  const tx = hydrateMeetingTranscripts(row.meetingTranscripts_on_meeting);
+  const ax = hydrateMeetingLatestAnalysis(row.aiAnalyses_on_meeting);
 
   return {
     id: row.id,
@@ -245,23 +422,23 @@ export function hydrateMeetingDto(row: RawMeetingRow) {
     source: row.source,
     language: row.language,
     durationSeconds: row.durationSeconds,
-    analysisId: latestAnalysis?.id ?? null,
+    analysisId: ax.analysisId,
     summary: row.summary,
     errorMessage: row.errorMessage,
-    provider: latestAnalysis?.provider ?? primaryTranscript?.provider ?? 'gemini',
-    transcriptionModel:
-      latestAnalysis?.transcriptionModel ?? (primaryTranscript?.model || null),
-    analysisModel: latestAnalysis?.analysisModel ?? null,
+    provider: ax.provider ?? tx.provider,
+    transcriptionModel: ax.transcriptionModel ?? tx.transcriptionModel,
+    analysisModel: ax.analysisModel,
     audioStoragePath: row.audioStoragePath,
     audioFileName: row.audioFileName,
     audioMimeType: row.audioMimeType,
     audioBytes: row.audioBytes,
-    transcript: primaryTranscript?.transcript ?? null,
-    transcripts,
-    analysis: latestAnalysis?.analysis ?? null,
+    transcript: tx.transcript,
+    transcripts: tx.transcripts,
+    analysis: ax.analysis,
     createdBy: row.createdByUid ?? '',
     createdByName: row.createdBy?.name ?? '',
     createdAt: row.createdAt,
+    ...(row.updatedByUid !== undefined ? { updatedBy: row.updatedByUid ?? '' } : {}),
     ...(row.updatedAt !== undefined ? { updatedAt: row.updatedAt } : {}),
   };
 }

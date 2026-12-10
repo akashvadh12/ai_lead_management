@@ -20,10 +20,6 @@ export interface ActivityEntryInput {
   leadId?: string | null;
   projectId?: string | null;
   actorUid?: string | null;
-  /** @deprecated Use actorUid; retained during transition for compatibility. */
-  actorId?: string | null;
-  /** @deprecated Actor name is hydrated from UserProfile. */
-  actorName?: string;
   summary: string;
 }
 
@@ -31,7 +27,7 @@ export async function recordActivity(
   organizationId: string,
   entry: ActivityEntryInput,
 ): Promise<void> {
-  const actorUid = entry.actorUid ?? entry.actorId ?? null;
+  const actorUid = entry.actorUid ?? null;
   await gqlWrite(
     `mutation ServerInsertActivity(
       $organizationId: UUID!
