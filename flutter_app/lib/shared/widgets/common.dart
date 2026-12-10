@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../app/theme/app_palette.dart';
 import '../../app/theme/neo.dart';
@@ -16,6 +17,14 @@ Color readableOn(Color base, bool isDark) {
 enum SnackType { success, error, warning, info }
 
 OverlayEntry? _activeSnackEntry;
+
+void _removeActiveSnack() {
+  final current = _activeSnackEntry;
+  _activeSnackEntry = null;
+  if (current != null && current.mounted) {
+    current.remove();
+  }
+}
 
 void showSnack(
   BuildContext context,
@@ -46,25 +55,33 @@ void showSnack(
     return;
   }
 
-  _activeSnackEntry?.remove();
-  _activeSnackEntry = null;
+  void insert() {
+    if (!overlay.mounted) return;
+    _removeActiveSnack();
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (ctx) => _TopSnackOverlay(
+        message: message,
+        type: resolved,
+        duration: duration,
+        onDismissed: () {
+          if (_activeSnackEntry == entry) {
+            _removeActiveSnack();
+          } else if (entry.mounted) {
+            entry.remove();
+          }
+        },
+      ),
+    );
+    _activeSnackEntry = entry;
+    overlay.insert(entry);
+  }
 
-  late OverlayEntry entry;
-  entry = OverlayEntry(
-    builder: (ctx) => _TopSnackOverlay(
-      message: message,
-      type: resolved,
-      duration: duration,
-      onDismissed: () {
-        if (_activeSnackEntry == entry) {
-          _activeSnackEntry?.remove();
-          _activeSnackEntry = null;
-        }
-      },
-    ),
-  );
-  _activeSnackEntry = entry;
-  overlay.insert(entry);
+  if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => insert());
+  } else {
+    insert();
+  }
 }
 
 class _TopSnackOverlay extends StatefulWidget {
