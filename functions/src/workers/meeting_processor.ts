@@ -26,19 +26,33 @@ interface SqlMeetingRow {
   id: string;
   organizationId: string;
   leadId: string | null;
-  leadName: string;
+  lead: { name: string } | null;
   projectId: string | null;
-  projectName: string;
+  project: { name: string } | null;
   title: string;
   language: string;
-  provider: string;
-  transcriptionModel: string | null;
-  analysisModel: string | null;
   audioStoragePath: string | null;
   audioFileName: string | null;
   audioMimeType: string | null;
-  transcriptJson: string | null;
-  createdByName: string;
+  createdBy: { name: string } | null;
+  meetingTranscripts_on_meeting: Array<{
+    language: string;
+    isPrimary: boolean;
+    transcript: unknown;
+    model: string;
+  }>;
+  aiAnalyses_on_meeting: Array<{
+    transcriptionModel: string | null;
+    analysisModel: string;
+    createdAt: string;
+  }>;
+}
+
+interface TranscriptPayload {
+  language?: string;
+  speakers?: string[];
+  segments?: Array<{ start: string; speaker: string; text: string }>;
+  fullText: string;
 }
 
 // AI is consolidated on Gemini (server-side). Defaults match the Gemini settings
@@ -79,9 +93,14 @@ export const processMeetingJob = onTaskDispatched(
           id organizationId meetingId status attempts startedAt
         }
         meeting(id: $meetingId) {
-          id organizationId leadId leadName projectId projectName title language
-          provider transcriptionModel analysisModel audioStoragePath audioFileName
-          audioMimeType transcriptJson createdByName
+          id organizationId
+          leadId lead { name }
+          projectId project { name }
+          title language
+          audioStoragePath audioFileName audioMimeType
+          createdBy { name }
+          meetingTranscripts_on_meeting { language isPrimary transcript model }
+          aiAnalyses_on_meeting { transcriptionModel analysisModel createdAt }
         }
         userProfile(key: { uid: $uid }) {
           aiTranscriptionModel aiAnalysisModel
@@ -99,7 +118,7 @@ export const processMeetingJob = onTaskDispatched(
     if (shouldSkipJobExecution(job.status, job.startedAt)) return;
 
     await gqlWrite(
-      `mutation WorkerMarkRunning($id: UUID!, $attempts: Int!, $startedAt: Timestamp!, $meetingId: UUID!) {
+      `mutation WorkerMarkRunning($id: UUID!, $attempts: Int!, $startedAt: Timestamp!, $meetingId: UUID!) @transaction {
         meetingProcessingJob_update(
           id: $id
           data: { status: "processing", attempts: $attempts, errorMessage: "", startedAt: $startedAt, updatedAt_expr: "request.time" }
@@ -122,16 +141,30 @@ export const processMeetingJob = onTaskDispatched(
         throw new Error("No Gemini API key is configured for this account.");
       }
 
+      const existingTranscriptRow =
+        meeting.meetingTranscripts_on_meeting.find((t) => t.isPrimary) ??
+        meeting.meetingTranscripts_on_meeting[0] ??
+        null;
+      const latestAnalysis =
+        [...(meeting.aiAnalyses_on_meeting ?? [])].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        )[0] ?? null;
+
       const txModel = normalizeGeminiModel(
-        meeting.transcriptionModel || jobRes.userProfile?.aiTranscriptionModel || DEFAULT_TRANSCRIPTION_MODEL,
+        latestAnalysis?.transcriptionModel ||
+          existingTranscriptRow?.model ||
+          jobRes.userProfile?.aiTranscriptionModel ||
+          DEFAULT_TRANSCRIPTION_MODEL,
       );
       const axModel = normalizeGeminiModel(
-        meeting.analysisModel || jobRes.userProfile?.aiAnalysisModel || DEFAULT_ANALYSIS_MODEL,
+        latestAnalysis?.analysisModel ||
+          jobRes.userProfile?.aiAnalysisModel ||
+          DEFAULT_ANALYSIS_MODEL,
       );
 
-      let transcriptObj: { language?: string; speakers?: string[]; segments?: Array<{ start: string; speaker: string; text: string }>; fullText: string } =
-        meeting.transcriptJson
-          ? JSON.parse(meeting.transcriptJson)
+      let transcriptObj: TranscriptPayload =
+        existingTranscriptRow?.transcript && typeof existingTranscriptRow.transcript === "object"
+          ? (existingTranscriptRow.transcript as TranscriptPayload)
           : { language: meeting.language, speakers: [], segments: [], fullText: "" };
 
       if (meeting.audioStoragePath) {
@@ -141,98 +174,126 @@ export const processMeetingJob = onTaskDispatched(
         }
         const [audioBytes] = await storage.bucket().file(meeting.audioStoragePath).download();
         const mimeType = (meeting.audioMimeType || "audio/webm").split(";")[0]!;
-        {
-          const tx = await geminiGenerate({
-            keys: geminiKeys,
-            model: txModel,
-            system:
-              "You are a professional meeting transcriber. Transcribe the recording verbatim with speaker labels (Speaker 1, Speaker 2 or names when stated) and mm:ss timestamps. Keep the spoken language (English, Hindi or Hinglish in Latin script). Add a short voiceAnalysis.",
-            prompt: `Transcribe this meeting recording (language hint: ${meeting.language}).`,
-            audio: { buffer: audioBytes, mimeType, fileName: meeting.audioFileName || "recording.webm" },
-            responseSchema: TRANSCRIPTION_SCHEMA,
-          });
-          const parsed = JSON.parse(stripMarkdownCodeFences(tx.text)) as typeof transcriptObj;
-          const segments = Array.isArray(parsed.segments) ? parsed.segments : [];
-          const fullText = segments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join("\n");
-          transcriptObj = { ...parsed, segments, fullText: fullText || "No speech detected." };
-        }
+        const tx = await geminiGenerate({
+          keys: geminiKeys,
+          model: txModel,
+          system:
+            "You are a professional meeting transcriber. Transcribe the recording verbatim with speaker labels (Speaker 1, Speaker 2 or names when stated) and mm:ss timestamps. Keep the spoken language (English, Hindi or Hinglish in Latin script). Add a short voiceAnalysis.",
+          prompt: `Transcribe this meeting recording (language hint: ${meeting.language}).`,
+          audio: { buffer: audioBytes, mimeType, fileName: meeting.audioFileName || "recording.webm" },
+          responseSchema: TRANSCRIPTION_SCHEMA,
+        });
+        const parsed = JSON.parse(stripMarkdownCodeFences(tx.text)) as TranscriptPayload;
+        const segments = Array.isArray(parsed.segments) ? parsed.segments : [];
+        const fullText = segments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join("\n");
+        transcriptObj = { ...parsed, segments, fullText: fullText || "No speech detected." };
       }
 
       const analysisSystem =
         "You are a software agency meeting intelligence analyst. Reply ONLY with valid JSON containing keys: title, summary, keyPoints, sentiment, projectOverview, clientObjectives, requirements, designPreferences, technologyStack, integrations, budget, timeline, deliverables, decisions, actionItems, pendingQuestions, risks, dependencies, scopeChanges.";
-      const analysisUser = `Project: ${meeting.projectName || "General"}\nClient: ${meeting.leadName || "N/A"}\nTranscript:\n${transcriptObj.fullText}`;
+      const analysisUser = `Project: ${meeting.project?.name || "General"}\nClient: ${meeting.lead?.name || "N/A"}\nTranscript:\n${transcriptObj.fullText}`;
 
       const analysisRaw = (
-        await geminiGenerate({ keys: geminiKeys, model: axModel, system: analysisSystem, prompt: analysisUser, responseSchema: ANALYSIS_SCHEMA })
+        await geminiGenerate({
+          keys: geminiKeys,
+          model: axModel,
+          system: analysisSystem,
+          prompt: analysisUser,
+          responseSchema: ANALYSIS_SCHEMA,
+        })
       ).text;
 
       const analysisObj = JSON.parse(stripMarkdownCodeFences(analysisRaw)) as { summary?: string };
-      let analysisId: string | null = null;
-      {
-        const saved = await gqlWrite<{ aiAnalysis_insert: { id: string } }>(
-          `mutation WorkerInsertAnalysis(
-            $orgId: UUID! $leadId: UUID $projectId: UUID $meetingId: UUID! $title: String! $sourceType: String!
-            $sourceFileName: String! $language: String! $provider: String! $txModel: String $axModel: String!
-            $transcriptJson: String! $analysisJson: String! $actorUid: String! $actorName: String!
-          ) {
-            aiAnalysis_insert(data: {
-              organizationId: $orgId leadId: $leadId projectId: $projectId meetingId: $meetingId title: $title
-              sourceType: $sourceType sourceFileName: $sourceFileName language: $language
-              provider: $provider transcriptionModel: $txModel analysisModel: $axModel
-              transcriptJson: $transcriptJson analysisJson: $analysisJson
-              createdBy: $actorUid createdByName: $actorName
-            })
-          }`,
-          {
-            orgId: meeting.organizationId,
-            leadId: meeting.leadId,
-            projectId: meeting.projectId,
-            meetingId: meeting.id,
-            title: meeting.title,
-            sourceType: "recording",
-            sourceFileName: meeting.audioFileName || "",
-            language: meeting.language,
-            provider,
-            txModel,
-            axModel,
-            transcriptJson: JSON.stringify(transcriptObj),
-            analysisJson: JSON.stringify(analysisObj),
-            actorUid: payload.triggeredBy,
-            actorName: meeting.createdByName || "Member",
-          },
-        );
-        analysisId = saved.aiAnalysis_insert.id;
-      }
+      const transcriptLanguage = String(transcriptObj.language || meeting.language || "en").trim() || "en";
 
       await gqlWrite(
-        `mutation WorkerFinishSuccess(
-          $jobId: UUID! $meetingId: UUID! $completedAt: Timestamp!
-          $transcriptJson: String! $analysisJson: String! $summary: String! $analysisId: UUID
-        ) {
-          meeting_update(id: $meetingId, data: {
-            status: "completed"
-            summary: $summary
-            analysisId: $analysisId
-            transcriptJson: $transcriptJson
-            analysisJson: $analysisJson
-            errorMessage: ""
-            updatedAt_expr: "request.time"
-          })
-          meetingProcessingJob_update(id: $jobId, data: {
-            status: "completed"
-            errorMessage: ""
-            completedAt: $completedAt
-            updatedAt_expr: "request.time"
-          })
+        `mutation WorkerFinishSuccessTx(
+          $jobId: UUID!
+          $orgId: UUID!
+          $leadId: UUID
+          $projectId: UUID
+          $meetingId: UUID!
+          $title: String!
+          $sourceFileName: String!
+          $language: String!
+          $transcriptLanguage: String!
+          $provider: String!
+          $txModel: String!
+          $axModel: String!
+          $transcript: Any!
+          $analysis: Any!
+          $summary: String!
+          $actorUid: String!
+          $completedAt: Timestamp!
+        ) @transaction {
+          meetingTranscript_upsert(
+            data: {
+              meetingId: $meetingId
+              organizationId: $orgId
+              language: $transcriptLanguage
+              isPrimary: true
+              transcript: $transcript
+              provider: $provider
+              model: $txModel
+              updatedAt_expr: "request.time"
+            }
+          )
+          aiAnalysis_insert(
+            data: {
+              organizationId: $orgId
+              leadId: $leadId
+              projectId: $projectId
+              meetingId: $meetingId
+              title: $title
+              sourceType: "recording"
+              sourceFileName: $sourceFileName
+              language: $language
+              provider: $provider
+              transcriptionModel: $txModel
+              analysisModel: $axModel
+              transcript: $transcript
+              analysis: $analysis
+              createdByUid: $actorUid
+            }
+          )
+          meeting_update(
+            id: $meetingId
+            data: {
+              status: "completed"
+              summary: $summary
+              errorMessage: ""
+              updatedByUid: $actorUid
+              updatedAt_expr: "request.time"
+            }
+          )
+          meetingProcessingJob_update(
+            id: $jobId
+            data: {
+              status: "completed"
+              errorMessage: ""
+              completedAt: $completedAt
+              updatedAt_expr: "request.time"
+            }
+          )
         }`,
         {
           jobId: job.id,
+          orgId: meeting.organizationId,
+          leadId: meeting.leadId,
+          projectId: meeting.projectId,
           meetingId: meeting.id,
-          completedAt: new Date().toISOString(),
-          transcriptJson: JSON.stringify(transcriptObj),
-          analysisJson: JSON.stringify(analysisObj),
+          title: meeting.title,
+          sourceFileName: meeting.audioFileName || "",
+          language: meeting.language,
+          transcriptLanguage,
+          provider,
+          txModel,
+          axModel,
+          transcript: transcriptObj,
+          analysis: analysisObj,
           summary: String(analysisObj.summary || "").slice(0, 4000),
-          analysisId,
+          actorUid: payload.triggeredBy,
+          completedAt: new Date().toISOString(),
         },
       );
 
@@ -242,14 +303,13 @@ export const processMeetingJob = onTaskDispatched(
         entityId: meeting.id,
         leadId: meeting.leadId,
         projectId: meeting.projectId,
-        actorId: payload.triggeredBy,
-        actorName: meeting.createdByName,
+        actorUid: payload.triggeredBy,
         summary: `Completed AI transcription & analysis for "${meeting.title}"`,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Meeting processing failed.";
       await gqlWrite(
-        `mutation WorkerMarkFailed($jobId: UUID!, $meetingId: UUID!, $msg: String!) {
+        `mutation WorkerMarkFailed($jobId: UUID!, $meetingId: UUID!, $msg: String!) @transaction {
           meeting_update(id: $meetingId, data: { status: "failed", errorMessage: $msg, updatedAt_expr: "request.time" })
           meetingProcessingJob_update(id: $jobId, data: { status: "failed", errorMessage: $msg, updatedAt_expr: "request.time" })
         }`,

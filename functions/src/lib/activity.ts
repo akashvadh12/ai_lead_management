@@ -6,8 +6,7 @@ export interface ActivityEntry {
   entityId?: string | null;
   leadId?: string | null;
   projectId?: string | null;
-  actorId?: string | null;
-  actorName?: string;
+  actorUid?: string | null;
   summary: string;
 }
 
@@ -18,10 +17,9 @@ export async function logActivity(orgId: string, entry: ActivityEntry): Promise<
       $action: String!
       $entityType: String!
       $entityId: String
-      $leadId: String
-      $projectId: String
-      $actorId: String
-      $actorName: String!
+      $leadId: UUID
+      $projectId: UUID
+      $actorUid: String
       $summary: String!
     ) {
       activityLog_insert(
@@ -32,8 +30,7 @@ export async function logActivity(orgId: string, entry: ActivityEntry): Promise<
           entityId: $entityId
           leadId: $leadId
           projectId: $projectId
-          actorId: $actorId
-          actorName: $actorName
+          actorUid: $actorUid
           summary: $summary
         }
       )
@@ -45,8 +42,7 @@ export async function logActivity(orgId: string, entry: ActivityEntry): Promise<
       entityId: entry.entityId ?? null,
       leadId: entry.leadId ?? null,
       projectId: entry.projectId ?? null,
-      actorId: entry.actorId ?? null,
-      actorName: entry.actorName ?? "",
+      actorUid: entry.actorUid ?? null,
       summary: entry.summary,
     },
   );
@@ -77,7 +73,7 @@ export function describeLeadChange(
   if (before.lastContactedAt !== after.lastContactedAt && after.lastContactedAt) {
     return { action: "lead.contacted", summary: `logged contact with ${name}` };
   }
-  const fields = ["name", "companyName", "contactPerson", "email", "phone", "whatsapp", "source", "priority", "description", "tagsJson", "tags"];
+  const fields = ["name", "companyName", "contactPerson", "email", "phone", "whatsapp", "source", "priority", "description", "tags"];
   const changed = fields.some((f) => JSON.stringify(before[f]) !== JSON.stringify(after[f]));
   return changed ? { action: "lead.updated", summary: `updated ${name}` } : null;
 }

@@ -1,5 +1,11 @@
 import { CallableRequest, HttpsError } from "firebase-functions/v2/https";
 import { gqlRead } from "./dataconnect";
+import {
+  ALL_PERMISSIONS,
+  effectivePermissions,
+  memberRowsToPermissions,
+  roleRowsToOverrideMap,
+} from "./permissions";
 
 export interface Caller {
   uid: string;
@@ -36,20 +42,30 @@ export async function requireMember(orgId: string, uid: string): Promise<MemberR
     organizationMember?: {
       userUid: string;
       role: string;
-      permissionsJson: string;
       status: string;
-      name: string;
-      email: string;
+      user?: { name: string; email: string } | null;
     } | null;
+    organizationMemberPermissions?: Array<{ permission: string; allowed: boolean }>;
+    organizationRolePermissions?: Array<{ role: string; permission: string; allowed: boolean }>;
   }>(
     `query GetMember($orgId: UUID!, $uid: String!) {
       organizationMember(key: { organizationId: $orgId, userUid: $uid }) {
         userUid
         role
-        permissionsJson
         status
-        name
-        email
+        user {
+          name
+          email
+        }
+      }
+      organizationMemberPermissions(where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }) {
+        permission
+        allowed
+      }
+      organizationRolePermissions(where: { organizationId: { eq: $orgId } }) {
+        role
+        permission
+        allowed
       }
     }`,
     { orgId, uid },
@@ -58,20 +74,21 @@ export async function requireMember(orgId: string, uid: string): Promise<MemberR
   if (!row || row.status !== "active") {
     throw new HttpsError("permission-denied", "You are not an active member of this organization.");
   }
-  let permissions: string[] = [];
-  try {
-    const parsed = JSON.parse(row.permissionsJson);
-    if (Array.isArray(parsed)) permissions = parsed.map(String);
-  } catch {
-    permissions = [];
-  }
+  const memberRows = data.organizationMemberPermissions ?? [];
+  const permissions =
+    row.role === "owner"
+      ? [...ALL_PERMISSIONS]
+      : memberRows.length > 0
+        ? memberRowsToPermissions(memberRows)
+        : effectivePermissions(row.role, roleRowsToOverrideMap(data.organizationRolePermissions ?? []));
+
   return {
     userId: row.userUid,
     role: row.role,
     permissions,
     status: row.status,
-    name: row.name,
-    email: row.email,
+    name: row.user?.name ?? "",
+    email: row.user?.email ?? "",
   };
 }
 
@@ -83,10 +100,24 @@ export async function requirePermission(orgId: string, uid: string, permission: 
   return member;
 }
 
-export function requireSuperadmin(request: CallableRequest<unknown>): Caller {
+export async function requireSuperadmin(request: CallableRequest<unknown>): Promise<Caller> {
   const caller = requireAuth(request);
   if (request.auth?.token.superadmin !== true) {
     throw new HttpsError("permission-denied", "Superadmin access required.");
+  }
+  const res = await gqlRead<{
+    userProfile?: { isPlatformAdmin: boolean; status: string } | null;
+  }>(
+    `query CheckPlatformAdmin($uid: String!) {
+      userProfile(key: { uid: $uid }) {
+        isPlatformAdmin
+        status
+      }
+    }`,
+    { uid: caller.uid },
+  );
+  if (res.userProfile && (!res.userProfile.isPlatformAdmin || res.userProfile.status !== "active")) {
+    throw new HttpsError("permission-denied", "Superadmin access has been revoked.");
   }
   return caller;
 }

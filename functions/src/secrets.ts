@@ -47,6 +47,7 @@ export const saveUserApiKey = onCall(async (request) => {
           salt: $salt
           authTag: $authTag
           keyVersion: $keyVersion
+          updatedAt_expr: "request.time"
         }
       )
     }`,
