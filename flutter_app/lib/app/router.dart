@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/activity/presentation/activity_screen.dart';
@@ -35,7 +34,6 @@ import '../features/team/presentation/member_details_screen.dart';
 import '../features/team/presentation/members_screen.dart';
 import '../features/team/presentation/role_permissions_screen.dart';
 import '../shared/widgets/home_shell.dart';
-import '../shared/widgets/organization_scope.dart';
 import 'app_stage.dart';
 
 /// Re-evaluates redirects whenever the onboarding stage changes.
@@ -85,6 +83,7 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
       // Full-screen meeting flow (no bottom bar). Must precede '/meeting/:id'.
       GoRoute(
         path: '/meeting/new',
+        parentNavigatorKey: rootKey,
         builder: (_, state) {
           final q = state.uri.queryParameters;
           return StartMeetingScreen(
@@ -97,13 +96,11 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
       ),
       GoRoute(
         path: '/meeting/:meetingId',
+        parentNavigatorKey: rootKey,
         builder: (_, state) => MeetingDetailsScreen(meetingId: state.pathParameters['meetingId']!),
       ),
       StatefulShellRoute.indexedStack(
-        builder: (context, state, shell) {
-          final orgId = context.select<OrganizationCubit, String?>((c) => c.state.activeOrganizationId);
-          return OrganizationScope(key: ValueKey(orgId), child: HomeShell(shell: shell));
-        },
+        builder: (context, state, shell) => HomeShell(shell: shell),
         branches: [
           StatefulShellBranch(routes: [
             GoRoute(path: AppRoutes.home, builder: (_, _) => const DashboardScreen()),
@@ -116,17 +113,24 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
               path: AppRoutes.leads,
               builder: (_, _) => const LeadsScreen(),
               routes: [
-                GoRoute(path: 'new', builder: (_, _) => const LeadFormScreen()),
+                GoRoute(
+                  path: 'new',
+                  parentNavigatorKey: rootKey,
+                  builder: (_, _) => const LeadFormScreen(),
+                ),
                 GoRoute(
                   path: ':leadId',
+                  parentNavigatorKey: rootKey,
                   builder: (_, state) => LeadDetailsScreen(leadId: state.pathParameters['leadId']!),
                   routes: [
                     GoRoute(
                       path: 'edit',
+                      parentNavigatorKey: rootKey,
                       builder: (_, state) => LeadFormScreen(leadId: state.pathParameters['leadId']),
                     ),
                     GoRoute(
                       path: 'projects/new',
+                      parentNavigatorKey: rootKey,
                       builder: (_, state) => ProjectFormScreen(leadId: state.pathParameters['leadId']!),
                     ),
                   ],
@@ -141,14 +145,17 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
               routes: [
                 GoRoute(
                   path: 'new',
+                  parentNavigatorKey: rootKey,
                   builder: (_, _) => const ProjectFormScreen(),
                 ),
                 GoRoute(
                   path: 'new/:leadId',
+                  parentNavigatorKey: rootKey,
                   builder: (_, state) => ProjectFormScreen(leadId: state.pathParameters['leadId']!),
                 ),
                 GoRoute(
                   path: ':leadId/:projectId',
+                  parentNavigatorKey: rootKey,
                   builder: (_, state) => ProjectDetailsScreen(
                     leadId: state.pathParameters['leadId']!,
                     projectId: state.pathParameters['projectId']!,
@@ -156,6 +163,7 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
                   routes: [
                     GoRoute(
                       path: 'edit',
+                      parentNavigatorKey: rootKey,
                       builder: (_, state) => ProjectFormScreen(
                         leadId: state.pathParameters['leadId']!,
                         projectId: state.pathParameters['projectId'],
@@ -163,6 +171,7 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
                     ),
                     GoRoute(
                       path: 'plans',
+                      parentNavigatorKey: rootKey,
                       builder: (_, state) => ProjectPlansScreen(
                         leadId: state.pathParameters['leadId']!,
                         projectId: state.pathParameters['projectId']!,
@@ -170,6 +179,7 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
                       routes: [
                         GoRoute(
                           path: ':planId',
+                          parentNavigatorKey: rootKey,
                           builder: (_, state) => PlanDetailScreen(
                             projectId: state.pathParameters['projectId']!,
                             planId: state.pathParameters['planId']!,
@@ -179,6 +189,7 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
                     ),
                     GoRoute(
                       path: 'ai/:analysisId',
+                      parentNavigatorKey: rootKey,
                       builder: (_, state) => AnalysisDetailsScreen(
                         leadId: state.pathParameters['leadId']!,
                         projectId: state.pathParameters['projectId']!,
@@ -195,20 +206,38 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
               path: AppRoutes.profile,
               builder: (_, _) => const ProfileScreen(),
               routes: [
-                GoRoute(path: 'organization', builder: (_, _) => const OrganizationSettingsScreen()),
+                GoRoute(
+                  path: 'organization',
+                  parentNavigatorKey: rootKey,
+                  builder: (_, _) => const OrganizationSettingsScreen(),
+                ),
                 GoRoute(
                   path: 'team',
+                  parentNavigatorKey: rootKey,
                   builder: (_, _) => const MembersScreen(),
                   routes: [
                     GoRoute(
                       path: ':userId',
+                      parentNavigatorKey: rootKey,
                       builder: (_, state) => MemberDetailsScreen(userId: state.pathParameters['userId']!),
                     ),
                   ],
                 ),
-                GoRoute(path: 'roles', builder: (_, _) => const RolePermissionsScreen()),
-                GoRoute(path: 'activity', builder: (_, _) => const ActivityScreen()),
-                GoRoute(path: 'ai', builder: (_, _) => const AiSettingsScreen()),
+                GoRoute(
+                  path: 'roles',
+                  parentNavigatorKey: rootKey,
+                  builder: (_, _) => const RolePermissionsScreen(),
+                ),
+                GoRoute(
+                  path: 'activity',
+                  parentNavigatorKey: rootKey,
+                  builder: (_, _) => const ActivityScreen(),
+                ),
+                GoRoute(
+                  path: 'ai',
+                  parentNavigatorKey: rootKey,
+                  builder: (_, _) => const AiSettingsScreen(),
+                ),
               ],
             ),
           ]),
