@@ -134,7 +134,7 @@ export function SuperadminDashboardPage() {
             <h1 className="text-2xl font-bold text-[var(--text-primary)]">SaaS Platform Overview</h1>
           </div>
           <p className="mt-0.5 text-sm text-[var(--text-muted)]">
-            Cross-organization metrics, active tenants, people, and AI recordings across Resiliencesoft Leads AI.
+            Cross-organization metrics, active tenants, people, and AI recordings across resiliencesoft-briefly-ai.
           </p>
         </div>
         <Button size="sm" variant="outline" onClick={() => void load()} disabled={loading}>

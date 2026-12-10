@@ -3,10 +3,10 @@ import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lead_intel/app/app.dart';
-import 'package:lead_intel/core/firebase/firebase_bootstrap.dart';
-import 'package:lead_intel/features/authentication/data/auth_repository.dart';
-import 'package:lead_intel/features/authentication/presentation/login_screen.dart';
+import 'package:resiliencesoft_briefly_ai/app/app.dart';
+import 'package:resiliencesoft_briefly_ai/core/firebase/firebase_bootstrap.dart';
+import 'package:resiliencesoft_briefly_ai/features/authentication/data/auth_repository.dart';
+import 'package:resiliencesoft_briefly_ai/features/authentication/presentation/login_screen.dart';
 
 class _FakeAuthRepository extends AuthRepository {
   _FakeAuthRepository(super.auth);

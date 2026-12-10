@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lead_intel/core/permissions/app_permissions.dart';
+import 'package:resiliencesoft_briefly_ai/core/permissions/app_permissions.dart';
 
 /// The backend's canonical catalogue (functions/src/config/roles.json) must
 /// match the Dart copy used for UI gating.

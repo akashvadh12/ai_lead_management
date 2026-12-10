@@ -6,4 +6,4 @@ generate:
     packageJsonDir: "../../admin_web"
   dartSdk:
     outputDir: "../../flutter_app/lib/generated/dataconnect"
-    package: "lead_intel_dataconnect"
+    package: "resiliencesoft_briefly_ai_dataconnect"

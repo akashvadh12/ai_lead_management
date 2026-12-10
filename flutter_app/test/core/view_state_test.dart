@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lead_intel/core/state/view_state.dart';
+import 'package:resiliencesoft_briefly_ai/core/state/view_state.dart';
 
 void main() {
   group('StreamCubit', () {

@@ -1,4 +1,4 @@
-# lead_intel_dataconnect SDK
+# resiliencesoft_briefly_ai_dataconnect SDK
 
 ## Installation
 ```sh

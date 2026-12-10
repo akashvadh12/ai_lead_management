@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lead_intel/core/permissions/app_permissions.dart';
-import 'package:lead_intel/core/permissions/permission_set.dart';
+import 'package:resiliencesoft_briefly_ai/core/permissions/app_permissions.dart';
+import 'package:resiliencesoft_briefly_ai/core/permissions/permission_set.dart';
 
 PermissionSet member(OrgRole role, {bool active = true, List<String>? permissions}) => PermissionSet.fromMember(
       role: role.key,

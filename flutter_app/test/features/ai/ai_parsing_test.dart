@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lead_intel/features/ai_analysis/data/gemini_client.dart';
-import 'package:lead_intel/features/ai_analysis/domain/ai_exception.dart';
-import 'package:lead_intel/features/ai_analysis/domain/json_read.dart';
-import 'package:lead_intel/features/ai_analysis/domain/meeting_analysis.dart';
-import 'package:lead_intel/features/ai_analysis/domain/transcript.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/gemini_client.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/ai_exception.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/json_read.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/meeting_analysis.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/transcript.dart';
 
 void main() {
   group('timestamps', () {

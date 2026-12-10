@@ -2,12 +2,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lead_intel/features/ai_analysis/domain/ai_analysis_record.dart';
-import 'package:lead_intel/features/ai_analysis/domain/meeting_analysis.dart';
-import 'package:lead_intel/features/ai_analysis/domain/transcript.dart';
-import 'package:lead_intel/features/meetings/data/meeting_audio_store.dart';
-import 'package:lead_intel/features/meetings/domain/meeting.dart';
-import 'package:lead_intel/features/meetings/export/meeting_export.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/ai_analysis_record.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/meeting_analysis.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/transcript.dart';
+import 'package:resiliencesoft_briefly_ai/features/meetings/data/meeting_audio_store.dart';
+import 'package:resiliencesoft_briefly_ai/features/meetings/domain/meeting.dart';
+import 'package:resiliencesoft_briefly_ai/features/meetings/export/meeting_export.dart';
 
 Meeting _meeting() => Meeting(
       id: 'm1',
@@ -75,7 +75,7 @@ void main() {
         meeting: _meeting(),
         version: ExportVersion.team,
         sections: sections,
-        brandName: 'Resiliencesoft Leads AI',
+        brandName: 'resiliencesoft-briefly-ai',
       );
       expect(html, contains('Edited &lt;b&gt;summary&lt;&#47;b&gt;'));
       expect(html, isNot(contains('Tight deadline')));

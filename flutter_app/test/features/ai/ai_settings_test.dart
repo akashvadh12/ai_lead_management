@@ -3,16 +3,16 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:lead_intel/features/ai_analysis/data/ai_service.dart';
-import 'package:lead_intel/features/ai_analysis/data/ai_settings_repository.dart';
-import 'package:lead_intel/features/ai_analysis/data/anthropic_client.dart';
-import 'package:lead_intel/features/ai_analysis/data/gemini_client.dart';
-import 'package:lead_intel/features/ai_analysis/data/openai_compat_client.dart';
-import 'package:lead_intel/features/ai_analysis/domain/ai_analysis_record.dart';
-import 'package:lead_intel/features/ai_analysis/domain/ai_exception.dart';
-import 'package:lead_intel/features/ai_analysis/domain/ai_settings.dart';
-import 'package:lead_intel/features/ai_analysis/domain/transcript.dart';
-import 'package:lead_intel/features/ai_analysis/presentation/ai_settings_cubit.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/ai_service.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/ai_settings_repository.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/anthropic_client.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/gemini_client.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/openai_compat_client.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/ai_analysis_record.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/ai_exception.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/ai_settings.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/transcript.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/presentation/ai_settings_cubit.dart';
 
 Future<AiSettingsRepository> _repo({String envKey = '', MemorySecretStore? secrets}) async {
   return AiSettingsRepository(

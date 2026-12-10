@@ -5,16 +5,16 @@ import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { AppConfig } from './config';
 
 const firebaseConfig = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || 'AIzaSyA8oOvnq_tWPvkNwHsp4FGZUyxi7o_k838',
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || 'ai-lead-management-14396.firebaseapp.com',
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || 'AIzaSyA9ryGj3jVNcV9ei7HEeuyKJV_hMPw2iag',
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || 'resiliencesoft-briefly-ai.firebaseapp.com',
   projectId:
     process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
-    (AppConfig.useEmulator ? 'demo-lead-intel' : 'ai-lead-management-14396'),
+    (AppConfig.useEmulator ? 'demo-lead-intel' : 'resiliencesoft-briefly-ai'),
   storageBucket:
     process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET ||
-    (AppConfig.useEmulator ? 'demo-lead-intel.appspot.com' : 'ai-lead-management-14396.firebasestorage.app'),
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '919373959224',
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || '1:919373959224:web:e7f415d87e83c83a7756cd',
+    (AppConfig.useEmulator ? 'demo-lead-intel.appspot.com' : 'resiliencesoft-briefly-ai.firebasestorage.app'),
+  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '20683676537',
+  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || '1:20683676537:web:20d992fbd048821d8f6da8',
 };
 
 export const firebaseApp = getApps().length ? getApps()[0]! : initializeApp(firebaseConfig);

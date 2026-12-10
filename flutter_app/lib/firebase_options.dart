@@ -47,28 +47,28 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyA8oOvnq_tWPvkNwHsp4FGZUyxi7o_k838',
-    appId: '1:919373959224:web:e7f415d87e83c83a7756cd',
-    messagingSenderId: '919373959224',
-    projectId: 'ai-lead-management-14396',
-    authDomain: 'ai-lead-management-14396.firebaseapp.com',
-    storageBucket: 'ai-lead-management-14396.firebasestorage.app',
-    measurementId: 'G-QVEEL9Y9YT',
+    apiKey: 'AIzaSyA9ryGj3jVNcV9ei7HEeuyKJV_hMPw2iag',
+    appId: '1:20683676537:web:20d992fbd048821d8f6da8',
+    messagingSenderId: '20683676537',
+    projectId: 'resiliencesoft-briefly-ai',
+    authDomain: 'resiliencesoft-briefly-ai.firebaseapp.com',
+    storageBucket: 'resiliencesoft-briefly-ai.firebasestorage.app',
+    measurementId: 'G-ZT9C7TJE1E',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyCaxJ3R1oil4Pw1WYRfZUiyf9BkCIOlz3g',
-    appId: '1:919373959224:android:c612090bea629d987756cd',
-    messagingSenderId: '919373959224',
-    projectId: 'ai-lead-management-14396',
-    storageBucket: 'ai-lead-management-14396.firebasestorage.app',
+    apiKey: 'AIzaSyBFnbBDXy4btosPtUaH5Cx4fwqJC7t-Pwo',
+    appId: '1:20683676537:android:cb8a3f55736566638f6da8',
+    messagingSenderId: '20683676537',
+    projectId: 'resiliencesoft-briefly-ai',
+    storageBucket: 'resiliencesoft-briefly-ai.firebasestorage.app',
   );
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyAWyn-4JcPla9BoUUdEJTL_UGtGS6j2XBA',
-    appId: '1:919373959224:ios:4018322369cb47627756cd',
-    messagingSenderId: '919373959224',
-    projectId: 'ai-lead-management-14396',
-    storageBucket: 'ai-lead-management-14396.firebasestorage.app',
+    apiKey: 'AIzaSyD5u8XX3mT8wFxzCel2FXLue1K_gKbit1U',
+    appId: '1:20683676537:ios:c4a3893cf801b2828f6da8',
+    messagingSenderId: '20683676537',
+    projectId: 'resiliencesoft-briefly-ai',
+    storageBucket: 'resiliencesoft-briefly-ai.firebasestorage.app',
     iosBundleId: 'com.example.leadIntel',
   );
 }

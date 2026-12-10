@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lead_intel/features/ai_analysis/data/ai_analysis_repository.dart';
-import 'package:lead_intel/features/ai_analysis/domain/transcript.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/ai_analysis_repository.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/transcript.dart';
 
 void main() {
   test('long transcripts are trimmed to fit SQL/storage limits', () {

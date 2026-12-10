@@ -2,14 +2,14 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Resiliencesoft Leads AI",
+      "name": "resiliencesoft-briefly-ai",
       "request": "launch",
       "type": "dart",
       "program": "flutter_app/lib/main.dart",
       "args": []
     },
     {
-      "name": "Resiliencesoft Leads AI (emulators)",
+      "name": "resiliencesoft-briefly-ai (emulators)",
       "request": "launch",
       "type": "dart",
       "program": "flutter_app/lib/main.dart",

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lead_intel/features/projects/data/project_repository.dart';
-import 'package:lead_intel/features/projects/domain/project.dart';
+import 'package:resiliencesoft_briefly_ai/features/projects/data/project_repository.dart';
+import 'package:resiliencesoft_briefly_ai/features/projects/domain/project.dart';
 
 import 'team_repository_test.dart' show RecordingCallable;
 

@@ -5,14 +5,14 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lead_intel/app/app_config.dart';
-import 'package:lead_intel/features/ai_analysis/data/ai_prompts.dart';
-import 'package:lead_intel/features/ai_analysis/data/ai_service.dart';
-import 'package:lead_intel/features/ai_analysis/data/ai_settings_repository.dart';
-import 'package:lead_intel/features/ai_analysis/data/gemini_client.dart';
-import 'package:lead_intel/features/ai_analysis/domain/ai_analysis_record.dart';
-import 'package:lead_intel/features/ai_analysis/domain/ai_settings.dart';
-import 'package:lead_intel/features/ai_analysis/domain/transcript.dart';
+import 'package:resiliencesoft_briefly_ai/app/app_config.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/ai_prompts.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/ai_service.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/ai_settings_repository.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/gemini_client.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/ai_analysis_record.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/ai_settings.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/transcript.dart';
 
 const _run = bool.fromEnvironment('RUN_LIVE_AI');
 const _audioPath = String.fromEnvironment('LIVE_AI_AUDIO');

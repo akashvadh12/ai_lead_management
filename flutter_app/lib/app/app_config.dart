@@ -6,7 +6,7 @@ class AppConfig {
   const AppConfig._();
 
   /// User-facing product name. Never hard-code the product name elsewhere.
-  static const String appName = 'Resiliencesoft Leads AI';
+  static const String appName = 'resiliencesoft-briefly-ai';
 
   /// Short tagline used on the splash and auth screens.
   static const String appTagline = 'Leads, projects and meeting intelligence';

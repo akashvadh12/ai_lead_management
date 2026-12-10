@@ -16,7 +16,7 @@ if (useEmulator) {
 const projectId =
   process.env.FIREBASE_PROJECT_ID ||
   process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
-  (useEmulator ? 'demo-lead-intel' : 'ai-lead-management-14396');
+  (useEmulator ? 'demo-lead-intel' : 'resiliencesoft-briefly-ai');
 
 const storageBucket =
   process.env.FIREBASE_STORAGE_BUCKET ||

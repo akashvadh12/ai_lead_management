@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lead_intel/core/firebase/callable_client.dart';
-import 'package:lead_intel/core/permissions/app_permissions.dart';
-import 'package:lead_intel/features/team/data/team_repository.dart';
+import 'package:resiliencesoft_briefly_ai/core/firebase/callable_client.dart';
+import 'package:resiliencesoft_briefly_ai/core/permissions/app_permissions.dart';
+import 'package:resiliencesoft_briefly_ai/features/team/data/team_repository.dart';
 
 class RecordingCallable implements CallableClient {
   final calls = <(String, Map<String, dynamic>)>[];

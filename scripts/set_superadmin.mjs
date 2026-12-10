@@ -28,7 +28,7 @@ if (emulator) {
   process.env.FIREBASE_DATA_CONNECT_EMULATOR_HOST ??= '127.0.0.1:9399';
 }
 
-const projectId = emulator ? 'demo-lead-intel' : 'ai-lead-management-14396';
+const projectId = emulator ? 'demo-lead-intel' : 'resiliencesoft-briefly-ai';
 if (getApps().length === 0) initializeApp({ projectId });
 
 const auth = getAuth();

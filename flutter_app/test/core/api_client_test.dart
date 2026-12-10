@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:lead_intel/core/errors/app_exception.dart';
-import 'package:lead_intel/core/network/api_client.dart';
+import 'package:resiliencesoft_briefly_ai/core/errors/app_exception.dart';
+import 'package:resiliencesoft_briefly_ai/core/network/api_client.dart';
 
 void main() {
   test('ApiClient injects Bearer token and unwraps /api/v1 envelope', () async {

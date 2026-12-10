@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lead_intel/features/organizations/domain/membership.dart';
-import 'package:lead_intel/features/organizations/presentation/organization_cubit.dart';
+import 'package:resiliencesoft_briefly_ai/features/organizations/domain/membership.dart';
+import 'package:resiliencesoft_briefly_ai/features/organizations/presentation/organization_cubit.dart';
 
 Membership m(String id, {String status = 'active'}) =>
     Membership.fromMap(id, {'organizationName': id, 'role': 'sales', 'status': status});

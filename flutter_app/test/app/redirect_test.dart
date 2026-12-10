@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lead_intel/app/app_stage.dart';
+import 'package:resiliencesoft_briefly_ai/app/app_stage.dart';
 
 void main() {
   test('loading always shows splash', () {

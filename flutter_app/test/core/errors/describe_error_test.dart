@@ -1,4 +1,4 @@
-import 'package:lead_intel/core/errors/app_exception.dart';
+import 'package:resiliencesoft_briefly_ai/core/errors/app_exception.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

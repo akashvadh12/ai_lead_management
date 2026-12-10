@@ -3,18 +3,18 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lead_intel/features/ai_analysis/data/ai_analysis_repository.dart';
-import 'package:lead_intel/features/ai_analysis/data/ai_service.dart';
-import 'package:lead_intel/features/ai_analysis/domain/ai_analysis_record.dart';
-import 'package:lead_intel/features/ai_analysis/domain/ai_exception.dart';
-import 'package:lead_intel/features/ai_analysis/domain/meeting_analysis.dart';
-import 'package:lead_intel/features/ai_analysis/domain/transcript.dart';
-import 'package:lead_intel/features/meetings/data/meeting_audio_store.dart';
-import 'package:lead_intel/features/meetings/data/meeting_processor.dart';
-import 'package:lead_intel/features/meetings/data/meeting_recorder.dart';
-import 'package:lead_intel/features/meetings/data/meeting_repository.dart';
-import 'package:lead_intel/features/meetings/domain/meeting.dart';
-import 'package:lead_intel/features/meetings/presentation/meeting_session_cubit.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/ai_analysis_repository.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/ai_service.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/ai_analysis_record.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/ai_exception.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/meeting_analysis.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/transcript.dart';
+import 'package:resiliencesoft_briefly_ai/features/meetings/data/meeting_audio_store.dart';
+import 'package:resiliencesoft_briefly_ai/features/meetings/data/meeting_processor.dart';
+import 'package:resiliencesoft_briefly_ai/features/meetings/data/meeting_recorder.dart';
+import 'package:resiliencesoft_briefly_ai/features/meetings/data/meeting_repository.dart';
+import 'package:resiliencesoft_briefly_ai/features/meetings/domain/meeting.dart';
+import 'package:resiliencesoft_briefly_ai/features/meetings/presentation/meeting_session_cubit.dart';
 
 class FakeAi implements AiService {
   bool fail = false;

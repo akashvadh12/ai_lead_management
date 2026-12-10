@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Resiliencesoft Leads AI Unified API
+  title: resiliencesoft-briefly-ai Unified API
   version: 1.0.0
   description: >
     Shared REST API serving Next.js Web Admin and Flutter clients with Firebase Auth

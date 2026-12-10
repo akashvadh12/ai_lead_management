@@ -12,7 +12,7 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-sans' });
 const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' });
 
 export const metadata: Metadata = {
-  title: 'Resiliencesoft Leads AI — Superadmin & Workspace',
+  title: 'resiliencesoft-briefly-ai — Superadmin & Workspace',
   description: 'SaaS Platform Control, RBAC Management, Leads, Projects, and AI Meeting Intelligence',
   icons: { icon: '/logo.png' },
 };

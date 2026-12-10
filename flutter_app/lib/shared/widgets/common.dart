@@ -256,7 +256,7 @@ class AppLogo extends StatelessWidget {
       cacheHeight: px,
       filterQuality: FilterQuality.medium,
       fit: BoxFit.contain,
-      semanticLabel: 'Resiliencesoft Leads AI logo',
+      semanticLabel: 'resiliencesoft-briefly-ai logo',
     );
   }
 }

@@ -6,7 +6,7 @@ runConfig:
   concurrency: 80
 env:
   - variable: NEXT_PUBLIC_FIREBASE_PROJECT_ID
-    value: ai-lead-management-14396
+    value: resiliencesoft-briefly-ai
     availability:
       - BUILD
       - RUNTIME

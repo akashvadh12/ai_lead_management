@@ -1,5 +1,5 @@
 export const AppConfig = {
-  appName: 'Resiliencesoft Leads AI',
+  appName: 'resiliencesoft-briefly-ai',
   adminSubtitle: 'Admin Panel',
   functionsRegion: 'us-central1',
   useEmulator: process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === 'true',
