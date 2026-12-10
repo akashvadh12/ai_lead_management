@@ -58,7 +58,6 @@ class _LeadFormState extends State<_LeadForm> {
   late final LeadInput _initial = widget.lead == null ? const LeadInput(name: '') : LeadInput.fromLead(widget.lead!);
   late final _name = TextEditingController(text: _initial.name);
   late final _company = TextEditingController(text: _initial.companyName);
-  late final _contact = TextEditingController(text: _initial.contactPerson);
   late final _email = TextEditingController(text: _initial.email);
   late final _phone = TextEditingController();
   late final _whatsapp = TextEditingController();
@@ -75,7 +74,7 @@ class _LeadFormState extends State<_LeadForm> {
 
   @override
   void dispose() {
-    for (final c in [_name, _company, _contact, _email, _phone, _whatsapp, _description, _tags]) {
+    for (final c in [_name, _company, _email, _phone, _whatsapp, _description, _tags]) {
       c.dispose();
     }
     super.dispose();
@@ -89,7 +88,7 @@ class _LeadFormState extends State<_LeadForm> {
     final input = LeadInput(
       name: _name.text,
       companyName: _company.text,
-      contactPerson: _contact.text,
+      contactPerson: _initial.contactPerson,
       email: _email.text,
       phone: _phoneFull.isNotEmpty ? _phoneFull : _phone.text,
       whatsapp: _whatsappFull.isNotEmpty ? _whatsappFull : _whatsapp.text,
@@ -143,15 +142,12 @@ class _LeadFormState extends State<_LeadForm> {
                     TextFormField(
                       controller: _name,
                       textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(labelText: 'Lead name *', helperText: 'e.g. ABC Hospital'),
+                      decoration: const InputDecoration(
+                        labelText: 'Lead name *',
+                        helperText: 'e.g. ABC Hospital',
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
                       validator: (v) => Validators.required(v, field: 'Lead name') ?? Validators.maxLength(v, 200),
-                    ),
-                    gap,
-                    TextFormField(
-                      controller: _contact,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(labelText: 'Contact person', prefixIcon: Icon(Icons.person_outline)),
-                      validator: (v) => Validators.maxLength(v, 200),
                     ),
                     gap,
                     TextFormField(

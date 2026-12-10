@@ -93,7 +93,7 @@ class _ProjectsView extends StatelessWidget {
                           icon: Icons.folder_open,
                           title: state.status == null ? 'No projects yet' : 'No ${state.status!.label} projects',
                           message: canViewAll
-                              ? (canCreate ? 'Tap "New project" and choose the client it is for.' : 'Projects will appear here.')
+                              ? (canCreate ? 'Tap "New project" to create a project.' : 'Projects will appear here.')
                               : 'Projects you are assigned to will appear here.',
                         )
                       : ContentWidth(

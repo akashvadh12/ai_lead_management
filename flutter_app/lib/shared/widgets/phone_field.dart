@@ -56,6 +56,8 @@ class _PhoneFieldState extends State<PhoneField> {
     widget.controller.text = digits.replaceFirst(RegExp(r'^0+'), '');
   }
 
+  bool get _isIndia => _code.code == 'IN' || _code.dialCode == '+91';
+
   String get _full {
     final national = widget.controller.text.trim().replaceAll(RegExp(r'\D'), '');
     if (national.isEmpty) return '';
@@ -71,13 +73,19 @@ class _PhoneFieldState extends State<PhoneField> {
     return TextFormField(
       controller: widget.controller,
       keyboardType: TextInputType.phone,
-      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      inputFormatters: [
+        FilteringTextInputFormatter.digitsOnly,
+        LengthLimitingTextInputFormatter(_isIndia ? 10 : 15),
+      ],
       decoration: InputDecoration(
         labelText: widget.label,
-        helperText: widget.helperText ?? 'Default country: India (+91)',
+        helperText: widget.helperText ?? (_isIndia ? '10-digit Indian number (+91)' : 'Country code ${_code.dialCode ?? ''}'),
         prefixIcon: CountryCodePicker(
           onChanged: (c) {
             setState(() => _code = c);
+            if (_isIndia && widget.controller.text.length > 10) {
+              widget.controller.text = widget.controller.text.substring(0, 10);
+            }
             _emit();
           },
           onInit: (c) {
@@ -96,6 +104,9 @@ class _PhoneFieldState extends State<PhoneField> {
       validator: (v) {
         final national = v?.trim() ?? '';
         if (national.isEmpty) return null;
+        if (_isIndia && national.length != 10) {
+          return 'Enter a 10-digit Indian phone number';
+        }
         return Validators.phone(_full);
       },
       onChanged: (_) => _emit(),
