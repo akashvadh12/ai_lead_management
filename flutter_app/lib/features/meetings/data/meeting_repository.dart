@@ -316,12 +316,14 @@ class MeetingRepository {
     List<String> languages = const [],
     bool analyze = false,
     bool onlyMissing = false,
+    bool asyncMode = true,
   }) async {
     final data = await _api.post('/organizations/$orgId/meetings/$meetingId/transcribe', {
-      if (language != null) 'language': language,
+      'language': ?language,
       'languages': languages,
       'analyze': analyze,
       if (onlyMissing) 'onlyMissing': true,
+      if (asyncMode) 'async': true,
     });
     SqlSyncBus.instance.notify('meetings');
     if (analyze) SqlSyncBus.instance.notify('analyses');
