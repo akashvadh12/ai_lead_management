@@ -99,14 +99,16 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
         parentNavigatorKey: rootKey,
         builder: (_, state) => MeetingDetailsScreen(meetingId: state.pathParameters['meetingId']!),
       ),
+      GoRoute(
+        path: AppRoutes.meetings,
+        parentNavigatorKey: rootKey,
+        builder: (_, _) => const MeetingsScreen(),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => HomeShell(shell: shell),
         branches: [
           StatefulShellBranch(routes: [
             GoRoute(path: AppRoutes.home, builder: (_, _) => const DashboardScreen()),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(path: AppRoutes.meetings, builder: (_, _) => const MeetingsScreen()),
           ]),
           StatefulShellBranch(routes: [
             GoRoute(

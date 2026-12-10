@@ -111,14 +111,19 @@ class MeetingRepository {
     required String orgId,
     required String uid,
     required bool canViewAll,
+    String? projectId,
     int limit = 50,
   }) =>
       watchSql<List<Meeting>>(() async {
-        final data = await _api.get('/organizations/$orgId/meetings', query: {'limit': '$limit'});
+        final data = await _api.get('/organizations/$orgId/meetings', query: {
+          'limit': '$limit',
+          'projectId': ?projectId,
+        });
         return (data['items'] as List? ?? const [])
             .whereType<Map>()
             .map((m) => _fromMap(Map<String, dynamic>.from(m)))
             .where((m) => canViewAll || m.createdBy == uid)
+            .where((m) => projectId == null || m.link.projectId == projectId)
             .toList();
       }, const ['meetings']);
 
@@ -316,12 +321,14 @@ class MeetingRepository {
     List<String> languages = const [],
     bool analyze = false,
     bool onlyMissing = false,
+    bool asyncMode = true,
   }) async {
     final data = await _api.post('/organizations/$orgId/meetings/$meetingId/transcribe', {
-      if (language != null) 'language': language,
+      'language': ?language,
       'languages': languages,
       'analyze': analyze,
       if (onlyMissing) 'onlyMissing': true,
+      if (asyncMode) 'async': true,
     });
     SqlSyncBus.instance.notify('meetings');
     if (analyze) SqlSyncBus.instance.notify('analyses');

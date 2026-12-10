@@ -125,19 +125,44 @@ class MeetingProcessor {
           .where((l) => l != MeetingLanguage.auto && (onlyMissing || primaryHint == MeetingLanguage.auto || l != primary))
           .map((l) => l.key)
           .toList();
+      final shouldAnalyze = !onlyMissing && existingAnalysis == null;
       onLanguage?.call(primary);
       onProgress?.call(AiProgress.transcribing);
-      final meeting = await meetings.transcribe(
-        orgId: orgId,
-        meetingId: meetingId,
-        language: onlyMissing ? null : primary.key,
-        languages: extras,
-        analyze: !onlyMissing && existingAnalysis == null,
-        onlyMissing: onlyMissing,
-      );
+      Meeting meeting;
+      try {
+        meeting = await meetings.transcribe(
+          orgId: orgId,
+          meetingId: meetingId,
+          language: onlyMissing ? null : primary.key,
+          languages: extras,
+          analyze: shouldAnalyze,
+          onlyMissing: onlyMissing,
+          asyncMode: !onlyMissing,
+        );
+      } catch (e) {
+        // Recover from proxy timeouts (e.g. Cloudflare 502/524) if the server
+        // is still processing or already saved the result in the background.
+        Meeting? latest;
+        try {
+          latest = await meetings.getMeeting(orgId, meetingId);
+        } catch (_) {}
+        if (latest == null || latest.status == MeetingStatus.failed || latest.status == MeetingStatus.recorded) {
+          rethrow;
+        }
+        meeting = latest;
+      }
+
+      if (!onlyMissing && meeting.status == MeetingStatus.processing) {
+        meeting = await _waitForMeetingReady(
+          orgId: orgId,
+          meetingId: meetingId,
+          expectAnalysis: shouldAnalyze,
+          onProgress: onProgress,
+        );
+      }
       onProgress?.call(AiProgress.saving);
       SqlSyncBus.instance.notify('meetings');
-      if (!onlyMissing && existingAnalysis == null) SqlSyncBus.instance.notify('analyses');
+      if (shouldAnalyze) SqlSyncBus.instance.notify('analyses');
       return meeting;
     } catch (e) {
       if (!onlyMissing && existingAnalysis == null) {
@@ -146,6 +171,36 @@ class MeetingProcessor {
         } catch (_) {}
       }
       rethrow;
+    }
+  }
+
+  Future<Meeting> _waitForMeetingReady({
+    required String orgId,
+    required String meetingId,
+    required bool expectAnalysis,
+    void Function(AiProgress progress)? onProgress,
+  }) async {
+    const pollEvery = Duration(seconds: 3);
+    const timeout = Duration(minutes: 10);
+    final started = DateTime.now();
+    while (true) {
+      if (DateTime.now().difference(started) > timeout) {
+        throw const AppException('Transcription timed out. Please check the meeting status and try again.');
+      }
+      await Future<void>.delayed(pollEvery);
+      final current = await meetings.getMeeting(orgId, meetingId);
+      if (current.status == MeetingStatus.failed) {
+        final msg = current.errorMessage.trim();
+        throw AppException(msg.isNotEmpty ? msg : 'Transcription failed on the server.');
+      }
+      if (current.status == MeetingStatus.completed && (!expectAnalysis || current.analysis != null)) {
+        return current;
+      }
+      if (current.transcript != null && expectAnalysis) {
+        onProgress?.call(AiProgress.analyzing);
+      } else {
+        onProgress?.call(AiProgress.transcribing);
+      }
     }
   }
 

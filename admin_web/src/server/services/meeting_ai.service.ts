@@ -44,6 +44,8 @@ export const transcribeMeetingSchema = z.object({
   analyze: z.boolean().optional().default(false),
   /** Generate only missing languages from an already-stored primary transcript without re-transcribing audio. */
   onlyMissing: z.boolean().optional().default(false),
+  /** Return immediately with status=transcribing and run Stage 1+2 in the background to avoid proxy timeouts (e.g. Cloudflare 502/524). */
+  async: z.boolean().optional(),
 });
 
 export const analyzeMeetingSchema = z.object({
@@ -396,7 +398,11 @@ export async function transcribeMeeting(
               );
             }
           },
-          scheduleBackground: scheduleNonBlocking,
+          scheduleBackground: input.async
+            ? (task) => {
+                void task();
+              }
+            : scheduleNonBlocking,
           backgroundTaskFactory:
             ({ primaryLanguage, transcript, backgroundTargets }) =>
             () =>
@@ -434,6 +440,23 @@ export async function transcribeMeeting(
         });
       },
     );
+  };
+
+  if (input.async) {
+    scheduleNonBlocking(async () => {
+      try {
+        await runWork();
+      } catch (err) {
+        await setStatus(meetingId, meeting.transcript ? meeting.status : 'failed', errMsg(err), ctx.uid).catch(
+          () => undefined,
+        );
+      }
+    });
+    return getMeetingDetail(ctx, organizationId, meetingId);
+  }
+
+  try {
+    await runWork();
   } catch (err) {
     await setStatus(meetingId, meeting.transcript ? meeting.status : 'failed', errMsg(err), ctx.uid).catch(() => undefined);
     throw err;

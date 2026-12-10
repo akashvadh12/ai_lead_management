@@ -7,6 +7,7 @@ import '../../../app/app_stage.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/home_shell.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/meeting_audio_store.dart';
@@ -28,7 +29,10 @@ class MeetingsScreen extends StatelessWidget {
       key: ValueKey('${org.activeOrganizationId}:$canViewAll'),
       create: (c) => MeetingListCubit(c.read<MeetingRepository>(), orgId: org.orgId, uid: org.uid!, canViewAll: canViewAll),
       child: Scaffold(
-        appBar: AppBar(title: Text(canViewAll ? 'Meetings' : 'My meetings')),
+        appBar: AppBar(
+          leading: const ShellMenuButton(),
+          title: Text(canViewAll ? 'Meetings' : 'My meetings'),
+        ),
         floatingActionButton: canRecord
             ? FloatingActionButton.extended(
                 onPressed: () => context.push(AppRoutes.startMeeting()),

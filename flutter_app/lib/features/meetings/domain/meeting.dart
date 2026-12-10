@@ -17,8 +17,12 @@ enum MeetingStatus {
   final String key;
   final String label;
 
-  static MeetingStatus fromKey(String? key) =>
-      values.firstWhere((s) => s.key == key, orElse: () => MeetingStatus.failed);
+  static MeetingStatus fromKey(String? key) => switch ((key ?? '').trim().toLowerCase()) {
+        'recorded' || 'uploaded' => MeetingStatus.recorded,
+        'processing' || 'transcribing' || 'analyzing' || 'queued' => MeetingStatus.processing,
+        'completed' || 'transcribed' || 'ready' => MeetingStatus.completed,
+        _ => MeetingStatus.failed,
+      };
 }
 
 enum MeetingSource {
