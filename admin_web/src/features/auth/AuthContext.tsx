@@ -4,6 +4,7 @@ import type { User } from 'firebase/auth';
 import {
   createUserWithEmailAndPassword,
   onIdTokenChanged,
+  reload,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
@@ -68,6 +69,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       sendPasswordReset: async (email) => {
         await sendPasswordResetEmail(auth, email.trim());
+      },
+      resendVerification: async () => {
+        const current = auth.currentUser;
+        if (!current) throw new Error('Sign in again before requesting a verification email.');
+        await sendEmailVerification(current);
+      },
+      refreshVerification: async () => {
+        const current = auth.currentUser;
+        if (!current) return false;
+        await reload(current);
+        await current.getIdToken(true);
+        return auth.currentUser?.emailVerified ?? false;
       },
       refreshClaims: async () => {
         if (!auth.currentUser) return false;

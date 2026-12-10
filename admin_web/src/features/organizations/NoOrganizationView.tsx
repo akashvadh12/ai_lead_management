@@ -1,6 +1,6 @@
 'use client';
 
-import { Building2, Check, Mail, Plus, X } from 'lucide-react';
+import { Building2, Check, Mail, Plus, RefreshCw, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -22,13 +22,15 @@ interface PendingInvite {
 }
 
 export function NoOrganizationView() {
-  const { user, signOut } = useAuth();
+  const { user, signOut, resendVerification, refreshVerification } = useAuth();
   const { toast } = useToast();
   const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [orgName, setOrgName] = useState('');
   const [industry, setIndustry] = useState('');
   const [creating, setCreating] = useState(false);
   const [busyInvite, setBusyInvite] = useState<string | null>(null);
+  const [sendingVerification, setSendingVerification] = useState(false);
+  const [checkingVerification, setCheckingVerification] = useState(false);
 
   const loadInvites = useCallback(async () => {
     if (!user?.email) return;
@@ -94,6 +96,30 @@ export function NoOrganizationView() {
     }
   }
 
+  async function handleResendVerification() {
+    setSendingVerification(true);
+    try {
+      await resendVerification();
+      toast(`Verification email sent to ${user?.email}. Check your spam or promotions folder too.`, 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not send the verification email.', 'error');
+    } finally {
+      setSendingVerification(false);
+    }
+  }
+
+  async function handleCheckVerification() {
+    setCheckingVerification(true);
+    try {
+      const verified = await refreshVerification();
+      toast(verified ? 'Email verified. Refreshing your access…' : 'Email is not verified yet. Open the link from your inbox, then try again.', verified ? 'success' : 'info');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not check email verification.', 'error');
+    } finally {
+      setCheckingVerification(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-2xl space-y-6 py-8">
       <div className="flex items-center justify-between">
@@ -111,7 +137,17 @@ export function NoOrganizationView() {
       {!user?.emailVerified && (
         <Card className="border-amber-500/40">
           <CardContent className="p-4 text-sm text-amber-700 dark:text-amber-300">
-            Verify your email address first to create an organization or accept team invitations.
+            <p>Verify {user?.email} to create an organization or accept team invitations. Check your spam or promotions folder if the message is missing.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => void handleResendVerification()} disabled={sendingVerification}>
+                <Mail className="h-3.5 w-3.5" />
+                {sendingVerification ? 'Sending…' : 'Resend verification email'}
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => void handleCheckVerification()} disabled={checkingVerification}>
+                <RefreshCw className={`h-3.5 w-3.5 ${checkingVerification ? 'animate-spin' : ''}`} />
+                {checkingVerification ? 'Checking…' : 'I verified my email'}
+              </Button>
+            </div>
           </CardContent>
         </Card>
       )}

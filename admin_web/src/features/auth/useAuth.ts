@@ -10,6 +10,8 @@ export interface AuthContextValue {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (opts: { name: string; email: string; password: string }) => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
+  resendVerification: () => Promise<void>;
+  refreshVerification: () => Promise<boolean>;
   refreshClaims: () => Promise<boolean>;
   signOut: () => Promise<void>;
 }
