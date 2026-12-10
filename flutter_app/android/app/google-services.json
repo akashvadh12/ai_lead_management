@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "20683676537",
+    "project_id": "resiliencesoft-briefly-ai",
+    "storage_bucket": "resiliencesoft-briefly-ai.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:20683676537:android:cb8a3f55736566638f6da8",
+        "android_client_info": {
+          "package_name": "com.resiliencesoft.leads_AI"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBFnbBDXy4btosPtUaH5Cx4fwqJC7t-Pwo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

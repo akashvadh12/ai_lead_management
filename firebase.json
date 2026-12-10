@@ -3,7 +3,7 @@
     "providers": {
       "emailPassword": true,
       "googleSignIn": {
-        "oAuthBrandDisplayName": "ai_lead_management",
+        "oAuthBrandDisplayName": "resiliencesoft-briefly-ai",
         "supportEmail": "dewashishhatekar@gmail.com"
       }
     }
@@ -14,6 +14,9 @@
   },
   "storage": {
     "rules": "storage.rules"
+  },
+  "dataconnect": {
+    "source": "dataconnect"
   },
   "functions": [
     {
@@ -60,24 +63,41 @@
     "tasks": {
       "port": 9495
     },
+    "dataconnect": {
+      "port": 9399
+    },
     "singleProjectMode": true
+  },
+  "hosting": {
+    "public": "admin_web/dist",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
   },
   "flutter": {
     "platforms": {
       "android": {
         "default": {
-          "projectId": "ai-lead-management-14396",
-          "appId": "1:919373959224:android:3072d764c2f16dc87756cd",
-          "fileOutput": "android/app/google-services.json"
+          "projectId": "resiliencesoft-briefly-ai",
+          "appId": "1:20683676537:android:cb8a3f55736566638f6da8",
+          "fileOutput": "flutter_app/android/app/google-services.json"
         }
       },
       "dart": {
-        "lib/firebase_options.dart": {
-          "projectId": "ai-lead-management-14396",
+        "flutter_app/lib/firebase_options.dart": {
+          "projectId": "resiliencesoft-briefly-ai",
           "configurations": {
-            "android": "1:919373959224:android:3072d764c2f16dc87756cd",
-            "ios": "1:919373959224:ios:4018322369cb47627756cd",
-            "web": "1:919373959224:web:e7f415d87e83c83a7756cd"
+            "android": "1:20683676537:android:cb8a3f55736566638f6da8",
+            "ios": "1:20683676537:ios:c4a3893cf801b2828f6da8",
+            "web": "1:20683676537:web:20d992fbd048821d8f6da8"
           }
         }
       }

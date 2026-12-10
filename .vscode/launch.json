@@ -2,18 +2,18 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Lead Intel",
+      "name": "resiliencesoft-briefly-ai",
       "request": "launch",
       "type": "dart",
-      "program": "lib/main.dart",
-      "args": ["--dart-define-from-file=.env"]
+      "program": "flutter_app/lib/main.dart",
+      "args": []
     },
     {
-      "name": "Lead Intel (emulators)",
+      "name": "resiliencesoft-briefly-ai (emulators)",
       "request": "launch",
       "type": "dart",
-      "program": "lib/main.dart",
-      "args": ["--dart-define-from-file=.env", "--dart-define=USE_FIREBASE_EMULATOR=true"]
+      "program": "flutter_app/lib/main.dart",
+      "args": ["--dart-define=USE_FIREBASE_EMULATOR=true"]
     }
   ]
 }

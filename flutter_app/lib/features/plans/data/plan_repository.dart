@@ -1,0 +1,61 @@
+import '../../../core/network/api_client.dart';
+import '../../../core/utils/firestore_utils.dart';
+import '../domain/project_plan.dart';
+
+/// Project plans and the member inbox, served by `/api/v1` (same routes as the web admin).
+class PlanRepository {
+  PlanRepository(this._api);
+
+  final ApiClient _api;
+
+  String _base(String orgId, String projectId) => '/organizations/$orgId/projects/$projectId/plans';
+
+  static List<ProjectPlan> _items(Map<String, dynamic> data) {
+    final items = data['items'];
+    return items is List
+        ? items.whereType<Map>().map((m) => ProjectPlan.fromMap(Map<String, dynamic>.from(m))).toList()
+        : const [];
+  }
+
+  Future<List<ProjectPlan>> listProjectPlans(String orgId, String projectId) async =>
+      _items(await _api.get(_base(orgId, projectId)));
+
+  Future<List<ProjectPlan>> listOrgPlans(String orgId) async => _items(await _api.get('/organizations/$orgId/plans'));
+
+  Future<ProjectPlan> getPlan(String orgId, String projectId, String planId) async =>
+      ProjectPlan.fromMap(await _api.get('${_base(orgId, projectId)}/$planId'));
+
+  /// Generates a new plan version from the project's analysed sessions.
+  Future<ProjectPlan> generate(
+    String orgId,
+    String projectId, {
+    String? instructions,
+    String? startDate,
+    String? reviseFromPlanId,
+  }) async {
+    final data = await _api.post(_base(orgId, projectId), {
+      if (instructions != null && instructions.trim().isNotEmpty) 'instructions': instructions.trim(),
+      if (startDate != null && startDate.isNotEmpty) 'startDate': startDate,
+      'reviseFromPlanId': ?reviseFromPlanId,
+    });
+    SqlSyncBus.instance.notify('plans');
+    return ProjectPlan.fromMap(data);
+  }
+
+  Future<ProjectPlan> setStatus(String orgId, String projectId, String planId, String status) async {
+    final data = await _api.patch('${_base(orgId, projectId)}/$planId', {'status': status});
+    SqlSyncBus.instance.notify('plans');
+    return ProjectPlan.fromMap(data);
+  }
+
+  /// Sends the plan to members (in-app inbox, plus email when configured). Returns recipient count.
+  Future<int> send(String orgId, String projectId, String planId, {List<String>? recipientUids, String message = ''}) async {
+    final data = await _api.post('${_base(orgId, projectId)}/$planId/send', {
+      'recipientUids': ?recipientUids,
+      'message': message,
+    });
+    SqlSyncBus.instance.notify('plans');
+    final r = data['recipients'];
+    return r is List ? r.length : 0;
+  }
+}

@@ -1,0 +1,9 @@
+connectorId: "default"
+generate:
+  javascriptSdk:
+    outputDir: "../../admin_web/src/dataconnect-generated"
+    package: "@resiliencesoft/dataconnect"
+    packageJsonDir: "../../admin_web"
+  dartSdk:
+    outputDir: "../../flutter_app/lib/generated/dataconnect"
+    package: "resiliencesoft_briefly_ai_dataconnect"

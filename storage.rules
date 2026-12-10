@@ -1,8 +1,13 @@
 rules_version = '2';
 
-// Phase 1 does not upload files yet. Everything is private and denied by
-// default; meeting audio (Phase 2) will be uploaded through server-issued
-// upload sessions and these rules will be extended alongside that feature.
+// Meeting audio lives under organizations/{orgId}/meetings/{meetingId}/{fileName}.
+//
+// All clients (web admin + Flutter) upload and download through short-lived,
+// server-issued GCS signed URLs from /api/v1 (.../recording/upload-url,
+// .../recording/download-url). The API checks org membership and RBAC before
+// signing, and signed URLs bypass these rules. Direct Firebase Storage SDK
+// access is therefore denied for everyone, which closes the previous gap where
+// any signed-in user could read or overwrite another organization's audio.
 service firebase.storage {
   match /b/{bucket}/o {
     match /{allPaths=**} {

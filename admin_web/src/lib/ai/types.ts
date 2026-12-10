@@ -1,0 +1,103 @@
+export type AiProviderKey = 'gemini';
+
+export type MeetingLanguage = 'auto' | 'en' | 'hi' | 'hinglish';
+
+export const MEETING_LANGUAGES: { key: MeetingLanguage; label: string }[] = [
+  { key: 'auto', label: 'Auto detect' },
+  { key: 'en', label: 'English' },
+  { key: 'hi', label: 'Hindi' },
+  { key: 'hinglish', label: 'Hinglish' },
+];
+
+export const TRANSCRIPT_LANGUAGES = ['en', 'hi', 'hinglish'] as const;
+
+export const AI_PROVIDERS = {
+  gemini: {
+    key: 'gemini',
+    label: 'Google Gemini',
+    defaultModel: 'gemini-3.8-flash',
+    defaultBaseUrl: '',
+    keyHelpUrl: 'https://aistudio.google.com/apikey',
+    fallbackModels: ['gemini-3.5-transcribe', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'],
+    transcriptionModel: 'gemini-3.5-transcribe',
+  },
+} as const;
+
+export interface AiSettingsState {
+  provider: AiProviderKey;
+  apiKeys: Partial<Record<AiProviderKey, string>>;
+  baseUrl: string;
+  transcriptionModel: string;
+  analysisModel: string;
+}
+
+export interface TranscriptSegment {
+  start: string;
+  end?: string;
+  speaker: string;
+  text: string;
+}
+
+export interface VoiceSpeakerStat {
+  speaker: string;
+  role?: string;
+  tone?: string;
+  talkSharePercent?: number;
+  notes?: string;
+}
+
+export interface VoiceAnalysisData {
+  overallMood?: string;
+  energy?: string;
+  speakers?: VoiceSpeakerStat[];
+  notes?: string;
+}
+
+export interface TranscriptData {
+  language?: string;
+  speakers?: string[];
+  segments: TranscriptSegment[];
+  fullText: string;
+  voiceAnalysis?: VoiceAnalysisData;
+}
+
+export interface RequirementItem {
+  title: string;
+  description?: string;
+  category: string;
+  status: 'confirmed' | 'suggested';
+  priority?: 'high' | 'medium' | 'low';
+}
+
+export interface ActionItem {
+  task: string;
+  owner?: string;
+  dueDate?: string;
+}
+
+export interface MeetingAnalysisData {
+  title: string;
+  summary: string;
+  keyPoints: string[];
+  sentiment: {
+    overall: 'positive' | 'neutral' | 'negative' | 'mixed';
+    clientTone?: string;
+    engagement?: string;
+    notes?: string;
+  };
+  projectOverview?: string;
+  clientObjectives?: string[];
+  requirements: RequirementItem[];
+  designPreferences?: string[];
+  technologyStack?: string[];
+  integrations?: string[];
+  budget?: { discussed?: boolean; amount?: number | null; currency?: string; notes?: string };
+  timeline?: { notes?: string; deadline?: string };
+  deliverables?: string[];
+  decisions: string[];
+  actionItems: ActionItem[];
+  pendingQuestions: string[];
+  risks?: string[];
+  dependencies?: string[];
+  scopeChanges?: string[];
+}

@@ -1,0 +1,11 @@
+specVersion: "v1"
+serviceId: "resiliencesoft-briefly-ai-service"
+location: "us-central1"
+schema:
+  source: "./schema"
+  datasource:
+    postgresql:
+      database: "resiliencesoft-briefly-ai-database"
+      cloudSql:
+        instanceId: "ai-lead-management-fdc"
+connectorDirs: ["./connector"]
