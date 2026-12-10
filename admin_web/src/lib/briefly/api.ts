@@ -65,6 +65,8 @@ export interface SessionRecord {
   audioBytes: number | null;
   transcript: { language?: string; speakers?: string[]; segments: TranscriptSegment[]; fullText: string } | null;
   transcripts: Record<string, { language?: string; fullText: string; segments?: TranscriptSegment[] }>;
+  pendingLanguages?: string[];
+  translationErrors?: Record<string, string>;
   analysis: Record<string, unknown> | null;
   createdBy: string;
   createdByName: string;
@@ -94,8 +96,11 @@ export const brieflyApi = {
   session: (orgId: string, meetingId: string) => apiGet<SessionRecord>(`${org(orgId)}/meetings/${meetingId}`),
   audioUrl: (orgId: string, meetingId: string) =>
     apiGet<{ url: string; expiresAt: string }>(`${org(orgId)}/meetings/${meetingId}/recording/download-url`),
-  transcribe: (orgId: string, meetingId: string, body: { language?: string; languages?: string[]; analyze?: boolean }) =>
-    apiPost<SessionRecord>(`${org(orgId)}/meetings/${meetingId}/transcribe`, body),
+  transcribe: (
+    orgId: string,
+    meetingId: string,
+    body: { language?: string; languages?: string[]; analyze?: boolean; onlyMissing?: boolean },
+  ) => apiPost<SessionRecord>(`${org(orgId)}/meetings/${meetingId}/transcribe`, body),
   analyze: (orgId: string, meetingId: string) => apiPost<SessionRecord>(`${org(orgId)}/meetings/${meetingId}/analyze`, {}),
   sendAnalysis: (orgId: string, meetingId: string, body: SendInput) =>
     apiPost<DeliveryResult>(`${org(orgId)}/meetings/${meetingId}/send`, body),

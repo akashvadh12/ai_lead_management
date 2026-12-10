@@ -96,7 +96,7 @@ class MeetingProcessor {
     }
   }
 
-  Future<void> transcribeMeeting({
+  Future<Meeting> transcribeMeeting({
     required String orgId,
     required String meetingId,
     required String uid,
@@ -104,40 +104,43 @@ class MeetingProcessor {
     required String title,
     required MeetingLink link,
     required ProjectAiContext context,
-    required AudioInput audio,
+    AudioInput? audio,
     required List<MeetingLanguage> languages,
+    MeetingLanguage? primaryHint,
     Map<MeetingLanguage, Transcript> existingTranscripts = const {},
     MeetingAnalysis? existingAnalysis,
+    bool onlyMissing = false,
     void Function(AiProgress progress)? onProgress,
     void Function(MeetingLanguage language)? onLanguage,
   }) async {
     try {
-      onProgress?.call(AiProgress.uploading);
-      await ensureAudioUploaded(orgId: orgId, meetingId: meetingId, uid: uid, audio: audio);
+      if (!onlyMissing && audio != null) {
+        onProgress?.call(AiProgress.uploading);
+        await ensureAudioUploaded(orgId: orgId, meetingId: meetingId, uid: uid, audio: audio);
+      }
 
-      // First requested language is the primary transcript; the rest are
-      // produced server-side as translations of it.
       final requested = languages.isEmpty ? const [MeetingLanguage.auto] : languages;
-      final primary = requested.first;
+      final primary = primaryHint ?? requested.first;
       final extras = requested
-          .skip(1)
-          .where((l) => l != MeetingLanguage.auto && l != primary)
+          .where((l) => l != MeetingLanguage.auto && (onlyMissing || primaryHint == MeetingLanguage.auto || l != primary))
           .map((l) => l.key)
           .toList();
       onLanguage?.call(primary);
       onProgress?.call(AiProgress.transcribing);
-      await meetings.transcribe(
+      final meeting = await meetings.transcribe(
         orgId: orgId,
         meetingId: meetingId,
-        language: primary.key,
+        language: onlyMissing ? null : primary.key,
         languages: extras,
-        analyze: existingAnalysis == null,
+        analyze: !onlyMissing && existingAnalysis == null,
+        onlyMissing: onlyMissing,
       );
       onProgress?.call(AiProgress.saving);
       SqlSyncBus.instance.notify('meetings');
-      SqlSyncBus.instance.notify('analyses');
+      if (!onlyMissing && existingAnalysis == null) SqlSyncBus.instance.notify('analyses');
+      return meeting;
     } catch (e) {
-      if (existingAnalysis == null) {
+      if (!onlyMissing && existingAnalysis == null) {
         try {
           await meetings.markFailed(orgId: orgId, meetingId: meetingId, uid: uid, message: describeAiError(e));
         } catch (_) {}

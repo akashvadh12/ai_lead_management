@@ -1,20 +1,28 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect } from 'react';
 
 import { LoginPage } from '@/features/auth/LoginPage';
 import { useAuth } from '@/features/auth/useAuth';
 
-export default function LoginRoute() {
+function sanitizeNext(raw: string | null): string | null {
+  if (!raw) return null;
+  if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/login')) return null;
+  return raw;
+}
+
+function LoginRouteInner() {
   const { user, isSuperadmin, loading } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextPath = sanitizeNext(searchParams.get('next'));
 
   useEffect(() => {
     if (!loading && user) {
-      router.replace(isSuperadmin ? '/superadmin' : '/');
+      router.replace(nextPath ?? (isSuperadmin ? '/superadmin' : '/'));
     }
-  }, [loading, user, isSuperadmin, router]);
+  }, [loading, user, isSuperadmin, nextPath, router]);
 
   if (loading || user) {
     return (
@@ -25,4 +33,18 @@ export default function LoginRoute() {
   }
 
   return <LoginPage />;
+}
+
+export default function LoginRoute() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-[var(--bg-ground)] text-sm text-[var(--text-muted)]">
+          Loading…
+        </div>
+      }
+    >
+      <LoginRouteInner />
+    </Suspense>
+  );
 }

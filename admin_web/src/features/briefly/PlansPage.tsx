@@ -9,6 +9,7 @@ import { EmptyState, PageHeading, Panel, StatCard, StatusDot, formatDate } from 
 import { useOrg } from '@/features/organizations/useOrg';
 import { brieflyApi } from '@/lib/briefly/api';
 import { planStats, type ProjectPlanRecord } from '@/lib/plans/types';
+import { notifySql } from '@/lib/sqlSync';
 import { cn } from '@/lib/utils';
 
 type Notification = Awaited<ReturnType<typeof brieflyApi.notifications>>['items'][number];
@@ -17,15 +18,32 @@ export function PlansPage() {
   const { activeOrgId } = useOrg();
   const params = useSearchParams();
   const router = useRouter();
-  const [tab, setTab] = useState<'plans' | 'inbox'>(params.get('tab') === 'inbox' ? 'inbox' : 'plans');
+  const queryTab = params.get('tab');
+  const [tab, setTab] = useState<'plans' | 'inbox'>(queryTab === 'inbox' ? 'inbox' : 'plans');
   const [plans, setPlans] = useState<ProjectPlanRecord[]>([]);
   const [inbox, setInbox] = useState<Notification[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  useEffect(() => {
+    setTab(queryTab === 'inbox' ? 'inbox' : 'plans');
+  }, [queryTab]);
+
+  function selectTab(next: 'plans' | 'inbox') {
+    setTab(next);
+    router.replace(next === 'inbox' ? '/plans?tab=inbox' : '/plans', { scroll: false });
+  }
+
   const load = useCallback(async () => {
-    if (!activeOrgId) return;
+    if (!activeOrgId) {
+      setPlans([]);
+      setInbox([]);
+      return;
+    }
     setLoading(true);
+    setPlans([]);
+    setInbox([]);
+    setOpen(null);
     const [p, n] = await Promise.all([
       brieflyApi.orgPlans(activeOrgId).catch(() => ({ items: [] as ProjectPlanRecord[] })),
       brieflyApi.notifications(activeOrgId).catch(() => ({ items: [] as Notification[], unread: 0 })),
@@ -54,6 +72,7 @@ export function PlansPage() {
     if (!n.readAt && activeOrgId) {
       await brieflyApi.markRead(activeOrgId, n.id).catch(() => undefined);
       setInbox((xs) => xs.map((x) => (x.id === n.id ? { ...x, readAt: new Date().toISOString() } : x)));
+      notifySql('notifications');
     }
   }
 
@@ -73,10 +92,10 @@ export function PlansPage() {
           <button
             key={t}
             type="button"
-            onClick={() => setTab(t)}
+            onClick={() => selectTab(t)}
             className={cn(
               'cursor-pointer rounded-full px-5 py-2 capitalize',
-              tab === t ? 'bg-[#111111] text-white dark:bg-white dark:text-black' : 'text-[var(--text-muted)]',
+              tab === t ? 'bg-[#2563eb] text-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
             )}
           >
             {t === 'inbox' ? `Inbox${unread ? ` (${unread})` : ''}` : 'Plans'}
@@ -102,12 +121,15 @@ export function PlansPage() {
               {plans.map((p) => {
                 const s = planStats(p.plan);
                 return (
-                  <tr
-                    key={p.id}
-                    className="cursor-pointer hover:bg-[var(--bg-elevated)]/60"
-                    onClick={() => router.push(`/projects/${p.projectId}?tab=plans`)}
-                  >
-                    <td className="py-2.5 pr-3 font-medium">{p.title}</td>
+                  <tr key={p.id} className="hover:bg-[var(--bg-elevated)]/60">
+                    <td className="py-2.5 pr-3 font-medium">
+                      <Link
+                        href={`/projects/${p.projectId}?tab=plans&plan=${p.id}`}
+                        className="text-[var(--text-primary)] hover:text-[#2563eb] hover:underline"
+                      >
+                        {p.title}
+                      </Link>
+                    </td>
                     <td className="py-2.5 pr-3 text-[var(--text-muted)]">{p.projectName || '—'}</td>
                     <td className="py-2.5 pr-3">v{p.version}</td>
                     <td className="py-2.5 pr-3">{s.tasks}</td>
@@ -141,7 +163,11 @@ export function PlansPage() {
                   </span>
                   {n.projectId && (
                     <Link
-                      href={`/projects/${n.projectId}${n.entityType === 'plan' ? '?tab=plans' : `?session=${n.entityId}`}`}
+                      href={`/projects/${n.projectId}${
+                        n.entityType === 'plan'
+                          ? `?tab=plans&plan=${encodeURIComponent(n.entityId)}`
+                          : `?session=${encodeURIComponent(n.entityId)}`
+                      }`}
                       onClick={(e) => e.stopPropagation()}
                       className="rounded-full border border-[var(--border-strong)] px-3 py-1 text-[12px] hover:bg-[var(--bg-elevated)]"
                     >

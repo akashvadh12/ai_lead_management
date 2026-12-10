@@ -112,6 +112,9 @@ async function createOrganizationInternal(
   ctx: AuthContext,
   input: z.infer<typeof createOrganizationSchema>,
 ): Promise<OrganizationDetail> {
+  if (ctx.emailVerified === false) {
+    throw new ApiError(403, 'FORBIDDEN', 'Verify your email address before creating an organization.');
+  }
   const owned = await gqlRead<{
     organizations: Array<{ id: string; name: string; createdAt: string }>;
   }>(

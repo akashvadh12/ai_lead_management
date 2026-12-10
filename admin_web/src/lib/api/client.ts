@@ -46,6 +46,21 @@ export async function apiRequest<T>(
   let res = await send(false);
   if (res.status === 401 && currentUser) res = await send(true);
 
+  if (
+    res.status === 401 &&
+    typeof window !== 'undefined' &&
+    !url.startsWith('/api/v1/auth/session') &&
+    !window.location.pathname.startsWith('/login')
+  ) {
+    void fetch('/api/v1/auth/session', { method: 'DELETE', credentials: 'same-origin' }).catch(() => {});
+    if (currentUser) {
+      void auth.signOut().catch(() => {});
+    }
+    const next = `${window.location.pathname}${window.location.search}`;
+    const target = next && next !== '/' ? `/login?next=${encodeURIComponent(next)}` : '/login';
+    window.location.assign(target);
+  }
+
   const payload = (await res.json().catch(() => ({}))) as ApiEnvelope<T>;
   if (!res.ok || payload.ok === false) {
     throw new ApiClientError(

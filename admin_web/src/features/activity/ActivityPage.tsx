@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { RotateCcw } from 'lucide-react';
+
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
 import { useOrg } from '@/features/organizations/useOrg';
@@ -26,7 +29,10 @@ export function ActivityPage() {
   const [entityFilter, setEntityFilter] = useState('all');
 
   const load = useCallback(async () => {
-    if (!activeOrgId) return;
+    if (!activeOrgId) {
+      setLogs([]);
+      return;
+    }
     try {
       const res = await apiGet<{ items: ActivityRow[] }>(
         `/organizations/${activeOrgId}/activity?limit=100`,
@@ -41,7 +47,9 @@ export function ActivityPage() {
           createdAt: a.createdAt,
         })),
       );
-    } catch {}
+    } catch {
+      setLogs([]);
+    }
   }, [activeOrgId]);
 
   useEffect(() => {
@@ -87,6 +95,18 @@ export function ActivityPage() {
           <option value="lead">Lead</option>
           <option value="project">Project</option>
         </Select>
+        {(search || entityFilter !== 'all') && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setSearch('');
+              setEntityFilter('all');
+            }}
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Clear filters
+          </Button>
+        )}
       </div>
 
       <Card>

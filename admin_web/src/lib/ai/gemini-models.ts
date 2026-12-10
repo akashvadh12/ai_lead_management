@@ -11,6 +11,18 @@
 /** Current GA Flash model used when nothing is configured. */
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.6-flash';
 
+/** Ultra-fast prefill decision model (zero output tokens, v1beta decisions endpoint). */
+export const GEMINI_DECISION_MODEL = 'gemini-decision-1';
+
+/** Low-latency Flash-Lite model for transcript translation and lightweight extraction. */
+export const GEMINI_FAST_MODEL = 'gemini-3.5-flash-lite';
+
+/** Progressive polling backoff (ms) when waiting for Gemini Files API audio processing. */
+export const GEMINI_FILE_POLL_INTERVALS_MS = [400, 700, 1000, 1500, 2000] as const;
+
+export type GeminiThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
+export type CanonicalMeetingLanguage = 'en' | 'hi' | 'hinglish';
+
 /** Tried in order (same key) when Google rejects the model id itself. */
 export const GEMINI_FALLBACK_MODELS = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'] as const;
 
@@ -34,6 +46,68 @@ export function normalizeGeminiModel(model: string | null | undefined): string {
   if (!raw) return DEFAULT_GEMINI_MODEL;
   const bare = raw.replace(/^models\//, '');
   return RETIRED_GEMINI_MODELS[bare.toLowerCase()] ?? bare;
+}
+
+/** Normalize human labels ("English", "Hindi", "Hinglish") or BCP-47 tags to canonical keys. */
+export function normalizeLanguageKey(raw: string | null | undefined): CanonicalMeetingLanguage {
+  const s = (raw ?? '').trim().toLowerCase();
+  if (!s) return 'en';
+  if (s === 'hi' || s.startsWith('hi-') || s === 'hindi' || s.includes('devanagari')) return 'hi';
+  if (s === 'hinglish' || s.includes('hinglish')) return 'hinglish';
+  return 'en';
+}
+
+/** Whether the model supports `thinkingConfig` (excludes ASR, TTS, image, decision, Gemma models). */
+export function geminiSupportsThinkingConfig(model: string): boolean {
+  const bare = model.replace(/^models\//, '').toLowerCase();
+  if (!bare.startsWith('gemini-')) return false;
+  if (/(transcribe|tts|image|decision|live|embedding|robotics|lyria)/i.test(bare)) return false;
+  const m = /^gemini-(\d+)(?:\.(\d+))?/i.exec(bare);
+  if (!m) return true; // e.g. gemini-flash-latest, gemini-pro-latest
+  const major = Number(m[1]);
+  const minor = Number(m[2] ?? 0);
+  return major > 2 || (major === 2 && minor >= 5);
+}
+
+/** Whether the model belongs to the Gemini 3+ family (uses `thinkingLevel` rather than `thinkingBudget`). */
+export function isGemini3Plus(model: string): boolean {
+  const bare = model.replace(/^models\//, '').toLowerCase();
+  const m = /^gemini-(\d+)/i.exec(bare);
+  if (m) return Number(m[1]) >= 3;
+  return bare.includes('-latest');
+}
+
+const THINKING_LEVEL_TO_BUDGET: Record<GeminiThinkingLevel, number> = {
+  minimal: 0,
+  low: 512,
+  medium: 2048,
+  high: 8192,
+};
+
+export function buildGeminiThinkingConfig(
+  model: string,
+  opts: { thinkingLevel?: GeminiThinkingLevel; thinkingBudget?: number },
+): { thinkingLevel?: GeminiThinkingLevel; thinkingBudget?: number; includeThoughts?: boolean } | undefined {
+  if (!geminiSupportsThinkingConfig(model)) return undefined;
+  if (opts.thinkingLevel === undefined && opts.thinkingBudget === undefined) return undefined;
+  if (isGemini3Plus(model)) {
+    const level = opts.thinkingLevel ?? (opts.thinkingBudget === 0 ? 'minimal' : 'low');
+    return { thinkingLevel: level, includeThoughts: false };
+  }
+  const budget =
+    opts.thinkingBudget !== undefined
+      ? opts.thinkingBudget
+      : opts.thinkingLevel
+        ? THINKING_LEVEL_TO_BUDGET[opts.thinkingLevel]
+        : 0;
+  return { thinkingBudget: budget };
+}
+
+export function isThinkingConfigRejection(err: unknown): boolean {
+  const e = err as { status?: number; message?: string; error?: { message?: string } } | null;
+  if (e?.status !== 400) return false;
+  const text = `${e?.error?.message ?? ''} ${e?.message ?? ''}`;
+  return /thinking|thinkingLevel|thinkingBudget|includeThoughts/i.test(text);
 }
 
 /** GEMINI_MODEL (normalized) or the default. */

@@ -1,10 +1,11 @@
 'use client';
 
-import { Copy, Download, FileDown, Printer, Sparkles, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Copy, Download, FileDown, Loader2, Printer, Sparkles, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Select } from '@/components/ui/input';
 import { Drawer } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
@@ -47,10 +48,22 @@ export interface MeetingDetailModel {
   audioBytes?: number | null;
   transcript?: TranscriptData | null;
   transcripts?: Partial<Record<MeetingLanguage, TranscriptData>> | null;
+  pendingLanguages?: string[];
+  translationErrors?: Record<string, string>;
   analysis?: MeetingAnalysisData | null;
   createdBy: string;
   createdByName?: string;
   createdAt?: Date | { toDate(): Date } | string | null;
+  updatedAt?: string | null;
+}
+
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export function MeetingStudioDrawer({
@@ -71,13 +84,65 @@ export function MeetingStudioDrawer({
   const [targetLang, setTargetLang] = useState<MeetingLanguage>('auto');
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const [liveOverride, setLiveOverride] = useState<{ key: string; model: MeetingDetailModel } | null>(null);
+  const propKey = meeting ? `${meeting.id}:${meeting.updatedAt ?? ''}` : '';
+  const activeMeeting =
+    liveOverride && meeting && liveOverride.key === propKey ? liveOverride.model : meeting;
+
+  const onChangedRef = useRef(onChanged);
+  useEffect(() => {
+    onChangedRef.current = onChanged;
+  }, [onChanged]);
+
+  const activePendingKey = (activeMeeting?.pendingLanguages ?? []).join(',');
+  useEffect(() => {
+    if (!activeMeeting?.id || !activeMeeting.organizationId || !activePendingKey) return;
+    let cancelled = false;
+    let attempts = 0;
+    const timer = window.setInterval(async () => {
+      attempts++;
+      if (attempts > 90) {
+        window.clearInterval(timer);
+        return;
+      }
+      try {
+        const fresh = await apiGet<MeetingDetailModel>(
+          `/organizations/${activeMeeting.organizationId}/meetings/${activeMeeting.id}`,
+        );
+        if (cancelled) return;
+        setLiveOverride({ key: propKey, model: fresh });
+        if (!fresh.pendingLanguages?.length) {
+          notifySql('meetings');
+          onChangedRef.current?.();
+          window.clearInterval(timer);
+        }
+      } catch {
+        // Ignore transient poll error.
+      }
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeMeeting?.id, activeMeeting?.organizationId, activePendingKey, propKey]);
 
   useEffect(() => {
     let cancelled = false;
     setAudioUrl(null);
-    if (!meeting?.audioStoragePath) return;
+    if (!activeMeeting?.audioStoragePath) return;
     apiGet<{ url: string }>(
-      `/organizations/${meeting.organizationId}/meetings/${meeting.id}/recording/download-url`,
+      `/organizations/${activeMeeting.organizationId}/meetings/${activeMeeting.id}/recording/download-url`,
     )
       .then((res) => {
         if (!cancelled) setAudioUrl(res.url);
@@ -86,122 +151,154 @@ export function MeetingStudioDrawer({
     return () => {
       cancelled = true;
     };
-  }, [meeting?.id, meeting?.organizationId, meeting?.audioStoragePath]);
+  }, [activeMeeting?.id, activeMeeting?.organizationId, activeMeeting?.audioStoragePath]);
 
-  if (!meeting) return null;
+  if (!activeMeeting) return null;
 
-  const canEdit = isSuperadmin || meeting.createdBy === user?.uid || can('projects.manage');
-  const canDownload = isSuperadmin || can('recordings.download') || meeting.createdBy === user?.uid;
+  const canEdit = isSuperadmin || activeMeeting.createdBy === user?.uid || can('projects.manage');
+  const canDownload = isSuperadmin || can('recordings.download') || activeMeeting.createdBy === user?.uid;
+  const availableViewLang = activeMeeting.transcripts?.[viewLang]
+    ? viewLang
+    : (TRANSCRIPT_LANGUAGES.find((l) => activeMeeting.transcripts?.[l]) ?? viewLang);
   const shownTranscript: TranscriptData | null =
-    meeting.transcripts?.[viewLang] ?? meeting.transcript ?? null;
-  const voice = meeting.transcript?.voiceAnalysis ?? shownTranscript?.voiceAnalysis;
-  const analysis = meeting.analysis ?? null;
+    activeMeeting.transcripts?.[availableViewLang] ?? activeMeeting.transcript ?? null;
+  const voice = activeMeeting.transcript?.voiceAnalysis ?? shownTranscript?.voiceAnalysis;
+  const analysis = activeMeeting.analysis ?? null;
 
   async function handleTranscribeWithAi(langs: MeetingLanguage[]) {
-    if (!meeting || !user) return;
+    if (!activeMeeting || !user) return;
     try {
-      if (meeting.audioStoragePath) {
-        setBusyMsg('Queuing background transcription & analysis job…');
-        const enq = await apiPost<{ job: { id: string; status: string } }>(
-          `/organizations/${meeting.organizationId}/meetings/${meeting.id}/process`,
-          {},
+      if (activeMeeting.audioStoragePath) {
+        const primary = langs[0] ?? 'auto';
+        const extras = langs
+          .filter((l): l is 'en' | 'hi' | 'hinglish' => l !== 'auto' && l !== primary)
+          .slice(0, 3);
+
+        setBusyMsg('Transcribing primary language & generating report…');
+        const next = await apiPost<MeetingDetailModel>(
+          `/organizations/${activeMeeting.organizationId}/meetings/${activeMeeting.id}/transcribe`,
+          {
+            language: primary,
+            languages: extras.length > 0 ? extras : ['en', 'hi', 'hinglish'],
+            analyze: true,
+          },
         );
-        const jobId = enq.job.id;
-        for (let attempt = 0; attempt < 40; attempt++) {
-          await new Promise((r) => setTimeout(r, 2500));
-          const job = await apiGet<{ status: string; errorMessage?: string }>(
-            `/organizations/${meeting.organizationId}/meetings/${meeting.id}/jobs/${jobId}`,
-          );
-          if (job.status === 'completed') {
-            notifySql('meetings', 'analyses');
-            toast('Background transcription & analysis completed!', 'success');
-            onChanged?.();
-            return;
-          }
-          if (job.status === 'failed') {
-            throw new Error(job.errorMessage || 'Worker failed during audio processing.');
-          }
-          setBusyMsg(`Processing on server worker (${job.status})…`);
-        }
-        toast('Processing continues in the background.', 'info');
-        notifySql('meetings');
+        if (!mountedRef.current) return;
+        setLiveOverride({ key: propKey, model: next });
+        notifySql('meetings', 'analyses');
+        toast(
+          next.pendingLanguages?.length
+            ? 'Report ready! Remaining languages are generating in background.'
+            : 'Transcription & analysis completed!',
+          'success',
+        );
         onChanged?.();
         return;
       }
 
-      if (!meeting.transcript) {
+      if (!activeMeeting.transcript) {
         throw new Error('No audio recording or transcript is stored for this meeting.');
       }
 
       const target = langs[0] ?? 'en';
-      let primaryTranscript = meeting.transcript;
-      if (target !== 'auto' && meeting.transcript.segments?.length) {
-        setBusyMsg(`Converting transcript to ${target} on server…`);
+      let primaryTranscript = activeMeeting.transcript;
+      if (target !== 'auto' && activeMeeting.transcript.segments?.length) {
+        setBusyMsg(`Converting transcript to ${target}…`);
         const convertedSegments = await convertTranscriptLanguageWithAi({
-          segments: meeting.transcript.segments,
+          segments: activeMeeting.transcript.segments,
           targetLanguage: target,
         });
         primaryTranscript = {
-          ...meeting.transcript,
+          ...activeMeeting.transcript,
           language: target,
           segments: convertedSegments,
           fullText: convertedSegments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join('\n'),
         };
       }
 
-      setBusyMsg('Extracting meeting intelligence on server…');
+      setBusyMsg('Extracting meeting insights…');
       const nextAnalysis = await analyzeTranscriptWithAi({
         transcript: primaryTranscript,
         language: target,
-        context: meeting.projectName
-          ? { projectName: meeting.projectName, leadName: meeting.leadName }
+        context: activeMeeting.projectName
+          ? { projectName: activeMeeting.projectName, leadName: activeMeeting.leadName }
           : undefined,
       });
 
-      await apiPatch(`/organizations/${meeting.organizationId}/meetings/${meeting.id}`, {
-        status: 'completed',
-        transcript: primaryTranscript,
-        ...(target !== 'auto'
-          ? { transcripts: { ...(meeting.transcripts ?? {}), [target]: primaryTranscript } }
-          : {}),
-        analysis: nextAnalysis,
-        summary: (nextAnalysis.summary ?? '').slice(0, 4000),
-        errorMessage: '',
-      });
+      const updated = await apiPatch<MeetingDetailModel>(
+        `/organizations/${activeMeeting.organizationId}/meetings/${activeMeeting.id}`,
+        {
+          status: 'completed',
+          transcript: primaryTranscript,
+          ...(target !== 'auto'
+            ? { transcripts: { ...(activeMeeting.transcripts ?? {}), [target]: primaryTranscript } }
+            : {}),
+          analysis: nextAnalysis,
+          summary: (nextAnalysis.summary ?? '').slice(0, 4000),
+          errorMessage: '',
+        },
+      );
+      if (!mountedRef.current) return;
+      setLiveOverride({ key: propKey, model: updated });
       notifySql('meetings', 'analyses');
       toast('Transcription & analysis saved!', 'success');
       onChanged?.();
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'AI processing failed', 'error');
+      if (mountedRef.current) {
+        toast(err instanceof Error ? err.message : 'AI processing failed', 'error');
+      }
     } finally {
-      setBusyMsg(null);
+      if (mountedRef.current) setBusyMsg(null);
     }
   }
 
-  async function handleDelete() {
-    if (!meeting) return;
-    if (!window.confirm(`Delete meeting "${meeting.title}" permanently?`)) return;
+  async function handleGenerateMissingLanguage(target: 'en' | 'hi' | 'hinglish') {
+    if (!activeMeeting) return;
+    setBusyMsg(`Queuing ${target.toUpperCase()}…`);
     try {
-      await apiDelete(`/organizations/${meeting.organizationId}/meetings/${meeting.id}`);
+      const next = await apiPost<MeetingDetailModel>(
+        `/organizations/${activeMeeting.organizationId}/meetings/${activeMeeting.id}/transcribe`,
+        { languages: [target], onlyMissing: true },
+      );
+      if (!mountedRef.current) return;
+      setLiveOverride({ key: propKey, model: next });
+      toast(`Generating ${target.toUpperCase()} in background…`, 'info');
+    } catch (err) {
+      if (mountedRef.current) {
+        toast(err instanceof Error ? err.message : 'Could not translate language', 'error');
+      }
+    } finally {
+      if (mountedRef.current) setBusyMsg(null);
+    }
+  }
+
+  async function handleDeleteConfirmed() {
+    if (!activeMeeting) return;
+    setDeleting(true);
+    try {
+      await apiDelete(`/organizations/${activeMeeting.organizationId}/meetings/${activeMeeting.id}`);
       notifySql('meetings');
-      toast('Meeting deleted', 'success');
+      toast('Session deleted', 'success');
+      setConfirmDeleteOpen(false);
       onChanged?.();
       onClose();
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Delete failed', 'error');
+    } finally {
+      setDeleting(false);
     }
   }
 
   function exportMarkdown() {
-    if (!meeting) return;
+    if (!activeMeeting) return;
     const lines = [
-      `# ${meeting.title}`,
-      `- Status: ${meeting.status}`,
-      `- Project: ${meeting.projectName || '—'}`,
-      `- Created: ${formatDate(meeting.createdAt)}`,
+      `# ${activeMeeting.title}`,
+      `- Status: ${activeMeeting.status}`,
+      `- Project: ${activeMeeting.projectName || '—'}`,
+      `- Created: ${formatDate(activeMeeting.createdAt)}`,
       '',
       '## Summary',
-      analysis?.summary || meeting.summary || '—',
+      analysis?.summary || activeMeeting.summary || '—',
       '',
       '## Decisions',
       ...(analysis?.decisions?.map((d) => `- ${d}`) ?? ['- None']),
@@ -213,323 +310,380 @@ export function MeetingStudioDrawer({
       shownTranscript?.fullText || '—',
     ];
     const blob = new Blob([lines.join('\n')], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${meeting.title.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.md`;
+    a.href = url;
+    a.download = `${activeMeeting.title.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.md`;
     a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function printPdfReport() {
-    if (!meeting) return;
+    if (!activeMeeting) return;
     const win = window.open('', '_blank', 'width=900,height=700');
-    if (!win) return;
-    win.document.write(`
-      <html><head><title>${meeting.title}</title>
-      <style>body{font-family:system-ui,sans-serif;padding:32px;line-height:1.5;color:#1b1428}h1{color:#3b82f6}pre{white-space:pre-wrap;background:#f4f1fa;padding:16px;border-radius:8px}</style>
+    if (!win) {
+      toast('Pop-up blocked. Allow pop-ups for this site to print or save as PDF.', 'error');
+      return;
+    }
+    const safeTitle = escapeHtml(activeMeeting.title);
+    const safeProject = escapeHtml(activeMeeting.projectName || '—');
+    const safeDate = escapeHtml(formatDate(activeMeeting.createdAt));
+    const safeSummary = escapeHtml(analysis?.summary || activeMeeting.summary || '—');
+    const safeReqs = (analysis?.requirements ?? [])
+      .map((r) => `<li><strong>[${escapeHtml(String(r.status ?? ''))}]</strong> ${escapeHtml(String(r.title ?? ''))}</li>`)
+      .join('');
+    const safeActions = (analysis?.actionItems ?? [])
+      .map((a) => `<li>${escapeHtml(String(a.task ?? ''))}${a.owner ? ` (${escapeHtml(String(a.owner))})` : ''}</li>`)
+      .join('');
+    const safeTranscript = escapeHtml(shownTranscript?.fullText || '—');
+
+    win.document.write(`<!doctype html>
+      <html><head><title>${safeTitle}</title>
+      <style>body{font-family:system-ui,sans-serif;padding:32px;line-height:1.5;color:#111827}h1{color:#2563eb}pre{white-space:pre-wrap;background:#f4f4f5;padding:16px;border-radius:8px}</style>
       </head><body>
-      <h1>${meeting.title}</h1>
-      <p><strong>Project:</strong> ${meeting.projectName || '—'} · <strong>Date:</strong> ${formatDate(meeting.createdAt)}</p>
-      <h2>Summary</h2><p>${analysis?.summary || meeting.summary || '—'}</p>
-      <h2>Requirements</h2><ul>${(analysis?.requirements ?? []).map((r) => `<li><strong>[${r.status}]</strong> ${r.title}</li>`).join('')}</ul>
-      <h2>Action Items</h2><ul>${(analysis?.actionItems ?? []).map((a) => `<li>${a.task} ${a.owner ? `(${a.owner})` : ''}</li>`).join('')}</ul>
-      <h2>Transcript</h2><pre>${shownTranscript?.fullText || '—'}</pre>
-      </body></html>
-    `);
+      <h1>${safeTitle}</h1>
+      <p><strong>Project:</strong> ${safeProject} &middot; <strong>Date:</strong> ${safeDate}</p>
+      <h2>Summary</h2><p>${safeSummary}</p>
+      <h2>Requirements</h2><ul>${safeReqs || '<li>None</li>'}</ul>
+      <h2>Action Items</h2><ul>${safeActions || '<li>None</li>'}</ul>
+      <h2>Transcript</h2><pre>${safeTranscript}</pre>
+      </body></html>`);
     win.document.close();
     win.print();
   }
 
   return (
-    <Drawer
-      open={Boolean(meeting)}
-      onClose={onClose}
-      title={meeting.title}
-      subtitle={`${meeting.organizationName ? `${meeting.organizationName} · ` : ''}${meeting.projectName || 'Unlinked'} · ${formatDuration(meeting.durationSeconds)}`}
-      widthClass="max-w-3xl"
-      headerActions={
-        <div className="flex items-center gap-1.5">
-          <Button size="sm" variant="outline" onClick={exportMarkdown} title="Export Markdown">
-            <FileDown className="h-3.5 w-3.5" /> MD
-          </Button>
-          <Button size="sm" variant="outline" onClick={printPdfReport} title="Print / PDF">
-            <Printer className="h-3.5 w-3.5" /> PDF
-          </Button>
-          {canEdit && (
-            <Button size="sm" variant="destructive" onClick={() => void handleDelete()}>
-              <Trash2 className="h-3.5 w-3.5" />
+    <>
+      <Drawer
+        open={Boolean(activeMeeting)}
+        onClose={onClose}
+        title={activeMeeting.title}
+        subtitle={`${activeMeeting.organizationName ? `${activeMeeting.organizationName} · ` : ''}${activeMeeting.projectName || 'Unlinked'} · ${formatDuration(activeMeeting.durationSeconds)}`}
+        widthClass="max-w-3xl"
+        headerActions={
+          <div className="flex items-center gap-1.5">
+            <Button size="sm" variant="outline" onClick={exportMarkdown} title="Export Markdown">
+              <FileDown className="h-3.5 w-3.5" /> MD
             </Button>
-          )}
-        </div>
-      }
-    >
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={meeting.status === 'completed' ? 'success' : meeting.status === 'failed' ? 'danger' : 'brand'}>
-            {meeting.status}
-          </Badge>
-          <Badge tone="neutral">{meeting.source}</Badge>
-          {meeting.provider && <Badge tone="magenta">{meeting.provider}</Badge>}
-          {meeting.analysisModel && <Badge tone="neutral">{meeting.analysisModel}</Badge>}
-          <span className="text-xs text-[var(--text-muted)]">
-            by {meeting.createdByName || 'Member'} · {formatDate(meeting.createdAt)}
-          </span>
-        </div>
-
-        {meeting.errorMessage && (
-          <div className="rounded-xl border border-[#d42a4f]/30 bg-[#fde3e8] px-4 py-3 text-xs text-[#8d142f] dark:bg-[#4f1625] dark:text-[#f89dad]">
-            {meeting.errorMessage}
-          </div>
-        )}
-
-        {audioUrl && (
-          <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-4">
-            <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-              <span className="font-semibold text-[var(--text-primary)]">
-                {meeting.audioFileName || 'Meeting Audio Recording'}
-              </span>
-              {canDownload && (
-                <a
-                  href={audioUrl}
-                  download={meeting.audioFileName || 'meeting-audio'}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
-                >
-                  <Download className="h-3.5 w-3.5" /> Download Audio
-                </a>
-              )}
-            </div>
-            <audio controls src={audioUrl} className="w-full" />
-          </div>
-        )}
-
-        {canEdit && (audioUrl || meeting.transcript) && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand/25 bg-brand/5 p-3.5">
-            <div className="flex items-center gap-2">
-              <Select
-                className="h-8 w-36 text-xs"
-                value={targetLang}
-                onChange={(e) => setTargetLang(e.target.value as MeetingLanguage)}
-              >
-                {MEETING_LANGUAGES.map((l) => (
-                  <option key={l.key} value={l.key}>
-                    {l.label}
-                  </option>
-                ))}
-              </Select>
-              <Button size="sm" disabled={Boolean(busyMsg)} onClick={() => void handleTranscribeWithAi([targetLang])}>
-                <Sparkles className="h-3.5 w-3.5" />
-                {busyMsg ? busyMsg : meeting.analysis ? 'Re-transcribe' : 'Transcribe & Analyze'}
-              </Button>
-            </div>
-            {audioUrl && (
+            <Button size="sm" variant="outline" onClick={printPdfReport} title="Print / PDF">
+              <Printer className="h-3.5 w-3.5" /> PDF
+            </Button>
+            {canEdit && (
               <Button
                 size="sm"
-                variant="outline"
-                disabled={Boolean(busyMsg)}
-                onClick={() => void handleTranscribeWithAi(['en', 'hi', 'hinglish'])}
+                variant="destructive"
+                aria-label="Delete session"
+                onClick={() => setConfirmDeleteOpen(true)}
               >
-                All 3 Languages (EN/HI/Hinglish)
+                <Trash2 className="h-3.5 w-3.5" />
               </Button>
             )}
           </div>
-        )}
-
-        <div className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1">
-          {(['insights', 'transcript', 'voice'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              className={`rounded-lg py-1.5 text-xs font-semibold capitalize cursor-pointer ${
-                tab === t ? 'brand-gradient text-white' : 'text-[var(--text-muted)]'
-              }`}
-            >
-              {t === 'voice' ? 'Voice & Tone' : t}
-            </button>
-          ))}
-        </div>
-
-        {tab === 'insights' && (
-          <div className="space-y-4 text-sm">
-            {!analysis ? (
-              <p className="py-6 text-center text-[var(--text-muted)]">
-                No AI insights yet. Click &ldquo;Transcribe &amp; Analyze&rdquo; above to run your BYOK LLM.
-              </p>
-            ) : (
-              <>
-                <div className="rounded-xl border border-[var(--border-subtle)] p-4">
-                  <div className="mb-1 text-xs font-bold uppercase text-brand">Executive Summary</div>
-                  <p className="leading-relaxed text-[var(--text-primary)]">{analysis.summary}</p>
-                </div>
-
-                {analysis.keyPoints?.length > 0 && (
-                  <div className="rounded-xl border border-[var(--border-subtle)] p-4">
-                    <div className="mb-2 text-xs font-bold uppercase text-[var(--text-muted)]">Key Points</div>
-                    <ul className="list-disc space-y-1 pl-5 text-[var(--text-primary)]">
-                      {analysis.keyPoints.map((kp, idx) => (
-                        <li key={idx}>{kp}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {analysis.requirements?.length > 0 && (
-                  <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-4">
-                    <div className="text-xs font-bold uppercase text-[var(--text-muted)]">
-                      Requirements ({analysis.requirements.length})
-                    </div>
-                    {analysis.requirements.map((r, idx) => (
-                      <div key={idx} className="rounded-lg bg-[var(--bg-elevated)]/50 p-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-[var(--text-primary)]">{r.title}</span>
-                          <div className="flex gap-1.5">
-                            <Badge tone={r.status === 'confirmed' ? 'success' : 'warning'}>{r.status}</Badge>
-                            <Badge tone="neutral">{r.category}</Badge>
-                          </div>
-                        </div>
-                        {r.description && <p className="mt-1 text-xs text-[var(--text-muted)]">{r.description}</p>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {analysis.actionItems?.length > 0 && (
-                  <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-4">
-                    <div className="text-xs font-bold uppercase text-[var(--text-muted)]">Action Items</div>
-                    {analysis.actionItems.map((a, idx) => (
-                      <div key={idx} className="flex items-center justify-between gap-3 text-sm">
-                        <span className="text-[var(--text-primary)]">• {a.task}</span>
-                        <span className="shrink-0 text-xs text-[var(--text-muted)]">
-                          {[a.owner, a.dueDate].filter(Boolean).join(' · ')}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {analysis.decisions?.length > 0 && (
-                  <div className="rounded-xl border border-[var(--border-subtle)] p-4">
-                    <div className="mb-2 text-xs font-bold uppercase text-[var(--text-muted)]">Decisions</div>
-                    <ul className="list-disc space-y-1 pl-5">
-                      {analysis.decisions.map((d, idx) => (
-                        <li key={idx}>{d}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {analysis.pendingQuestions?.length > 0 && (
-                  <div className="rounded-xl border border-[var(--border-subtle)] p-4">
-                    <div className="mb-2 text-xs font-bold uppercase text-[var(--text-muted)]">Pending Questions</div>
-                    <ul className="list-disc space-y-1 pl-5">
-                      {analysis.pendingQuestions.map((q, idx) => (
-                        <li key={idx}>{q}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </>
-            )}
+        }
+      >
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={activeMeeting.status === 'completed' ? 'success' : activeMeeting.status === 'failed' ? 'danger' : 'brand'}>
+              {activeMeeting.status}
+            </Badge>
+            <Badge tone="neutral">{activeMeeting.source}</Badge>
+            {activeMeeting.provider && <Badge tone="magenta">{activeMeeting.provider}</Badge>}
+            {activeMeeting.analysisModel && <Badge tone="neutral">{activeMeeting.analysisModel}</Badge>}
+            <span className="text-xs text-[var(--text-muted)]">
+              by {activeMeeting.createdByName || 'Member'} · {formatDate(activeMeeting.createdAt)}
+            </span>
           </div>
-        )}
 
-        {tab === 'transcript' && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-1.5">
-                {TRANSCRIPT_LANGUAGES.filter((l) => meeting.transcripts?.[l]).map((l) => (
-                  <Button
-                    key={l}
-                    size="sm"
-                    variant={viewLang === l ? 'solid' : 'outline'}
-                    onClick={() => setViewLang(l)}
+          {activeMeeting.errorMessage && (
+            <div className="rounded-xl border border-[#d42a4f]/30 bg-[#fde3e8] px-4 py-3 text-xs text-[#8d142f] dark:bg-[#4f1625] dark:text-[#f89dad]">
+              {activeMeeting.errorMessage}
+            </div>
+          )}
+
+          {audioUrl && (
+            <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-4">
+              <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {activeMeeting.audioFileName || 'Meeting Audio Recording'}
+                </span>
+                {canDownload && (
+                  <a
+                    href={audioUrl}
+                    download={activeMeeting.audioFileName || 'meeting-audio'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
                   >
-                    {l.toUpperCase()}
-                  </Button>
-                ))}
+                    <Download className="h-3.5 w-3.5" /> Download Audio
+                  </a>
+                )}
               </div>
-              {shownTranscript && (
+              <audio controls src={audioUrl} className="w-full" />
+            </div>
+          )}
+
+          {canEdit && (audioUrl || activeMeeting.transcript) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand/25 bg-brand/5 p-3.5">
+              <div className="flex items-center gap-2">
+                <Select
+                  className="h-9 w-36 text-xs"
+                  value={targetLang}
+                  onChange={(e) => setTargetLang(e.target.value as MeetingLanguage)}
+                >
+                  {MEETING_LANGUAGES.map((l) => (
+                    <option key={l.key} value={l.key}>
+                      {l.label}
+                    </option>
+                  ))}
+                </Select>
+                <Button size="sm" disabled={Boolean(busyMsg)} onClick={() => void handleTranscribeWithAi([targetLang])}>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {busyMsg ? busyMsg : activeMeeting.analysis ? 'Re-transcribe' : 'Transcribe & Analyze'}
+                </Button>
+              </div>
+              {audioUrl && (
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(shownTranscript.fullText);
-                    toast('Transcript copied', 'success');
-                  }}
+                  disabled={Boolean(busyMsg)}
+                  onClick={() => void handleTranscribeWithAi(['en', 'hi', 'hinglish'])}
                 >
-                  <Copy className="h-3.5 w-3.5" /> Copy
+                  All 3 Languages (EN/HI/Hinglish)
                 </Button>
               )}
             </div>
+          )}
 
-            {!shownTranscript ? (
-              <p className="py-6 text-center text-sm text-[var(--text-muted)]">No transcript generated yet.</p>
-            ) : shownTranscript.segments?.length > 0 ? (
-              <div className="space-y-2">
-                {shownTranscript.segments.map((seg, idx) => (
-                  <div key={idx} className="rounded-xl border border-[var(--border-subtle)] p-3 text-sm">
-                    <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-                      <span className="font-mono font-semibold text-brand">{seg.start}</span>
-                      <span className="font-semibold text-[var(--text-primary)]">{seg.speaker}</span>
-                    </div>
-                    <p className="mt-1 text-[var(--text-primary)]">{seg.text}</p>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <pre className="whitespace-pre-wrap rounded-xl border border-[var(--border-subtle)] p-4 text-sm">
-                {shownTranscript.fullText}
-              </pre>
-            )}
+          <div className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1">
+            {(['insights', 'transcript', 'voice'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTab(t)}
+                className={`cursor-pointer rounded-lg py-1.5 text-xs font-semibold capitalize ${
+                  tab === t ? 'brand-gradient text-white' : 'text-[var(--text-muted)]'
+                }`}
+              >
+                {t === 'voice' ? 'Voice & Tone' : t}
+              </button>
+            ))}
           </div>
-        )}
 
-        {tab === 'voice' && (
-          <div className="space-y-3 text-sm">
-            {analysis?.sentiment && (
-              <div className="rounded-xl border border-[var(--border-subtle)] p-4">
-                <div className="mb-1 text-xs font-bold uppercase text-brand">Client Sentiment</div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone="brand">{analysis.sentiment.overall}</Badge>
-                  {analysis.sentiment.clientTone && (
-                    <span className="text-xs text-[var(--text-muted)]">{analysis.sentiment.clientTone}</span>
+          {tab === 'insights' && (
+            <div className="space-y-4 text-sm">
+              {!analysis ? (
+                <p className="py-6 text-center text-[var(--text-muted)]">
+                  No AI insights yet. Click &ldquo;Transcribe &amp; Analyze&rdquo; above to generate them.
+                </p>
+              ) : (
+                <>
+                  <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+                    <div className="mb-1 text-xs font-bold uppercase text-brand">Executive Summary</div>
+                    <p className="leading-relaxed text-[var(--text-primary)]">{analysis.summary}</p>
+                  </div>
+
+                  {analysis.keyPoints?.length > 0 && (
+                    <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+                      <div className="mb-2 text-xs font-bold uppercase text-[var(--text-muted)]">Key Points</div>
+                      <ul className="list-disc space-y-1 pl-5 text-[var(--text-primary)]">
+                        {analysis.keyPoints.map((kp, idx) => (
+                          <li key={idx}>{kp}</li>
+                        ))}
+                      </ul>
+                    </div>
                   )}
+
+                  {analysis.requirements?.length > 0 && (
+                    <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-4">
+                      <div className="text-xs font-bold uppercase text-[var(--text-muted)]">
+                        Requirements ({analysis.requirements.length})
+                      </div>
+                      {analysis.requirements.map((r, idx) => (
+                        <div key={idx} className="rounded-lg bg-[var(--bg-elevated)]/50 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-[var(--text-primary)]">{r.title}</span>
+                            <div className="flex gap-1.5">
+                              <Badge tone={r.status === 'confirmed' ? 'success' : 'warning'}>{r.status}</Badge>
+                              <Badge tone="neutral">{r.category}</Badge>
+                            </div>
+                          </div>
+                          {r.description && <p className="mt-1 text-xs text-[var(--text-muted)]">{r.description}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {analysis.actionItems?.length > 0 && (
+                    <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-4">
+                      <div className="text-xs font-bold uppercase text-[var(--text-muted)]">Action Items</div>
+                      {analysis.actionItems.map((a, idx) => (
+                        <div key={idx} className="flex items-center justify-between gap-3 text-sm">
+                          <span className="text-[var(--text-primary)]">• {a.task}</span>
+                          <span className="shrink-0 text-xs text-[var(--text-muted)]">
+                            {[a.owner, a.dueDate].filter(Boolean).join(' · ')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {analysis.decisions?.length > 0 && (
+                    <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+                      <div className="mb-2 text-xs font-bold uppercase text-[var(--text-muted)]">Decisions</div>
+                      <ul className="list-disc space-y-1 pl-5">
+                        {analysis.decisions.map((d, idx) => (
+                          <li key={idx}>{d}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {analysis.pendingQuestions?.length > 0 && (
+                    <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+                      <div className="mb-2 text-xs font-bold uppercase text-[var(--text-muted)]">Pending Questions</div>
+                      <ul className="list-disc space-y-1 pl-5">
+                        {analysis.pendingQuestions.map((q, idx) => (
+                          <li key={idx}>{q}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {tab === 'transcript' && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {TRANSCRIPT_LANGUAGES.filter((l) => activeMeeting.transcripts?.[l]).map((l) => (
+                    <Button
+                      key={l}
+                      size="sm"
+                      variant={availableViewLang === l ? 'solid' : 'outline'}
+                      onClick={() => setViewLang(l)}
+                    >
+                      {l.toUpperCase()}
+                    </Button>
+                  ))}
+                  {(activeMeeting.pendingLanguages ?? []).map((l) => (
+                    <span
+                      key={`pending-${l}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-brand/25 bg-brand/5 px-2.5 py-1 text-xs font-medium text-brand"
+                    >
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      {l.toUpperCase()} · Generating…
+                    </span>
+                  ))}
+                  {canEdit &&
+                    activeMeeting.transcript &&
+                    TRANSCRIPT_LANGUAGES.filter(
+                      (l) => !activeMeeting.transcripts?.[l] && !(activeMeeting.pendingLanguages ?? []).includes(l),
+                    ).map((l) => (
+                      <Button
+                        key={`add-${l}`}
+                        size="sm"
+                        variant="outline"
+                        disabled={Boolean(busyMsg)}
+                        onClick={() => void handleGenerateMissingLanguage(l)}
+                      >
+                        + {l.toUpperCase()}
+                      </Button>
+                    ))}
                 </div>
-                {analysis.sentiment.notes && (
-                  <p className="mt-2 text-xs text-[var(--text-muted)]">{analysis.sentiment.notes}</p>
+                {shownTranscript && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(shownTranscript.fullText);
+                      toast('Transcript copied', 'success');
+                    }}
+                  >
+                    <Copy className="h-3.5 w-3.5" /> Copy
+                  </Button>
                 )}
               </div>
-            )}
-            {voice ? (
-              <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] p-4">
-                <div className="flex flex-wrap gap-2">
-                  {voice.overallMood && <Badge tone="magenta">Mood: {voice.overallMood}</Badge>}
-                  {voice.energy && <Badge tone="warning">Energy: {voice.energy}</Badge>}
-                </div>
-                {voice.speakers?.map((sp, idx) => (
-                  <div key={idx} className="rounded-lg bg-[var(--bg-elevated)]/50 p-3">
-                    <div className="flex items-center justify-between text-xs font-semibold">
-                      <span className="text-[var(--text-primary)]">
-                        {sp.speaker} {sp.role ? `(${sp.role})` : ''}
-                      </span>
-                      {sp.talkSharePercent != null && (
-                        <span className="font-mono text-brand">{sp.talkSharePercent}% talk share</span>
-                      )}
+
+              {!shownTranscript ? (
+                <p className="py-6 text-center text-sm text-[var(--text-muted)]">No transcript generated yet.</p>
+              ) : shownTranscript.segments?.length > 0 ? (
+                <div className="space-y-2">
+                  {shownTranscript.segments.map((seg, idx) => (
+                    <div key={idx} className="rounded-xl border border-[var(--border-subtle)] p-3 text-sm">
+                      <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                        <span className="font-mono font-semibold text-brand">{seg.start}</span>
+                        <span className="font-semibold text-[var(--text-primary)]">{seg.speaker}</span>
+                      </div>
+                      <p className="mt-1 text-[var(--text-primary)]">{seg.text}</p>
                     </div>
-                    {sp.tone && <div className="mt-1 text-xs text-[var(--text-muted)]">Tone: {sp.tone}</div>}
-                    {sp.notes && <div className="mt-0.5 text-xs text-[var(--text-muted)]">{sp.notes}</div>}
+                  ))}
+                </div>
+              ) : (
+                <pre className="whitespace-pre-wrap rounded-xl border border-[var(--border-subtle)] p-4 text-sm">
+                  {shownTranscript.fullText}
+                </pre>
+              )}
+            </div>
+          )}
+
+          {tab === 'voice' && (
+            <div className="space-y-3 text-sm">
+              {analysis?.sentiment && (
+                <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+                  <div className="mb-1 text-xs font-bold uppercase text-brand">Client Sentiment</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone="brand">{analysis.sentiment.overall}</Badge>
+                    {analysis.sentiment.clientTone && (
+                      <span className="text-xs text-[var(--text-muted)]">{analysis.sentiment.clientTone}</span>
+                    )}
                   </div>
-                ))}
-              </div>
-            ) : (
-              <p className="py-6 text-center text-[var(--text-muted)]">
-                Voice analysis is available when audio is transcribed with Gemini.
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-    </Drawer>
+                  {analysis.sentiment.notes && (
+                    <p className="mt-2 text-xs text-[var(--text-muted)]">{analysis.sentiment.notes}</p>
+                  )}
+                </div>
+              )}
+              {voice ? (
+                <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] p-4">
+                  <div className="flex flex-wrap gap-2">
+                    {voice.overallMood && <Badge tone="magenta">Mood: {voice.overallMood}</Badge>}
+                    {voice.energy && <Badge tone="warning">Energy: {voice.energy}</Badge>}
+                  </div>
+                  {voice.speakers?.map((sp, idx) => (
+                    <div key={idx} className="rounded-lg bg-[var(--bg-elevated)]/50 p-3">
+                      <div className="flex items-center justify-between text-xs font-semibold">
+                        <span className="text-[var(--text-primary)]">
+                          {sp.speaker} {sp.role ? `(${sp.role})` : ''}
+                        </span>
+                        {sp.talkSharePercent != null && (
+                          <span className="font-mono text-brand">{sp.talkSharePercent}% talk share</span>
+                        )}
+                      </div>
+                      {sp.tone && <div className="mt-1 text-xs text-[var(--text-muted)]">Tone: {sp.tone}</div>}
+                      {sp.notes && <div className="mt-0.5 text-xs text-[var(--text-muted)]">{sp.notes}</div>}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="py-6 text-center text-[var(--text-muted)]">
+                  Voice analysis is available when audio is transcribed with Gemini.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </Drawer>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onClose={() => setConfirmDeleteOpen(false)}
+        title="Delete session?"
+        description={`Permanently delete "${activeMeeting.title}" along with its recording, transcript, and analysis? This cannot be undone.`}
+        confirmLabel="Delete session"
+        busy={deleting}
+        onConfirm={handleDeleteConfirmed}
+      />
+    </>
   );
 }

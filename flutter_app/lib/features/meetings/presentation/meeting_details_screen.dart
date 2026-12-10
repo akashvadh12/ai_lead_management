@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -9,6 +11,7 @@ import '../../../app/theme/app_palette.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
+import '../../../core/utils/firestore_utils.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/state_views.dart';
@@ -78,6 +81,8 @@ class _MeetingViewState extends State<_MeetingView> {
   MeetingLanguage? _viewLanguage;
   bool _linking = false;
   String? _lastNotifiedStatusKey;
+  Timer? _bgPollTimer;
+  int _bgPollAttempts = 0;
 
   Meeting get m => widget.meeting;
 
@@ -85,12 +90,39 @@ class _MeetingViewState extends State<_MeetingView> {
   void initState() {
     super.initState();
     _notifyStatusIfNeeded();
+    _syncBackgroundPolling();
   }
 
   @override
   void didUpdateWidget(covariant _MeetingView oldWidget) {
     super.didUpdateWidget(oldWidget);
     _notifyStatusIfNeeded();
+    _syncBackgroundPolling();
+  }
+
+  @override
+  void dispose() {
+    _bgPollTimer?.cancel();
+    super.dispose();
+  }
+
+  void _syncBackgroundPolling() {
+    if (m.pendingLanguages.isEmpty) {
+      _bgPollTimer?.cancel();
+      _bgPollTimer = null;
+      _bgPollAttempts = 0;
+      return;
+    }
+    if (_bgPollTimer != null) return;
+    _bgPollAttempts = 0;
+    _bgPollTimer = Timer.periodic(const Duration(seconds: 2), (timer) {
+      if (!mounted || m.pendingLanguages.isEmpty || ++_bgPollAttempts > 90) {
+        timer.cancel();
+        _bgPollTimer = null;
+        return;
+      }
+      SqlSyncBus.instance.notify('meetings');
+    });
   }
 
   void _notifyStatusIfNeeded() {
@@ -175,40 +207,54 @@ class _MeetingViewState extends State<_MeetingView> {
     }
   }
 
-  /// "Transcribe with Agent": transcribes the saved audio in [languages].
-  /// The first time (no analysis yet) it also analyses the meeting.
-  Future<void> _transcribe(List<MeetingLanguage> languages) async {
-    final store = context.read<MeetingAudioStore>();
-    var file = await store.fileFor(m.id);
-    if (file == null && m.audioStoragePath != null && m.audioStoragePath!.isNotEmpty && mounted) {
-      try {
-        final storage = context.read<MeetingStorageService>();
-        setState(() => _retrying = AiProgress.preparing);
-        final saved = await storage.downloadToLocal(
-          orgId: m.organizationId,
-          meetingId: m.id,
-          storagePath: m.audioStoragePath!,
-          audioStore: store,
-          fileName: m.audioFileName,
-          durationSeconds: m.durationSeconds,
-        );
-        if (saved != null) file = await store.fileFor(m.id);
-      } catch (_) {}
-    }
-    if (!mounted) return;
-    if (file == null) {
-      setState(() => _retrying = null);
-      showSnack(context, 'The recording is not available on this device or cloud storage.', isError: true);
-      return;
-    }
+  /// "Transcribe with Agent": transcribes the primary/detected language first
+  /// for an immediate Insights report, then generates remaining languages in background.
+  Future<void> _transcribe(List<MeetingLanguage> languages, {bool onlyMissing = false}) async {
     final who = _who();
     final processor = context.read<MeetingProcessor>();
     final repo = context.read<MeetingRepository>();
+
+    if (onlyMissing) {
+      try {
+        await processor.transcribeMeeting(
+          orgId: who.orgId,
+          meetingId: m.id,
+          uid: who.uid,
+          userName: who.name,
+          title: m.title,
+          link: m.link,
+          context: ProjectAiContext(name: m.link.projectName, leadName: m.link.leadName),
+          languages: languages,
+          existingTranscripts: m.transcripts,
+          existingAnalysis: m.analysis,
+          onlyMissing: true,
+        );
+        if (mounted) {
+          showSnack(context, 'Generating ${languages.map((l) => l.label).join(', ')} in background…');
+        }
+      } catch (e) {
+        if (mounted) showSnack(context, describeError(e), isError: true);
+      }
+      return;
+    }
+
+    AudioInput? audio;
+    if ((m.audioStoragePath ?? '').isEmpty) {
+      final store = context.read<MeetingAudioStore>();
+      var file = await store.fileFor(m.id);
+      if (!mounted) return;
+      if (file == null) {
+        setState(() => _retrying = null);
+        showSnack(context, 'The recording is not available on this device or cloud storage.', isError: true);
+        return;
+      }
+      audio = AiService.audioInput(bytes: await file.readAsBytes(), fileName: file.uri.pathSegments.last);
+    }
+
     setState(() => _retrying = AiProgress.preparing);
     try {
-      final audio = AiService.audioInput(bytes: await file.readAsBytes(), fileName: file.uri.pathSegments.last);
       if (m.analysis == null) await repo.markProcessing(orgId: who.orgId, meetingId: m.id, uid: who.uid);
-      await processor.transcribeMeeting(
+      final updated = await processor.transcribeMeeting(
         orgId: who.orgId,
         meetingId: m.id,
         uid: who.uid,
@@ -218,12 +264,18 @@ class _MeetingViewState extends State<_MeetingView> {
         context: ProjectAiContext(name: m.link.projectName, leadName: m.link.leadName),
         audio: audio,
         languages: languages,
+        primaryHint: languages.length > 1 ? m.language : languages.first,
         existingTranscripts: m.transcripts,
         existingAnalysis: m.analysis,
         onProgress: (p) => mounted ? setState(() => _retrying = p) : null,
         onLanguage: (l) => mounted ? setState(() => _transcribing = l) : null,
       );
-      if (mounted) showSnack(context, m.analysis == null ? 'Transcribed and analysed' : 'Transcript updated');
+      if (mounted) {
+        final msg = updated.pendingLanguages.isNotEmpty
+            ? 'Report ready! Remaining languages are generating in the background.'
+            : (m.analysis == null ? 'Transcribed and analysed' : 'Transcript updated');
+        showSnack(context, msg);
+      }
     } catch (e) {
       if (mounted) showSnack(context, describeError(e), isError: true);
     } finally {
@@ -379,11 +431,9 @@ class _MeetingViewState extends State<_MeetingView> {
     if (deleted) router.canPop() ? router.pop() : router.go(AppRoutes.meetings);
   }
 
-  /// The transcript on screen: the timestamped primary one for English,
-  /// otherwise the selected language's text.
+  /// The transcript on screen for the selected language, falling back to primary.
   Transcript? get _shownTranscript {
     final language = _selectedLanguage;
-    if (language == MeetingLanguage.english && m.transcript != null) return m.transcript;
     return m.transcripts[language] ?? m.transcript;
   }
 
@@ -467,9 +517,12 @@ class _MeetingViewState extends State<_MeetingView> {
     );
   }
 
-  /// Language switcher plus "Re-transcribe" above the transcript.
+  /// Language switcher, live background generation chips, and "Re-transcribe".
   Widget _transcriptHeader(BuildContext context, bool canEdit) {
     final languages = _available;
+    final missing = transcriptLanguages
+        .where((l) => !languages.contains(l) && !m.pendingLanguages.contains(l))
+        .toList();
     return ContentWidth(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -484,6 +537,18 @@ class _MeetingViewState extends State<_MeetingView> {
                 selected: l == _selectedLanguage,
                 onSelected: (_) => setState(() => _viewLanguage = l),
               ),
+            for (final l in m.pendingLanguages)
+              Chip(
+                avatar: const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                label: Text('${l.label} · Generating…'),
+              ),
+            if (canEdit && m.transcript != null)
+              for (final l in missing)
+                ActionChip(
+                  avatar: const Icon(Icons.add, size: 16),
+                  label: Text(l.label),
+                  onPressed: () => _transcribe([l], onlyMissing: true),
+                ),
             if (canEdit && m.source.isAudio)
               ActionChip(
                 avatar: const Icon(Icons.refresh_rounded, size: 18),

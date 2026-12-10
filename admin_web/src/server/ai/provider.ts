@@ -19,9 +19,11 @@ import {
   type TranscriptData,
   type TranscriptSegment,
 } from '../../lib/ai/types';
+import { GEMINI_FAST_MODEL, type GeminiThinkingLevel } from '../../lib/ai/gemini-models.ts';
 import { ApiError } from '../http/errors.ts';
 import { geminiCallJson, geminiGenerate as geminiGenerateWithFailover, type GeminiAudioInput } from './gemini/client.ts';
 import { extractJson } from './gemini/extract-json.ts';
+import { chunkItems } from './gemini/generate-core.ts';
 
 export interface ResolvedAiExecutionConfig {
   provider: 'gemini';
@@ -61,21 +63,27 @@ async function geminiGenerate(opts: {
   system?: string;
   prompt: string;
   audio?: GeminiAudioInput;
+  preparedAudio?: { uri?: string; inlineBase64?: string; mimeType: string };
   responseSchema?: unknown;
   temperature?: number;
-}): Promise<string> {
+  thinkingLevel?: GeminiThinkingLevel;
+  maxOutputTokens?: number;
+}): Promise<{ text: string; model: string }> {
   const res = await geminiGenerateWithFailover({
     keys: keysFor(opts.cfg),
     model: opts.model,
     system: opts.system ?? '',
     prompt: opts.prompt,
     audio: opts.audio,
+    preparedAudio: opts.preparedAudio,
     responseSchema: opts.responseSchema,
     temperature: opts.temperature,
+    thinkingLevel: opts.thinkingLevel,
+    maxOutputTokens: opts.maxOutputTokens,
   });
   const text = res.text.trim();
   if (!text) throw new ApiError(502, 'INTERNAL_ERROR', 'Gemini returned an empty response.');
-  return text;
+  return { text, model: res.model };
 }
 
 export async function listProviderModelsServer(cfg: ResolvedAiExecutionConfig): Promise<string[]> {
@@ -84,33 +92,44 @@ export async function listProviderModelsServer(cfg: ResolvedAiExecutionConfig): 
 }
 
 export async function verifyGeminiKey(apiKey: string, model: string = AI_PROVIDERS.gemini.defaultModel): Promise<string> {
-  return geminiGenerate({
+  const res = await geminiGenerate({
     cfg: { apiKey, geminiKeys: [] },
     model,
     system: 'You are a connectivity probe.',
     prompt: 'Reply with the single word OK.',
     temperature: 0,
+    thinkingLevel: 'minimal',
   });
+  return res.text;
 }
 
 export async function transcribeBufferServer(opts: {
   cfg: ResolvedAiExecutionConfig;
-  audioBuffer: Buffer;
+  audioBuffer?: Buffer;
+  preparedAudio?: { uri?: string; inlineBase64?: string; mimeType: string };
   fileName: string;
   mimeType: string;
   language: MeetingLanguage;
+  keyOverride?: string;
 }): Promise<TranscriptData> {
-  const { cfg, audioBuffer, fileName, mimeType, language } = opts;
-  const raw = await geminiGenerate({
-    cfg,
+  const { cfg, audioBuffer, preparedAudio, fileName, mimeType, language, keyOverride } = opts;
+  const scopedCfg = keyOverride
+    ? { ...cfg, apiKey: keyOverride, geminiKeys: [keyOverride, ...keysFor(cfg).filter((k) => k !== keyOverride)] }
+    : cfg;
+  const res = await geminiGenerate({
+    cfg: scopedCfg,
     model: cfg.transcriptionModel || AI_PROVIDERS.gemini.transcriptionModel,
     system: transcriptionSystemPrompt(language),
     prompt: 'Transcribe this meeting recording.',
-    audio: { buffer: audioBuffer, mimeType: mimeType.split(';')[0] || mimeType, fileName },
+    audio: !preparedAudio && audioBuffer
+      ? { buffer: audioBuffer, mimeType: mimeType.split(';')[0] || mimeType, fileName }
+      : undefined,
+    preparedAudio,
     responseSchema: GEMINI_TRANSCRIPTION_SCHEMA,
     temperature: 0,
+    thinkingLevel: 'minimal',
   });
-  const parsed = parseJsonObject<Omit<TranscriptData, 'fullText'>>(raw);
+  const parsed = parseJsonObject<Omit<TranscriptData, 'fullText'>>(res.text);
   const segments = Array.isArray(parsed.segments) ? parsed.segments : [];
   const fullText = segments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join('\n');
   return {
@@ -126,6 +145,8 @@ export async function analyzeTranscriptServer(opts: {
   cfg: ResolvedAiExecutionConfig;
   transcriptText: string;
   language: MeetingLanguage;
+  modelOverride?: string;
+  thinkingLevel?: GeminiThinkingLevel;
   context?: {
     projectName?: string;
     projectDescription?: string;
@@ -133,9 +154,9 @@ export async function analyzeTranscriptServer(opts: {
     existingOverview?: string;
   };
 }): Promise<MeetingAnalysisData> {
-  const raw = await geminiGenerate({
+  const res = await geminiGenerate({
     cfg: opts.cfg,
-    model: opts.cfg.analysisModel || AI_PROVIDERS.gemini.defaultModel,
+    model: opts.modelOverride || opts.cfg.analysisModel || AI_PROVIDERS.gemini.defaultModel,
     system: ANALYSIS_SYSTEM_PROMPT,
     prompt: buildAnalysisUserPrompt({
       transcript: opts.transcriptText,
@@ -143,22 +164,29 @@ export async function analyzeTranscriptServer(opts: {
       ...opts.context,
     }),
     responseSchema: GEMINI_ANALYSIS_SCHEMA,
+    thinkingLevel: opts.thinkingLevel ?? 'low',
   });
-  return parseJsonObject<MeetingAnalysisData>(raw);
+  return parseJsonObject<MeetingAnalysisData>(res.text);
 }
 
 export async function generateProjectOverviewServer(opts: {
   cfg: ResolvedAiExecutionConfig;
   project: Record<string, unknown>;
   analyses: Array<Record<string, unknown>>;
+  modelOverride?: string;
+  thinkingLevel?: GeminiThinkingLevel;
 }): Promise<string> {
-  return geminiGenerate({
+  const res = await geminiGenerate({
     cfg: opts.cfg,
-    model: opts.cfg.analysisModel || AI_PROVIDERS.gemini.defaultModel,
+    model: opts.modelOverride || opts.cfg.analysisModel || AI_PROVIDERS.gemini.defaultModel,
     system: OVERVIEW_SYSTEM_PROMPT,
     prompt: buildOverviewUserPrompt(JSON.stringify(opts.project), JSON.stringify(opts.analyses)),
+    thinkingLevel: opts.thinkingLevel ?? 'low',
   });
+  return res.text;
 }
+
+const CONVERT_BATCH_SIZE = 60;
 
 export async function convertTranscriptLanguageServer(opts: {
   cfg: ResolvedAiExecutionConfig;
@@ -166,28 +194,43 @@ export async function convertTranscriptLanguageServer(opts: {
   targetLanguage: MeetingLanguage;
 }): Promise<TranscriptSegment[]> {
   if (!opts.segments.length) return [];
-  const raw = await geminiGenerate({
-    cfg: opts.cfg,
-    model: opts.cfg.analysisModel || AI_PROVIDERS.gemini.defaultModel,
-    system: transcriptRewriteSystemPrompt(opts.targetLanguage),
-    prompt: JSON.stringify(opts.segments.map((s, i) => ({ i, text: s.text }))),
-    responseSchema: {
-      type: 'OBJECT',
-      properties: {
-        segments: {
-          type: 'ARRAY',
-          items: {
-            type: 'OBJECT',
-            properties: { i: { type: 'INTEGER' }, text: { type: 'STRING' } },
-            required: ['i', 'text'],
-          },
+  const indexed = opts.segments.map((s, i) => ({ i, text: s.text }));
+  const batches = chunkItems(indexed, CONVERT_BATCH_SIZE);
+  const schema = {
+    type: 'OBJECT',
+    properties: {
+      segments: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: { i: { type: 'INTEGER' }, text: { type: 'STRING' } },
+          required: ['i', 'text'],
         },
       },
-      required: ['segments'],
     },
-  });
-  const parsed = parseJsonObject<{ segments?: Array<{ i: number; text: string }> }>(raw);
-  const map = new Map((parsed.segments ?? []).map((item) => [item.i, item.text]));
+    required: ['segments'],
+  };
+
+  const translatedMaps = await Promise.all(
+    batches.map(async (batch) => {
+      const res = await geminiGenerate({
+        cfg: opts.cfg,
+        model: GEMINI_FAST_MODEL,
+        system: transcriptRewriteSystemPrompt(opts.targetLanguage),
+        prompt: JSON.stringify(batch),
+        responseSchema: schema,
+        temperature: 0.1,
+        thinkingLevel: 'minimal',
+      });
+      const parsed = parseJsonObject<{ segments?: Array<{ i: number; text: string }> }>(res.text);
+      return parsed.segments ?? [];
+    }),
+  );
+
+  const map = new Map<number, string>();
+  for (const list of translatedMaps) {
+    for (const item of list) map.set(item.i, item.text);
+  }
   return opts.segments.map((s, i) => ({ ...s, text: map.get(i) ?? s.text }));
 }
 
@@ -195,14 +238,18 @@ export async function convertTranscriptLanguageServer(opts: {
 export async function generateProjectPlanServer(opts: {
   cfg: ResolvedAiExecutionConfig;
   input: PlanPromptInput;
+  modelOverride?: string;
+  thinkingLevel?: GeminiThinkingLevel;
+  maxOutputTokens?: number;
 }): Promise<{ plan: ProjectPlanData; model: string }> {
   const res = await geminiCallJson<unknown>({
     keys: keysFor(opts.cfg),
-    model: opts.cfg.analysisModel || AI_PROVIDERS.gemini.defaultModel,
+    model: opts.modelOverride || opts.cfg.analysisModel || AI_PROVIDERS.gemini.defaultModel,
     system: PLAN_SYSTEM_PROMPT,
     prompt: buildPlanUserPrompt(opts.input),
     responseSchema: GEMINI_PLAN_SCHEMA,
-    maxOutputTokens: 32768,
+    thinkingLevel: opts.thinkingLevel ?? 'low',
+    maxOutputTokens: opts.maxOutputTokens ?? 16384,
   });
   return { plan: normalizeProjectPlan(res.data, `${opts.input.project.name} plan`), model: res.model };
 }

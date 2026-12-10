@@ -1,23 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useAuth } from '@/features/auth/useAuth';
 import { apiGet, apiPatch } from '@/lib/api/client';
+import { getMeCached, invalidateMeCache } from '@/lib/api/meCache';
 import { hasPermission, type OrgRoleKey } from '@/lib/permissions';
 import { notifySql, subscribeSql } from '@/lib/sqlSync';
 import type { MembershipSummary, OrganizationDoc, OrgMemberDoc } from './types';
 import { OrgContext, type OrgContextValue } from './useOrg';
 
-interface MeResponse {
-  profile?: { activeOrganizationId?: string | null } | null;
-  memberships: Array<{
-    organizationId: string;
-    organizationName: string;
-    role: OrgRoleKey;
-    status: 'active' | 'inactive';
-  }>;
-}
+const INSPECT_STORAGE_KEY = 'briefly_inspect_org_id';
 
 interface OrgDetailResponse {
   id: string;
@@ -42,58 +36,105 @@ interface OrgDetailResponse {
   };
 }
 
+function readStoredInspectOrg(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage.getItem(INSPECT_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredInspectOrg(orgId: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (orgId) {
+      window.sessionStorage.setItem(INSPECT_STORAGE_KEY, orgId);
+    } else {
+      window.sessionStorage.removeItem(INSPECT_STORAGE_KEY);
+    }
+  } catch {
+    // ignore private browsing storage errors
+  }
+}
+
 export function OrgProvider({ children }: { children: ReactNode }) {
-  const { user, isSuperadmin } = useAuth();
+  const { user, isSuperadmin, loading: authLoading } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname() || '/';
+
   const [memberships, setMemberships] = useState<MembershipSummary[]>([]);
   const [activeOrgIdState, setActiveOrgIdState] = useState<string | null>(null);
-  const [inspectOrgIdState, setInspectOrgIdState] = useState<string | null>(null);
+  const [inspectOrgIdState, setInspectOrgIdState] = useState<string | null>(() => readStoredInspectOrg());
   const [organization, setOrganization] = useState<OrganizationDoc | null>(null);
   const [member, setMember] = useState<OrgMemberDoc | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const loadMemberships = useCallback(async () => {
-    if (!user) {
-      setMemberships([]);
-      setActiveOrgIdState(null);
-      setLoading(false);
-      return;
-    }
-    try {
-      const me = await apiGet<MeResponse>('/me');
-      const next: MembershipSummary[] = (me.memberships ?? []).map((m) => ({
-        orgId: m.organizationId,
-        organizationName: m.organizationName,
-        role: m.role ?? 'viewer',
-        status: m.status ?? 'active',
-      }));
-      setMemberships(next);
-      const savedOrgId = me.profile?.activeOrganizationId ?? null;
-      setActiveOrgIdState((current) => {
-        if (current && next.some((m) => m.orgId === current)) return current;
-        if (savedOrgId && next.some((m) => m.orgId === savedOrgId)) return savedOrgId;
-        return next[0]?.orgId ?? null;
-      });
-    } catch {
-      setMemberships([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [user]);
+  const membershipsReqRef = useRef(0);
+  const orgReqRef = useRef(0);
+
+  const loadMemberships = useCallback(
+    async (opts: { force?: boolean } = {}) => {
+      if (authLoading) return;
+      const reqId = ++membershipsReqRef.current;
+
+      if (!user) {
+        invalidateMeCache();
+        writeStoredInspectOrg(null);
+        setInspectOrgIdState(null);
+        setMemberships([]);
+        setActiveOrgIdState(null);
+        setOrganization(null);
+        setMember(null);
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const me = await getMeCached({ force: opts.force });
+        if (reqId !== membershipsReqRef.current) return;
+
+        const next: MembershipSummary[] = (me.memberships ?? []).map((m) => ({
+          orgId: m.organizationId,
+          organizationName: m.organizationName,
+          role: m.role ?? 'viewer',
+          status: m.status ?? 'active',
+        }));
+        setMemberships(next);
+        const savedOrgId = me.profile?.activeOrganizationId ?? null;
+        setActiveOrgIdState((current) => {
+          if (current && next.some((m) => m.orgId === current)) return current;
+          if (savedOrgId && next.some((m) => m.orgId === savedOrgId)) return savedOrgId;
+          return next[0]?.orgId ?? null;
+        });
+      } catch {
+        if (reqId !== membershipsReqRef.current) return;
+        setMemberships([]);
+        setActiveOrgIdState(null);
+      } finally {
+        if (reqId === membershipsReqRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [authLoading, user],
+  );
 
   useEffect(() => {
     void loadMemberships();
     return subscribeSql('organizations', () => {
-      void loadMemberships();
+      invalidateMeCache();
+      void loadMemberships({ force: true });
     });
   }, [loadMemberships]);
 
   const inspectOrgId = user && isSuperadmin ? inspectOrgIdState : null;
   const activeOrgId = user ? (inspectOrgId ?? activeOrgIdState) : null;
-  const isInspectingAsSuperadmin = Boolean(
-    isSuperadmin && inspectOrgId && !memberships.some((m) => m.orgId === inspectOrgId),
-  );
+  const isInspectingAsSuperadmin = Boolean(user && isSuperadmin && inspectOrgId);
 
   const loadActiveOrg = useCallback(async () => {
+    const reqId = ++orgReqRef.current;
     if (!user || !activeOrgId) {
       setOrganization(null);
       setMember(null);
@@ -101,6 +142,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     }
     try {
       const o = await apiGet<OrgDetailResponse>(`/organizations/${activeOrgId}`);
+      if (reqId !== orgReqRef.current) return;
       setOrganization({
         id: o.id,
         name: o.name,
@@ -132,6 +174,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
         setMember(null);
       }
     } catch {
+      if (reqId !== orgReqRef.current) return;
       setOrganization(null);
       setMember(null);
     }
@@ -147,20 +190,38 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     };
   }, [loadActiveOrg]);
 
-  const setActiveOrgId = useCallback((orgId: string) => {
-    setInspectOrgIdState(null);
-    setActiveOrgIdState(orgId);
-    void apiPatch('/me/preferences', { activeOrganizationId: orgId })
-      .then(() => notifySql('organizations'))
-      .catch(() => {});
-  }, []);
+  const setActiveOrgId = useCallback(
+    (orgId: string) => {
+      writeStoredInspectOrg(null);
+      setInspectOrgIdState(null);
+      setActiveOrgIdState(orgId);
+      setOrganization(null);
+      setMember(null);
+      if (pathname.startsWith('/projects/') && pathname !== '/projects/') {
+        router.push('/projects');
+      }
+      void apiPatch('/me/preferences', { activeOrganizationId: orgId })
+        .then(() => {
+          invalidateMeCache();
+          notifySql('organizations');
+        })
+        .catch(() => {});
+    },
+    [pathname, router],
+  );
 
   const inspectOrg = useCallback((orgId: string) => {
+    writeStoredInspectOrg(orgId);
     setInspectOrgIdState(orgId);
+    setOrganization(null);
+    setMember(null);
   }, []);
 
   const exitInspectOrg = useCallback(() => {
+    writeStoredInspectOrg(null);
     setInspectOrgIdState(null);
+    setOrganization(null);
+    setMember(null);
   }, []);
 
   const permissions = useMemo<readonly string[]>(() => {
@@ -168,7 +229,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       return ['*'];
     }
     if (!member || member.status !== 'active') return [];
-    if (member.role === 'owner' || member.role === 'admin') return ['*'];
+    if (member.role === 'owner') return ['*'];
     return member.permissions ?? [];
   }, [isSuperadmin, activeOrgId, member, isInspectingAsSuperadmin]);
 
@@ -185,7 +246,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       member,
       permissions,
       can: (p) => isSuperadmin || hasPermission(permissions, p),
-      loading,
+      loading: authLoading || loading,
     }),
     [
       memberships,
@@ -199,6 +260,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       member,
       permissions,
       isSuperadmin,
+      authLoading,
       loading,
     ],
   );

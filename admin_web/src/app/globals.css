@@ -2,42 +2,45 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Brand palette matched to flutter_app/lib/app/theme/app_palette.dart & app_theme.dart */
+/* Briefly AI — Operate-mode neutral palette with restrained blue accent */
 :root {
-  /* Phinova-style palette: light grey ground, off-white app frame, white cards, black + bright blue accents */
-  --bg-ground: #eef0f3;
-  --bg-surface: #f7f8fa;
+  --bg-ground: #f1f3f6;
+  --bg-surface: #f8f9fb;
   --bg-card: #ffffff;
-  --bg-elevated: #f3f4f6;
-  --bg-muted: #e9ebef;
-  --text-primary: #111111;
-  --text-muted: #6b7280;
-  --border-subtle: #eceef1;
-  --border-strong: #dfe2e7;
-  --brand: #111111;
-  --brand-hover: #2b2b2b;
-  --accent: #3b82f6;
-  --coral: #ef4444;
-  --gold: #eab308;
+  --bg-elevated: #f3f5f8;
+  --bg-muted: #e8ecf2;
+  --text-primary: #111827;
+  --text-secondary: #374151;
+  --text-muted: #525866;
+  --border-subtle: #e5e7eb;
+  --border-strong: #d1d5db;
+  --brand: #111827;
+  --brand-hover: #1f2937;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --coral: #dc2626;
+  --gold: #d97706;
   --lavender: #dbeafe;
   --card-highlight: none;
 }
 
 .dark {
-  --bg-ground: #0b0c0f;
-  --bg-surface: #121318;
-  --bg-card: #17181d;
-  --bg-elevated: #1f2027;
-  --bg-muted: #262830;
+  --bg-ground: #0b0d11;
+  --bg-surface: #11141b;
+  --bg-card: #161922;
+  --bg-elevated: #1e222e;
+  --bg-muted: #262b38;
   --text-primary: #f3f4f6;
+  --text-secondary: #d1d5db;
   --text-muted: #9ca3af;
-  --border-subtle: #262830;
-  --border-strong: #33353f;
+  --border-subtle: #252a36;
+  --border-strong: #353c4c;
   --brand: #f3f4f6;
   --brand-hover: #ffffff;
-  --accent: #60a5fa;
+  --accent: #3b82f6;
+  --accent-hover: #60a5fa;
   --coral: #f87171;
-  --gold: #facc15;
+  --gold: #fbbf24;
   --lavender: #1e3a8a;
   --card-highlight: none;
 }
@@ -46,11 +49,11 @@
   --color-brand: var(--brand);
   --color-brand-hover: var(--brand-hover);
   --color-accent: var(--accent);
-  --color-coral: #ef4444;
-  --color-gold: #eab308;
+  --color-coral: #dc2626;
+  --color-gold: #d97706;
   --color-lavender: #dbeafe;
-  --color-night: #0b0c0f;
-  --color-blue: #3b82f6;
+  --color-night: #0b0d11;
+  --color-blue: #2563eb;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -64,32 +67,21 @@ body {
 
 .surface-card {
   background-color: var(--bg-card);
-  border: 1px solid transparent;
+  border: 1px solid var(--border-subtle);
 }
 
 .brand-gradient {
-  background: var(--brand);
-  color: var(--bg-card);
+  background: var(--accent);
+  color: #ffffff;
 }
 
 .logo-gradient {
-  background: #3b82f6;
+  background: #2563eb;
 }
 
-/* App frame: full-bleed workspace container */
 .app-frame {
   background: var(--bg-surface);
   border-radius: 0;
-}
-
-/* Diagonal hatch used for "profit" bars and progress remainders */
-.hatch-blue {
-  background-color: #3b82f6;
-  background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.35) 0 2px, transparent 2px 7px);
-}
-.hatch-grey {
-  background-color: var(--bg-elevated);
-  background-image: repeating-linear-gradient(135deg, var(--border-strong) 0 1.5px, transparent 1.5px 7px);
 }
 
 .pill {

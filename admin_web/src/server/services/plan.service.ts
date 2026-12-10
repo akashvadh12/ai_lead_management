@@ -1,8 +1,11 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import { after } from 'next/server';
 import { z } from 'zod';
+import { GEMINI_FAST_MODEL } from '../../lib/ai/gemini-models.ts';
 import type { AuthContext } from '../auth/context.ts';
 import { requireOrgMembership, requireOrgPermission } from '../authorization/tenant.ts';
+import { decidePlanTier } from '../ai/gemini/decisions.ts';
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { dcUuidSchema } from '../http/validation.ts';
@@ -15,6 +18,14 @@ import { recordActivity } from './activity.service.ts';
 import { resolveServerAiConfigForUser } from './ai.service.ts';
 import { deliverToRecipients, resolveProjectRecipients } from './delivery.service.ts';
 import { getProjectDetail } from './project.service.ts';
+
+function schedulePlanArchiveSync(task: () => Promise<void>) {
+  try {
+    after(task);
+  } catch {
+    void task();
+  }
+}
 
 export const generatePlanSchema = z.object({
   meetingIds: z.array(dcUuidSchema).max(100).optional(),
@@ -49,7 +60,7 @@ const PLAN_FIELDS = `
 `;
 
 const PLAN_LIST_FIELDS = `
-  id organizationId projectId version title summary status provider model generatedBy
+  id organizationId projectId version title summary status plan provider model generatedBy
   parentPlanId lastSentAt createdByUid createdBy { name } createdAt updatedAt
 `;
 
@@ -73,7 +84,11 @@ interface SqlPlan {
   createdAt: string;
   updatedByUid?: string | null;
   updatedAt: string;
-  project?: { name: string } | null;
+  project?: {
+    name: string;
+    createdByUid?: string | null;
+    projectMembers_on_project?: Array<{ userUid: string }> | null;
+  } | null;
   projectPlanMeetings_on_plan?: Array<{ meetingId: string }> | null;
   projectPlanAnalyses_on_plan?: Array<{ analysisId: string }> | null;
 }
@@ -117,17 +132,28 @@ export async function listProjectPlans(ctx: AuthContext, organizationId: string,
 }
 
 export async function listOrgPlans(ctx: AuthContext, organizationId: string, opts: { limit?: number } = {}) {
-  await requireOrgPermission(ctx, organizationId, 'projects.view');
+  const member = await requireOrgMembership(ctx, organizationId);
+  const canViewAll = member.permissions.includes('projects.view');
   const limit = Math.min(Math.max(opts.limit ?? 100, 1), 300);
   const res = await gqlRead<{ projectPlans: SqlPlan[] }>(
     `query ServerListOrgPlans($orgId: UUID!, $limit: Int!) {
       projectPlans(where: { organizationId: { eq: $orgId } }, orderBy: [{ updatedAt: DESC }], limit: $limit) {
-        ${PLAN_LIST_FIELDS} project { name }
+        ${PLAN_LIST_FIELDS}
+        project {
+          name
+          createdByUid
+          projectMembers_on_project { userUid }
+        }
       }
     }`,
     { orgId: organizationId, limit },
   );
-  return { items: (res.projectPlans ?? []).map(serializePlan) };
+  const visible = (res.projectPlans ?? []).filter((p) => {
+    if (canViewAll) return true;
+    if (p.project?.createdByUid === ctx.uid) return true;
+    return (p.project?.projectMembers_on_project ?? []).some((m) => m.userUid === ctx.uid);
+  });
+  return { items: visible.map(serializePlan) };
 }
 
 async function loadPlanRow(organizationId: string, projectId: string, planId: string): Promise<SqlPlan> {
@@ -327,8 +353,28 @@ export async function generateProjectPlan(
     .map((m) => ({ name: m.user?.name ?? '', role: m.role }));
 
   const cfg = await resolveServerAiConfigForUser(ctx.uid);
+  const keys = cfg.geminiKeys?.length ? cfg.geminiKeys : [cfg.apiKey];
+  const payloadSummary = [
+    `Project: ${project.name} (${project.category || 'general'})`,
+    project.description ? `Description: ${project.description}` : '',
+    `Analyses count: ${analyses.length}`,
+    ...analyses.slice(0, 6).map((a) => `${a.title}: ${JSON.stringify(a.analysis).slice(0, 1200)}`),
+    input.instructions ? `Instructions: ${input.instructions}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const tier = await decidePlanTier({
+    keys,
+    payloadSummary,
+    hasPreviousPlan: Boolean(previousPlan),
+  });
+
   const { plan, model } = await generateProjectPlanServer({
     cfg,
+    modelOverride: tier.useFastModel ? GEMINI_FAST_MODEL : cfg.analysisModel,
+    thinkingLevel: tier.thinkingLevel,
+    maxOutputTokens: tier.maxOutputTokens,
     input: {
       project: {
         name: project.name,
@@ -377,7 +423,7 @@ export async function generateProjectPlan(
     summary: `${ctx.name} generated a project plan for ${project.name}`,
   });
 
-  await syncPlanArchive(organizationId, projectId, planId);
+  schedulePlanArchiveSync(() => syncPlanArchive(organizationId, projectId, planId));
 
   return getPlan(ctx, organizationId, projectId, planId);
 }

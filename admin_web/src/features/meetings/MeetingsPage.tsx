@@ -1,6 +1,6 @@
 'use client';
 
-import { Mic, Plus, Volume2, Wand2 } from 'lucide-react';
+import { Mic, Plus, RotateCcw, Volume2 } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -9,15 +9,15 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
 import { Drawer } from '@/components/ui/modal';
-import { SessionPanel } from '@/features/briefly/SessionPanel';
-import type { SessionRecord } from '@/lib/briefly/api';
 import { useAuth } from '@/features/auth/useAuth';
+import { SessionPanel } from '@/features/briefly/SessionPanel';
 import { useOrg } from '@/features/organizations/useOrg';
 import { apiGet } from '@/lib/api/client';
+import type { SessionRecord } from '@/lib/briefly/api';
 import { formatDate, formatDuration } from '@/lib/formatters';
 import { subscribeSql } from '@/lib/sqlSync';
 import { AudioRecorderModal } from './AudioRecorderModal';
-import { MeetingStudioDrawer, type MeetingDetailModel } from './MeetingStudioDrawer';
+import type { MeetingDetailModel } from './MeetingStudioDrawer';
 
 export function MeetingsPage() {
   const { user } = useAuth();
@@ -27,16 +27,20 @@ export function MeetingsPage() {
   const pathname = usePathname() || '/meetings';
 
   const [meetings, setMeetings] = useState<MeetingDetailModel[]>([]);
+  const [projectTeams, setProjectTeams] = useState<Record<string, string[]>>({});
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selected, setSelected] = useState<MeetingDetailModel | null>(null);
-  const [studio, setStudio] = useState<MeetingDetailModel | null>(null);
   const [captureOpen, setCaptureOpen] = useState(() => searchParams?.get('capture') === '1');
 
   const canViewAll = can('meetings.view') && can('projects.view');
 
   const load = useCallback(async () => {
-    if (!activeOrgId || !user) return;
+    if (!activeOrgId || !user) {
+      setMeetings([]);
+      setSelected(null);
+      return;
+    }
     try {
       const res = await apiGet<{ items: MeetingDetailModel[] }>(
         `/organizations/${activeOrgId}/meetings?limit=200`,
@@ -48,13 +52,39 @@ export function MeetingsPage() {
         const targetId = prev?.id ?? urlId;
         return targetId ? (next.find((m) => m.id === targetId) ?? null) : null;
       });
-    } catch {}
+    } catch {
+      setMeetings([]);
+      setSelected(null);
+    }
   }, [activeOrgId, user, canViewAll, searchParams]);
+
+  useEffect(() => {
+    setMeetings([]);
+    setSelected(null);
+    setProjectTeams({});
+    if (!activeOrgId || !user) return;
+    apiGet<{ items: Array<{ id: string; assignedTeam?: string[] }> }>(
+      `/organizations/${activeOrgId}/projects?limit=200`,
+    )
+      .then((res) => {
+        const map: Record<string, string[]> = {};
+        for (const p of res.items ?? []) {
+          map[p.id] = p.assignedTeam ?? [];
+        }
+        setProjectTeams(map);
+      })
+      .catch(() => setProjectTeams({}));
+  }, [activeOrgId, user]);
 
   useEffect(() => {
     void load();
     return subscribeSql('meetings', () => void load());
   }, [load]);
+
+  const selectedTeamUids = useMemo(
+    () => (selected?.projectId ? (projectTeams[selected.projectId] ?? []) : []),
+    [selected?.projectId, projectTeams],
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -69,6 +99,8 @@ export function MeetingsPage() {
     });
   }, [meetings, search, statusFilter]);
 
+  const hasFilters = Boolean(search.trim()) || statusFilter !== 'all';
+
   function closeModal() {
     setCaptureOpen(false);
     if (searchParams?.get('capture')) {
@@ -80,9 +112,9 @@ export function MeetingsPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[34px] leading-tight font-medium tracking-tight text-[var(--text-primary)]">Sessions</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">Sessions</h1>
           <p className="text-sm text-[var(--text-muted)]">
-            Every recorded meeting: play audio, generate transcripts and analyses, and send them to the team.
+            Recorded meetings: play audio, generate multi-language transcripts and analyses, export reports, and share.
           </p>
         </div>
         {can('meetings.record') && (
@@ -96,30 +128,43 @@ export function MeetingsPage() {
       <div className="flex flex-wrap items-center gap-3">
         <div className="w-full sm:w-72">
           <Input
-            placeholder="Search meeting, project, author…"
+            placeholder="Search session, project, author…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <Select className="w-40" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+        <Select className="w-44" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           <option value="all">All statuses</option>
           <option value="recorded">Audio only</option>
+          <option value="transcribed">Transcribed</option>
           <option value="processing">Processing</option>
           <option value="completed">Completed</option>
           <option value="failed">Failed</option>
         </Select>
+        {hasFilters && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setSearch('');
+              setStatusFilter('all');
+            }}
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Clear filters
+          </Button>
+        )}
       </div>
 
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Mic className="h-4 w-4 text-brand" />
-            Meetings ({filtered.length})
+            <Mic className="h-4 w-4 text-[#2563eb]" />
+            Sessions ({filtered.length})
           </CardTitle>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-[var(--border-subtle)] text-xs uppercase text-[var(--text-muted)]">
+            <thead className="border-b border-[var(--border-subtle)] text-xs text-[var(--text-muted)] uppercase">
               <tr>
                 <th className="py-2 pr-4">Title</th>
                 <th className="py-2 pr-4">Project</th>
@@ -137,9 +182,20 @@ export function MeetingsPage() {
                   onClick={() => setSelected(m)}
                   className="cursor-pointer transition-colors hover:bg-[var(--bg-elevated)]/50"
                 >
-                  <td className="py-3 pr-4 font-semibold text-[var(--text-primary)]">{m.title}</td>
+                  <td className="py-3 pr-4">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelected(m);
+                      }}
+                      className="cursor-pointer text-left font-semibold text-[var(--text-primary)] hover:text-[#2563eb] hover:underline"
+                    >
+                      {m.title}
+                    </button>
+                  </td>
                   <td className="py-3 pr-4 text-[var(--text-muted)]">{m.projectName || '—'}</td>
-                  <td className="py-3 pr-4 text-[var(--text-muted)]">{m.source}</td>
+                  <td className="py-3 pr-4 capitalize text-[var(--text-muted)]">{m.source}</td>
                   <td className="py-3 pr-4">
                     {m.audioStoragePath ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
@@ -161,7 +217,7 @@ export function MeetingsPage() {
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-[var(--text-muted)]">
-                    No meetings recorded yet.
+                    {hasFilters ? 'No sessions match your current filters.' : 'No sessions recorded yet.'}
                   </td>
                 </tr>
               )}
@@ -181,29 +237,25 @@ export function MeetingsPage() {
         }}
         title={selected?.projectName ? `Session · ${selected.projectName}` : 'Session'}
         widthClass="max-w-3xl"
-        headerActions={
-          selected ? (
-            <Button size="sm" variant="outline" onClick={() => setStudio(selected)}>
-              <Wand2 className="h-3.5 w-3.5" /> Studio
-            </Button>
-          ) : null
-        }
       >
         {selected && activeOrgId && (
           <SessionPanel
             key={selected.id}
             orgId={activeOrgId}
             session={selected as unknown as SessionRecord}
-            teamUids={[]}
+            teamUids={selectedTeamUids}
             onChanged={(next) => {
               const model = next as unknown as MeetingDetailModel;
               setMeetings((ms) => ms.map((m) => (m.id === model.id ? model : m)));
               setSelected(model);
             }}
+            onDeleted={(deletedId) => {
+              setMeetings((ms) => ms.filter((m) => m.id !== deletedId));
+              setSelected(null);
+            }}
           />
         )}
       </Drawer>
-      <MeetingStudioDrawer meeting={studio} onClose={() => setStudio(null)} onChanged={() => void load()} />
     </div>
   );
 }

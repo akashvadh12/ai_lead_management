@@ -347,6 +347,9 @@ export async function revokeInvitation(
 }
 
 export async function acceptInvitation(ctx: AuthContext, invitationId: string) {
+  if (ctx.emailVerified === false) {
+    throw new ApiError(403, 'FORBIDDEN', 'Verify your email address before accepting an invitation.');
+  }
   const validId = assertUuid(invitationId, 'invitation ID');
   const data = await gqlRead<{
     invitation: {
@@ -737,9 +740,12 @@ export async function updateRolePermissions(
   role: string,
   input: z.infer<typeof updateRolePermissionsSchema>,
 ) {
-  await requireOrgPermission(ctx, organizationId, 'roles.manage');
+  const actor = await requireOrgPermission(ctx, organizationId, 'roles.manage');
   if (!isOrgRole(role) || role === 'owner') {
     throw new ApiError(400, 'BAD_REQUEST', 'Owner permissions cannot be modified.');
+  }
+  if (!canManageTargetRole(actor.role, role)) {
+    throw new ApiError(403, 'FORBIDDEN', 'You can only edit permissions for roles below your own.');
   }
 
   const sanitized = sanitizePermissions(input.permissions);

@@ -12,14 +12,22 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-sans' });
 const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' });
 
 export const metadata: Metadata = {
-  title: 'resiliencesoft-briefly-ai — Superadmin & Workspace',
-  description: 'SaaS Platform Control, RBAC Management, Leads, Projects, and AI Meeting Intelligence',
+  title: {
+    default: 'Briefly AI',
+    template: '%s — Briefly AI',
+  },
+  description: 'Client meetings, AI transcripts & analyses, structured project plans, and team workspace.',
   icons: { icon: '/logo.png' },
 };
+
+const THEME_INIT_SCRIPT = `(function(){try{var m=localStorage.getItem('briefly_theme')||'system';var d=m==='dark'||(m==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body>
         <ThemeProvider>
           <ToastProvider>

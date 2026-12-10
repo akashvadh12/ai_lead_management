@@ -1,19 +1,16 @@
 'use client';
 
-import { AudioLines, ClipboardList, FileText, FolderKanban, MoreHorizontal, Search, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpRight, AudioLines, ClipboardList, FolderKanban, Inbox, Mic, Search, Sparkles, X } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 
 import {
-  HatchedBarChart,
+  ActivityBarChart,
   PageHeading,
   Panel,
   PanelTitle,
-  ProgressHatched,
   StatCard,
   StatusDot,
-  TrendChip,
   formatDate,
   formatDuration,
 } from '@/components/briefly/ui';
@@ -25,230 +22,278 @@ import { cn } from '@/lib/utils';
 
 export function DashboardPage() {
   const { user } = useAuth();
-  const { activeOrgId, member, organization } = useOrg();
-  const router = useRouter();
+  const { activeOrgId, member, organization, can } = useOrg();
   const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!activeOrgId) return;
+    setData(null);
+    setError(null);
+    if (!activeOrgId) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
+    setLoading(true);
     brieflyApi
       .dashboard(activeOrgId)
       .then((d) => {
-        if (!cancelled) {
-          setData(d);
-          setError(null);
-        }
+        if (!cancelled) setData(d);
       })
-      .catch((e: unknown) => !cancelled && setError(e instanceof Error ? e.message : 'Failed to load dashboard'));
+      .catch((e: unknown) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load dashboard');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
     return () => {
       cancelled = true;
     };
   }, [activeOrgId]);
 
   const name = member?.name || user?.displayName || user?.email?.split('@')[0] || 'there';
-  const recent = useMemo(
-    () =>
-      (data?.recentSessions ?? []).filter(
-        (s) => !query || `${s.title} ${s.projectName} ${s.status}`.toLowerCase().includes(query.toLowerCase()),
-      ),
-    [data, query],
-  );
+  const recent = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (data?.recentSessions ?? []).filter(
+      (s) => !q || `${s.title} ${s.projectName} ${s.status}`.toLowerCase().includes(q),
+    );
+  }, [data, query]);
+
   const st = data?.stats;
-  const minutesGoal = 600;
+  const totalAudio = st?.totalMinutes ? formatDuration(st.totalMinutes * 60) : '00:00';
+  const statusEntries = Object.entries(data?.statusCounts ?? {});
 
   return (
     <div className="space-y-5">
       <PageHeading
         title={`Welcome back, ${name}`}
-        subtitle={`Here's what's happening with ${organization?.name ?? 'your workspace'}'s meetings, transcripts and project plans.`}
+        subtitle={`Workspace overview for ${organization?.name ?? 'your organization'}.`}
+        actions={
+          <>
+            {can('meetings.record') && (
+              <Link href="/meetings">
+                <Button variant="solid" size="sm">
+                  <Mic className="h-3.5 w-3.5" /> Record or upload session
+                </Button>
+              </Link>
+            )}
+            {can('projects.view') && (
+              <Link href="/projects">
+                <Button variant="outline" size="sm">
+                  <FolderKanban className="h-3.5 w-3.5" /> Projects
+                </Button>
+              </Link>
+            )}
+            <Link href="/plans?tab=inbox">
+              <Button variant="outline" size="sm">
+                <Inbox className="h-3.5 w-3.5" /> Inbox
+              </Button>
+            </Link>
+          </>
+        }
       />
-      {error && <div className="rounded-[20px] bg-red-50 px-5 py-3 text-sm text-red-700">{error}</div>}
 
-      {/* Row 1 */}
-      <div className="grid gap-5 xl:grid-cols-[1.05fr_1.35fr_1.1fr]">
-        <Panel className="flex flex-col gap-5">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] text-[var(--text-muted)]">Total sessions recorded</span>
-            <span className="rounded-full bg-[var(--bg-elevated)] px-3 py-1 text-[12px] font-medium">All projects</span>
-          </div>
-          <div>
-            <div className="text-[40px] leading-none font-bold tracking-tight">{st?.sessions.total ?? '—'}</div>
-            <div className="mt-2 flex items-center gap-2 text-[12px] text-[var(--text-muted)]">
-              <TrendChip value={st?.sessions.trendPct ?? 0} /> This month · {formatDuration((st?.totalMinutes ?? 0) * 60)} of audio
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" className="flex-1" onClick={() => router.push('/meetings')}>
-              Sessions
-            </Button>
-            <Button className="flex-1" onClick={() => router.push('/plans')}>
-              Plans
-            </Button>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            {[
-              { label: 'Active projects', value: st?.activeProjects ?? 0, active: true },
-              { label: 'Email delivery', value: data?.delivery.emailConfigured ? 'On' : 'In-app', active: Boolean(data?.delivery.emailConfigured) },
-            ].map((w) => (
-              <div key={w.label} className="rounded-2xl bg-[var(--bg-elevated)] p-3">
-                <div className="text-[11px] text-[var(--text-muted)]">{w.label}</div>
-                <div className="mt-1 text-lg font-bold">{w.value}</div>
-                <div className="mt-1 inline-flex items-center gap-1 text-[11px]">
-                  <span className={cn('h-1.5 w-1.5 rounded-full', w.active ? 'bg-emerald-500' : 'bg-gray-400')} />
-                  {w.active ? 'Active' : 'Inactive'}
-                </div>
-              </div>
-            ))}
-          </div>
-        </Panel>
-
-        <Panel>
-          <PanelTitle right={<span className="text-[12px] text-[var(--text-muted)]">Last 8 months</span>}>Sessions &amp; analyses</PanelTitle>
-          <div className="mb-3 text-[28px] font-bold tracking-tight">
-            {st?.analyses.total ?? 0}
-            <span className="ml-2 text-sm font-normal text-[var(--text-muted)]">analyses generated</span>
-          </div>
-          <HatchedBarChart data={data?.series ?? []} topKey="analyses" bottomKey="sessions" topLabel="Analyses" bottomLabel="Sessions" />
-        </Panel>
-
-        <div className="grid grid-cols-2 gap-5">
-          <StatCard label="Projects" value={st?.projects.total ?? '—'} trend={st?.projects.trendPct} icon={<FolderKanban className="h-4 w-4" />} />
-          <StatCard label="Sessions" value={st?.sessions.total ?? '—'} trend={st?.sessions.trendPct} icon={<AudioLines className="h-4 w-4" />} />
-          <StatCard label="Transcripts" value={st?.transcripts.total ?? '—'} trend={st?.transcripts.trendPct} icon={<FileText className="h-4 w-4" />} />
-          <StatCard highlight label="Plans generated" value={st?.plans.total ?? '—'} trend={st?.plans.trendPct} icon={<ClipboardList className="h-4 w-4" />} />
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-500/30 bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-300"
+        >
+          {error}
         </div>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Active projects"
+          value={loading ? '—' : (st?.activeProjects ?? 0)}
+          trend={st?.projects.trendPct}
+          footnote={`${st?.projects.total ?? 0} total`}
+          icon={<FolderKanban className="h-4 w-4" />}
+        />
+        <StatCard
+          label="Recorded sessions"
+          value={loading ? '—' : (st?.sessions.total ?? 0)}
+          trend={st?.sessions.trendPct}
+          footnote={`${totalAudio} of audio`}
+          icon={<AudioLines className="h-4 w-4" />}
+        />
+        <StatCard
+          label="AI analyses"
+          value={loading ? '—' : (st?.analyses.total ?? 0)}
+          trend={st?.analyses.trendPct}
+          footnote={`${st?.transcripts.total ?? 0} transcripts`}
+          icon={<Sparkles className="h-4 w-4" />}
+        />
+        <StatCard
+          highlight
+          label="Project plans"
+          value={loading ? '—' : (st?.plans.total ?? 0)}
+          trend={st?.plans.trendPct}
+          footnote={`${st?.plans.thisMonth ?? 0} this month`}
+          icon={<ClipboardList className="h-4 w-4" />}
+        />
       </div>
 
-      {/* Row 2 */}
-      <div className="grid gap-5 xl:grid-cols-[1fr_1fr_2.4fr]">
-        <Panel>
-          <PanelTitle>Monthly recording goal</PanelTitle>
-          <div className="mb-3 text-[13px] text-[var(--text-muted)]">
-            <span className="text-[22px] font-bold text-[var(--text-primary)]">{st?.totalMinutes ?? 0} min</span> of {minutesGoal} min
-          </div>
-          <ProgressHatched value={st?.totalMinutes ?? 0} max={minutesGoal} />
-          <div className="mt-5 space-y-2 text-[13px]">
-            {Object.entries(data?.statusCounts ?? {}).map(([k, v]) => (
-              <div key={k} className="flex items-center justify-between">
-                <StatusDot status={k} />
-                <span className="font-semibold">{v}</span>
-              </div>
-            ))}
-          </div>
-        </Panel>
+      <div className="grid gap-5 xl:grid-cols-[1.1fr_1.9fr]">
+        <div className="space-y-5">
+          <Panel>
+            <PanelTitle right={<span className="text-xs text-[var(--text-muted)]">Last 8 months</span>}>
+              Monthly activity
+            </PanelTitle>
+            <ActivityBarChart
+              data={data?.series ?? []}
+              topKey="analyses"
+              bottomKey="sessions"
+              topLabel="Analyses"
+              bottomLabel="Sessions"
+            />
+          </Panel>
 
-        <Panel>
-          <PanelTitle>Pipeline</PanelTitle>
-          <div className="space-y-3">
-            <div className="rounded-2xl bg-[#111111] p-4 text-white">
-              <div className="text-[11px] text-white/60">Transcripts generated</div>
-              <div className="mt-6 text-2xl font-bold">{st?.transcripts.total ?? 0}</div>
-              <div className="mt-1 text-[11px] text-white/60">from {st?.sessions.total ?? 0} sessions</div>
-            </div>
-            <div className="hatch-blue rounded-2xl p-4 text-white">
-              <div className="text-[11px] text-white/80">Project plans</div>
-              <div className="mt-6 text-2xl font-bold">{st?.plans.total ?? 0}</div>
-              <div className="mt-1 text-[11px] text-white/80">{st?.plans.thisMonth ?? 0} this month</div>
-            </div>
-          </div>
-        </Panel>
+          <Panel>
+            <PanelTitle
+              right={
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)]">
+                  <span
+                    className={cn(
+                      'h-1.5 w-1.5 rounded-full',
+                      data?.delivery.emailConfigured ? 'bg-emerald-500' : 'bg-slate-400',
+                    )}
+                    aria-hidden="true"
+                  />
+                  {data?.delivery.emailConfigured ? 'Email + in-app' : 'In-app only'}
+                </span>
+              }
+            >
+              Session status
+            </PanelTitle>
+            {statusEntries.length > 0 ? (
+              <div className="space-y-2 text-sm">
+                {statusEntries.map(([statusKey, count]) => (
+                  <div
+                    key={statusKey}
+                    className="flex items-center justify-between rounded-xl bg-[var(--bg-elevated)]/60 px-3 py-2"
+                  >
+                    <StatusDot status={statusKey} />
+                    <span className="font-semibold text-[var(--text-primary)] tabular-nums">{count}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-[var(--text-muted)]">
+                {loading ? 'Loading status breakdown…' : 'No sessions recorded yet.'}
+              </p>
+            )}
+          </Panel>
+        </div>
 
         <Panel className="overflow-hidden">
           <PanelTitle
             right={
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
-                  <Search className="absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]"
+                    aria-hidden="true"
+                  />
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search"
-                    className="h-9 w-44 rounded-full border border-[var(--border-strong)] bg-[var(--bg-card)] pr-3 pl-8 text-[13px] focus:outline-none"
+                    placeholder="Filter recent sessions…"
+                    aria-label="Filter recent sessions"
+                    className="h-9 w-48 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] pr-8 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#2563eb] focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 sm:w-56"
                   />
+                  {query && (
+                    <button
+                      type="button"
+                      onClick={() => setQuery('')}
+                      aria-label="Clear search"
+                      className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-md p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
-                <Button variant="outline" size="sm" onClick={() => router.push('/meetings')}>
-                  <SlidersHorizontal className="h-3.5 w-3.5" /> Filter
-                </Button>
+                <Link
+                  href="/meetings"
+                  className="inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--border-strong)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                >
+                  All sessions <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
               </div>
             }
           >
             Recent sessions
           </PanelTitle>
+
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-[13px]">
-              <thead className="text-[12px] text-[var(--text-muted)]">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
                 <tr>
-                  <th className="w-8 py-2" />
-                  <th className="py-2 pr-3 font-normal">Session</th>
-                  <th className="py-2 pr-3 font-normal">Project</th>
-                  <th className="py-2 pr-3 font-normal">Duration</th>
-                  <th className="py-2 pr-3 font-normal">Status</th>
-                  <th className="py-2 pr-3 font-normal">Date</th>
-                  <th className="py-2" />
+                  <th className="py-2 pr-3 font-medium">Session</th>
+                  <th className="py-2 pr-3 font-medium">Project</th>
+                  <th className="py-2 pr-3 font-medium">Duration</th>
+                  <th className="py-2 pr-3 font-medium">Status</th>
+                  <th className="py-2 pr-3 font-medium">Date</th>
+                  <th className="py-2 text-right font-medium">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
-              <tbody>
-                {recent.map((s) => (
-                  <tr
-                    key={s.id}
-                    onClick={() => setSelected(s.id)}
-                    className={cn('cursor-pointer', selected === s.id ? 'bg-[var(--bg-elevated)]' : 'hover:bg-[var(--bg-elevated)]/60')}
-                  >
-                    <td className="py-2.5 pl-1">
-                      <span
-                        className={cn(
-                          'flex h-4 w-4 items-center justify-center rounded-[5px] border',
-                          selected === s.id ? 'border-[#111111] bg-[#111111] text-white' : 'border-[var(--border-strong)]',
-                        )}
-                      >
-                        {selected === s.id ? '✓' : ''}
-                      </span>
-                    </td>
-                    <td className="py-2.5 pr-3">
-                      <span className="flex items-center gap-2 font-medium">
-                        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--bg-elevated)]">
-                          <AudioLines className="h-3.5 w-3.5" />
-                        </span>
-                        {s.title}
-                      </span>
-                    </td>
-                    <td className="py-2.5 pr-3 text-[var(--text-muted)]">
-                      {s.projectId ? (
-                        <Link href={`/projects/${s.projectId}`} onClick={(e) => e.stopPropagation()} className="hover:underline">
-                          {s.projectName || 'Project'}
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {recent.map((s) => {
+                  const sessionHref = s.projectId
+                    ? `/projects/${s.projectId}?session=${encodeURIComponent(s.id)}`
+                    : `/meetings?session=${encodeURIComponent(s.id)}`;
+                  return (
+                    <tr key={s.id} className="transition-colors hover:bg-[var(--bg-elevated)]/50">
+                      <td className="py-3 pr-3">
+                        <Link
+                          href={sessionHref}
+                          className="inline-flex items-center gap-2 font-medium text-[var(--text-primary)] hover:text-[#2563eb] hover:underline"
+                        >
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
+                            <AudioLines className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="truncate">{s.title}</span>
                         </Link>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td className="py-2.5 pr-3">{formatDuration(s.durationSeconds)}</td>
-                    <td className="py-2.5 pr-3">
-                      <StatusDot status={s.status} />
-                    </td>
-                    <td className="py-2.5 pr-3 text-[var(--text-muted)]">{formatDate(s.createdAt)}</td>
-                    <td className="py-2.5 text-right">
-                      <button
-                        type="button"
-                        aria-label="Open session"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          router.push(s.projectId ? `/projects/${s.projectId}?session=${s.id}` : `/meetings?session=${s.id}`);
-                        }}
-                        className="cursor-pointer rounded-full p-1 hover:bg-[var(--bg-card)]"
-                      >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="py-3 pr-3 text-[var(--text-muted)]">
+                        {s.projectId ? (
+                          <Link href={`/projects/${s.projectId}`} className="hover:text-[var(--text-primary)] hover:underline">
+                            {s.projectName || 'Project'}
+                          </Link>
+                        ) : (
+                          'Unassigned'
+                        )}
+                      </td>
+                      <td className="py-3 pr-3 font-mono text-xs text-[var(--text-secondary)] tabular-nums">
+                        {formatDuration(s.durationSeconds)}
+                      </td>
+                      <td className="py-3 pr-3">
+                        <StatusDot status={s.status} />
+                      </td>
+                      <td className="py-3 pr-3 text-xs text-[var(--text-muted)]">{formatDate(s.createdAt)}</td>
+                      <td className="py-3 text-right">
+                        <Link
+                          href={sessionHref}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                        >
+                          Open <ArrowUpRight className="h-3.5 w-3.5" />
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {!recent.length && (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-[var(--text-muted)]">
-                      {data ? 'No sessions yet. Record one from the mobile app or the Sessions page.' : 'Loading…'}
+                    <td colSpan={6} className="py-10 text-center text-sm text-[var(--text-muted)]">
+                      {loading
+                        ? 'Loading recent sessions…'
+                        : query
+                          ? 'No recent sessions match your search.'
+                          : 'No sessions yet. Record or upload audio from Sessions or the mobile app.'}
                     </td>
                   </tr>
                 )}

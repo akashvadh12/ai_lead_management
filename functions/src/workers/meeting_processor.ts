@@ -2,20 +2,35 @@ import { onTaskDispatched } from "firebase-functions/v2/tasks";
 import { logActivity } from "../lib/activity";
 import { decryptSecret } from "../lib/crypto";
 import { gqlRead, gqlWrite } from "../lib/dataconnect";
+import { decideAudioPreFlight } from "../lib/decisions";
 import { getDefaultBucket } from "../lib/firebase";
+import {
+  ANALYSIS_SCHEMA,
+  GEMINI_FAST_MODEL,
+  TRANSCRIPTION_SCHEMA,
+  chunkItems,
+  geminiGenerate,
+  geminiKeyChain,
+  normalizeGeminiModel,
+  normalizeLanguageKey,
+  withPreparedGeminiAudio,
+  type CanonicalMeetingLanguage,
+} from "../lib/gemini";
 import {
   extractMeetingFolderFromAudioPath,
   isOrgMeetingAudioPath,
   shouldSkipJobExecution,
   stripMarkdownCodeFences,
 } from "../lib/job_logic";
-import { ANALYSIS_SCHEMA, TRANSCRIPTION_SCHEMA, geminiGenerate, geminiKeyChain, normalizeGeminiModel } from "../lib/gemini";
 
 interface WorkerPayload {
   jobId: string;
   organizationId: string;
   meetingId: string;
   triggeredBy: string;
+  language?: string;
+  languages?: string[];
+  analyze?: boolean;
 }
 
 interface SqlJobRow {
@@ -33,7 +48,7 @@ interface SqlMeetingRow {
   leadId: string | null;
   lead: { name: string } | null;
   projectId: string | null;
-  project: { name: string } | null;
+  project: { name: string; description: string; overview: string } | null;
   title: string;
   language: string;
   audioStoragePath: string | null;
@@ -53,21 +68,40 @@ interface SqlMeetingRow {
   }>;
 }
 
+interface TranscriptSegment {
+  start: string;
+  end?: string;
+  speaker: string;
+  text: string;
+}
+
 interface TranscriptPayload {
   language?: string;
   speakers?: string[];
-  segments?: Array<{ start: string; speaker: string; text: string }>;
+  segments?: TranscriptSegment[];
   fullText: string;
+  voiceAnalysis?: unknown;
 }
 
-// AI is consolidated on Gemini (server-side). Defaults match the Gemini settings
-// screen; retired ids are normalized and every call fails over across the
-// model chain and the key chain (user key, then GEMINI_API_KEY entries).
 const DEFAULT_TRANSCRIPTION_MODEL = "gemini-3.5-transcribe";
 const DEFAULT_ANALYSIS_MODEL = "gemini-3.8-flash";
+const CONVERT_BATCH_SIZE = 60;
+
+function languageInstruction(language: CanonicalMeetingLanguage): string {
+  switch (language) {
+    case "en":
+      return "Write the transcript in English. If anyone speaks Hindi or another language, translate it faithfully into English.";
+    case "hi":
+      return "Write the whole transcript in Hindi using Devanagari script. Transliterate English words and names into Devanagari; translate any other language into Hindi.";
+    case "hinglish":
+      return "Write the whole transcript in Hinglish: Hindi and English mixed, in Roman (Latin) script exactly as spoken, keeping English words in English and writing Hindi words in Roman letters.";
+  }
+}
 
 /**
- * Durable background worker for audio transcription + meeting intelligence extraction.
+ * Durable background worker for fast two-stage meeting processing:
+ * Stage 1 -> decision pre-flight + 1 primary language + full Insights report -> mark completed immediately.
+ * Stage 2 -> remaining languages translated in parallel + archive sync.
  */
 export const processMeetingJob = onTaskDispatched(
   {
@@ -100,7 +134,7 @@ export const processMeetingJob = onTaskDispatched(
         meeting(id: $meetingId) {
           id organizationId
           leadId lead { name }
-          projectId project { name }
+          projectId project { name description overview }
           title language
           audioStoragePath audioFileName audioMimeType
           createdBy { name }
@@ -172,45 +206,125 @@ export const processMeetingJob = onTaskDispatched(
           ? (existingTranscriptRow.transcript as TranscriptPayload)
           : { language: meeting.language, speakers: [], segments: [], fullText: "" };
 
+      const requestedRaw = (payload.language ?? meeting.language ?? "auto").trim().toLowerCase();
+      const requestedPrimary: "auto" | CanonicalMeetingLanguage =
+        requestedRaw === "auto" ? "auto" : normalizeLanguageKey(requestedRaw);
+      const requestedExtras = Array.from(
+        new Set((payload.languages ?? ["en", "hi", "hinglish"]).filter((l) => l !== "auto").map(normalizeLanguageKey)),
+      );
+
+      let primaryLang: CanonicalMeetingLanguage =
+        requestedPrimary === "auto"
+          ? normalizeLanguageKey(transcriptObj.language || "en")
+          : requestedPrimary;
+      let complexity: "light" | "standard" | "dense" = "standard";
+      let hasSpeech = true;
+
       if (meeting.audioStoragePath) {
-        // Never trust a client-settable path: it must be this org's + meeting's audio object.
         if (!isOrgMeetingAudioPath(meeting.audioStoragePath, meeting.organizationId, meeting.id)) {
           throw new Error("Recording path does not belong to this meeting.");
         }
         const [audioBytes] = await getDefaultBucket().file(meeting.audioStoragePath).download();
         const mimeType = (meeting.audioMimeType || "audio/webm").split(";")[0]!;
-        const tx = await geminiGenerate({
-          keys: geminiKeys,
-          model: txModel,
-          system:
-            "You are a professional meeting transcriber. Transcribe the recording verbatim with speaker labels (Speaker 1, Speaker 2 or names when stated) and mm:ss timestamps. Keep the spoken language (English, Hindi or Hinglish in Latin script). Add a short voiceAnalysis.",
-          prompt: `Transcribe this meeting recording (language hint: ${meeting.language}).`,
-          audio: { buffer: audioBytes, mimeType, fileName: meeting.audioFileName || "recording.webm" },
-          responseSchema: TRANSCRIPTION_SCHEMA,
-        });
-        const parsed = JSON.parse(stripMarkdownCodeFences(tx.text)) as TranscriptPayload;
-        const segments = Array.isArray(parsed.segments) ? parsed.segments : [];
-        const fullText = segments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join("\n");
-        transcriptObj = { ...parsed, segments, fullText: fullText || "No speech detected." };
+        const fileName = meeting.audioFileName || "recording.webm";
+
+        const audioResult = await withPreparedGeminiAudio(
+          { keys: geminiKeys, audio: { buffer: audioBytes, mimeType, fileName } },
+          async (prepared) => {
+            const pre = await decideAudioPreFlight({
+              keys: [prepared.key],
+              audioUri: prepared.uri,
+              audioBase64: prepared.inlineBase64,
+              mimeType: prepared.mimeType,
+              requestedLanguage: requestedPrimary,
+            });
+            const resolvedLang = requestedPrimary === "auto" ? pre.spokenLanguage : requestedPrimary;
+
+            if (!pre.hasSpeech) {
+              return {
+                hasSpeech: false,
+                complexity: pre.complexity,
+                primaryLang: resolvedLang,
+                transcriptObj: { language: resolvedLang, speakers: [], segments: [], fullText: "No speech detected." } as TranscriptPayload,
+              };
+            }
+
+            const tx = await geminiGenerate({
+              keys: [prepared.key, ...geminiKeys.filter((k) => k !== prepared.key)],
+              model: txModel,
+              system:
+                `You are a professional meeting transcriber for a software and digital agency. ${languageInstruction(resolvedLang)} Label speakers (Speaker 1, Speaker 2 or names when stated) with mm:ss timestamps and include voiceAnalysis.`,
+              prompt: `Transcribe this meeting recording in ${resolvedLang}.`,
+              preparedAudio: { uri: prepared.uri, inlineBase64: prepared.inlineBase64, mimeType: prepared.mimeType },
+              responseSchema: TRANSCRIPTION_SCHEMA,
+              thinkingLevel: "minimal",
+              temperature: 0,
+            });
+            const parsed = JSON.parse(stripMarkdownCodeFences(tx.text)) as TranscriptPayload;
+            const segments = Array.isArray(parsed.segments) ? parsed.segments : [];
+            const fullText = segments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join("\n");
+            return {
+              hasSpeech: true,
+              complexity: pre.complexity,
+              primaryLang: resolvedLang,
+              transcriptObj: { ...parsed, language: resolvedLang, segments, fullText: fullText || "No speech detected." } as TranscriptPayload,
+            };
+          },
+        );
+        hasSpeech = audioResult.hasSpeech;
+        complexity = audioResult.complexity;
+        primaryLang = audioResult.primaryLang;
+        transcriptObj = audioResult.transcriptObj;
       }
 
-      const analysisSystem =
-        "You are a software agency meeting intelligence analyst. Reply ONLY with valid JSON containing keys: title, summary, keyPoints, sentiment, projectOverview, clientObjectives, requirements, designPreferences, technologyStack, integrations, budget, timeline, deliverables, decisions, actionItems, pendingQuestions, risks, dependencies, scopeChanges.";
-      const analysisUser = `Project: ${meeting.project?.name || "General"}\nClient: ${meeting.lead?.name || "N/A"}\nTranscript:\n${transcriptObj.fullText}`;
+      const backgroundTargets: CanonicalMeetingLanguage[] =
+        hasSpeech && (transcriptObj.segments?.length ?? 0) > 0
+          ? requestedExtras.filter((l) => l !== primaryLang)
+          : [];
 
-      const analysisRaw = (
-        await geminiGenerate({
-          keys: geminiKeys,
-          model: axModel,
-          system: analysisSystem,
-          prompt: analysisUser,
-          responseSchema: ANALYSIS_SCHEMA,
-        })
-      ).text;
+      const routedAnalysisModel = complexity === "light" ? GEMINI_FAST_MODEL : axModel;
+      const analysisObj = hasSpeech
+        ? (JSON.parse(
+            stripMarkdownCodeFences(
+              (
+                await geminiGenerate({
+                  keys: geminiKeys,
+                  model: routedAnalysisModel,
+                  system:
+                    "You are a software agency meeting intelligence analyst. Write all output in clear English. Reply ONLY with valid JSON containing keys: title, summary, keyPoints, sentiment, projectOverview, clientObjectives, requirements, designPreferences, technologyStack, integrations, budget, timeline, deliverables, decisions, actionItems, pendingQuestions, risks, dependencies, scopeChanges.",
+                  prompt: [
+                    `Project: ${meeting.project?.name || "General"}`,
+                    meeting.project?.description ? `Project description: ${meeting.project.description}` : "",
+                    meeting.project?.overview ? `Existing overview:\n${meeting.project.overview}` : "",
+                    `Client: ${meeting.lead?.name || "N/A"}`,
+                    `Transcript:\n${transcriptObj.fullText}`,
+                  ]
+                    .filter(Boolean)
+                    .join("\n"),
+                  responseSchema: ANALYSIS_SCHEMA,
+                  thinkingLevel: complexity === "light" ? "minimal" : "low",
+                })
+              ).text,
+            ),
+          ) as { summary?: string })
+        : {
+            title: "Recording (No Speech Detected)",
+            summary: "No intelligible human speech was detected in this recording.",
+            keyPoints: [],
+            sentiment: { overall: "neutral", notes: "No speech detected." },
+            requirements: [],
+            decisions: [],
+            actionItems: [],
+            pendingQuestions: [],
+          };
 
-      const analysisObj = JSON.parse(stripMarkdownCodeFences(analysisRaw)) as { summary?: string };
-      const transcriptLanguage = String(transcriptObj.language || meeting.language || "en").trim() || "en";
+      const startedAt = new Date().toISOString();
+      const primaryTranscriptWithBg =
+        backgroundTargets.length > 0
+          ? { ...transcriptObj, _bg: { pendingLanguages: backgroundTargets, startedAt } }
+          : transcriptObj;
 
+      // Stage 1 commit: UI immediately unlocks full Insights report + primary transcript.
       await gqlWrite(
         `mutation WorkerFinishSuccessTx(
           $jobId: UUID!
@@ -289,12 +403,12 @@ export const processMeetingJob = onTaskDispatched(
           meetingId: meeting.id,
           title: meeting.title,
           sourceFileName: meeting.audioFileName || "",
-          language: meeting.language,
-          transcriptLanguage,
+          language: primaryLang,
+          transcriptLanguage: primaryLang,
           provider,
           txModel,
-          axModel,
-          transcript: transcriptObj,
+          axModel: routedAnalysisModel,
+          transcript: primaryTranscriptWithBg,
           analysis: analysisObj,
           summary: String(analysisObj.summary || "").slice(0, 4000),
           actorUid: payload.triggeredBy,
@@ -312,24 +426,155 @@ export const processMeetingJob = onTaskDispatched(
         summary: `Completed AI transcription & analysis for "${meeting.title}"`,
       });
 
+      // Stage 2: translate remaining languages in parallel without blocking Stage 1 availability.
+      const translationRows: Array<{ language: CanonicalMeetingLanguage; transcript: TranscriptPayload }> = [];
+      if (backgroundTargets.length > 0 && transcriptObj.segments?.length) {
+        const errors: Record<string, string> = {};
+        const segmentSchema = {
+          type: "OBJECT",
+          properties: {
+            segments: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: { i: { type: "INTEGER" }, text: { type: "STRING" } },
+                required: ["i", "text"],
+              },
+            },
+          },
+          required: ["segments"],
+        };
+
+        await Promise.allSettled(
+          backgroundTargets.map(async (target) => {
+            try {
+              const batches = chunkItems(
+                transcriptObj.segments!.map((s, i) => ({ i, text: s.text })),
+                CONVERT_BATCH_SIZE,
+              );
+              const convertedMaps = await Promise.all(
+                batches.map(async (batch) => {
+                  const res = await geminiGenerate({
+                    keys: geminiKeys,
+                    model: GEMINI_FAST_MODEL,
+                    system: `Convert meeting transcript segments. ${languageInstruction(target)} Keep meaning, names, numbers, and tech terms. Reply ONLY with JSON {"segments":[{"i":index,"text":"..."}]}.`,
+                    prompt: JSON.stringify(batch),
+                    responseSchema: segmentSchema,
+                    thinkingLevel: "minimal",
+                    temperature: 0.1,
+                  });
+                  const parsed = JSON.parse(stripMarkdownCodeFences(res.text)) as {
+                    segments?: Array<{ i: number; text: string }>;
+                  };
+                  return parsed.segments ?? [];
+                }),
+              );
+              const textMap = new Map<number, string>();
+              for (const list of convertedMaps) {
+                for (const item of list) textMap.set(item.i, item.text);
+              }
+              const nextSegments = transcriptObj.segments!.map((s, i) => ({
+                ...s,
+                text: textMap.get(i) ?? s.text,
+              }));
+              const translatedPayload: TranscriptPayload = {
+                language: target,
+                speakers: transcriptObj.speakers,
+                segments: nextSegments,
+                fullText: nextSegments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join("\n"),
+              };
+              translationRows.push({ language: target, transcript: translatedPayload });
+              await gqlWrite(
+                `mutation WorkerUpsertExtraTranscript(
+                  $meetingId: UUID!
+                  $orgId: UUID!
+                  $language: String!
+                  $transcript: Any!
+                  $provider: String!
+                  $model: String!
+                ) {
+                  meetingTranscript_upsert(
+                    data: {
+                      meetingId: $meetingId
+                      organizationId: $orgId
+                      language: $language
+                      isPrimary: false
+                      transcript: $transcript
+                      provider: $provider
+                      model: $model
+                      updatedAt_expr: "request.time"
+                    }
+                  )
+                }`,
+                {
+                  meetingId: meeting.id,
+                  orgId: meeting.organizationId,
+                  language: target,
+                  transcript: translatedPayload,
+                  provider,
+                  model: GEMINI_FAST_MODEL,
+                },
+              );
+            } catch (err) {
+              errors[target] = err instanceof Error ? err.message.slice(0, 300) : "Translation failed.";
+            }
+          }),
+        );
+
+        const cleanedPrimary = Object.keys(errors).length
+          ? { ...transcriptObj, _bg: { pendingLanguages: [], errors, startedAt } }
+          : transcriptObj;
+        await gqlWrite(
+          `mutation WorkerClearBgMeta(
+            $meetingId: UUID!
+            $orgId: UUID!
+            $language: String!
+            $transcript: Any!
+            $provider: String!
+            $model: String!
+          ) {
+            meetingTranscript_upsert(
+              data: {
+                meetingId: $meetingId
+                organizationId: $orgId
+                language: $language
+                isPrimary: true
+                transcript: $transcript
+                provider: $provider
+                model: $model
+                updatedAt_expr: "request.time"
+              }
+            )
+          }`,
+          {
+            meetingId: meeting.id,
+            orgId: meeting.organizationId,
+            language: primaryLang,
+            transcript: cleanedPrimary,
+            provider,
+            model: txModel,
+          },
+        ).catch(() => undefined);
+      }
+
       const meetingFolder = extractMeetingFolderFromAudioPath(meeting.audioStoragePath);
       if (meetingFolder) {
         try {
           const bucket = getDefaultBucket();
-          const txText = `${meeting.title} (${transcriptLanguage})\n\n${transcriptObj.fullText}\n`;
+          const txText = `${meeting.title} (${primaryLang})\n\n${transcriptObj.fullText}\n`;
           const analysisMd = [
             `# Meeting Analysis — ${meeting.title}`,
             "",
             String(analysisObj.summary || ""),
           ].join("\n");
-          await Promise.all([
+          const uploads: Array<Promise<unknown>> = [
             bucket.file(`${meetingFolder}/transcript.txt`).save(Buffer.from(txText, "utf8"), {
               resumable: false,
               metadata: { contentType: "text/plain; charset=utf-8" },
             }),
             bucket.file(`${meetingFolder}/transcript.json`).save(
               Buffer.from(
-                `${JSON.stringify({ meetingId: meeting.id, language: transcriptLanguage, provider, model: txModel, transcript: transcriptObj }, null, 2)}\n`,
+                `${JSON.stringify({ meetingId: meeting.id, language: primaryLang, provider, model: txModel, transcript: transcriptObj }, null, 2)}\n`,
                 "utf8",
               ),
               { resumable: false, metadata: { contentType: "application/json; charset=utf-8" } },
@@ -340,12 +585,28 @@ export const processMeetingJob = onTaskDispatched(
             }),
             bucket.file(`${meetingFolder}/analysis.json`).save(
               Buffer.from(
-                `${JSON.stringify({ meetingId: meeting.id, title: meeting.title, provider, transcriptionModel: txModel, analysisModel: axModel, analysis: analysisObj }, null, 2)}\n`,
+                `${JSON.stringify({ meetingId: meeting.id, title: meeting.title, provider, transcriptionModel: txModel, analysisModel: routedAnalysisModel, analysis: analysisObj }, null, 2)}\n`,
                 "utf8",
               ),
               { resumable: false, metadata: { contentType: "application/json; charset=utf-8" } },
             ),
-          ]);
+          ];
+          for (const extra of translationRows) {
+            uploads.push(
+              bucket.file(`${meetingFolder}/transcript-${extra.language}.txt`).save(
+                Buffer.from(`${meeting.title} (${extra.language})\n\n${extra.transcript.fullText}\n`, "utf8"),
+                { resumable: false, metadata: { contentType: "text/plain; charset=utf-8" } },
+              ),
+              bucket.file(`${meetingFolder}/transcript-${extra.language}.json`).save(
+                Buffer.from(
+                  `${JSON.stringify({ meetingId: meeting.id, language: extra.language, provider, model: GEMINI_FAST_MODEL, transcript: extra.transcript }, null, 2)}\n`,
+                  "utf8",
+                ),
+                { resumable: false, metadata: { contentType: "application/json; charset=utf-8" } },
+              ),
+            );
+          }
+          await Promise.all(uploads);
         } catch (archiveErr) {
           console.warn("[meeting-processor] storage archive sync failed:", archiveErr);
         }

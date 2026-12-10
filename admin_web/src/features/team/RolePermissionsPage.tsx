@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast';
 import { useOrg } from '@/features/organizations/useOrg';
 import { apiPatch } from '@/lib/api/client';
@@ -28,6 +29,8 @@ export function RolePermissionsPage() {
 
   const [selectedRole, setSelectedRole] = useState<OrgRoleKey>('manager');
   const [draftPerms, setDraftPerms] = useState<Set<AppPermission>>(new Set());
+  const [baseline, setBaseline] = useState<Set<AppPermission>>(new Set());
+  const [pendingRole, setPendingRole] = useState<OrgRoleKey | null>(null);
   const [saving, setSaving] = useState(false);
 
   const actorRank = isInspectingAsSuperadmin ? -1 : member ? ROLE_RANKS[member.role] : 99;
@@ -36,7 +39,9 @@ export function RolePermissionsPage() {
 
   useEffect(() => {
     if (selectedRole === 'owner') {
-      setDraftPerms(new Set(ALL_PERMISSIONS));
+      const all = new Set(ALL_PERMISSIONS);
+      setDraftPerms(all);
+      setBaseline(all);
       return;
     }
     const custom = organization?.rolePermissions?.[selectedRole];
@@ -46,7 +51,16 @@ export function RolePermissionsPage() {
         ) as AppPermission[])
       : [...DEFAULT_ROLE_PERMISSIONS[selectedRole]];
     setDraftPerms(new Set(source));
+    setBaseline(new Set(source));
   }, [organization, selectedRole]);
+
+  const isDirty = useMemo(() => {
+    if (draftPerms.size !== baseline.size) return true;
+    for (const p of draftPerms) {
+      if (!baseline.has(p)) return true;
+    }
+    return false;
+  }, [draftPerms, baseline]);
 
   const groups = useMemo(() => {
     const map = new Map<string, typeof PERMISSION_CATALOGUE[number][]>();
@@ -57,6 +71,12 @@ export function RolePermissionsPage() {
     }
     return Array.from(map.entries());
   }, []);
+
+  function requestRole(role: OrgRoleKey) {
+    if (role === selectedRole) return;
+    if (isDirty) setPendingRole(role);
+    else setSelectedRole(role);
+  }
 
   function togglePerm(key: AppPermission) {
     if (!canEditRole) return;
@@ -69,13 +89,14 @@ export function RolePermissionsPage() {
   }
 
   async function handleSave() {
-    if (!activeOrgId || !canEditRole) return;
+    if (!activeOrgId || !canEditRole || !isDirty) return;
     setSaving(true);
     try {
       const ordered = ALL_PERMISSIONS.filter((p) => draftPerms.has(p));
       await apiPatch(`/organizations/${activeOrgId}/roles/${selectedRole}`, {
         permissions: ordered,
       });
+      setBaseline(new Set(draftPerms));
       notifySql('organizations', 'team');
       toast(`Saved ${ROLE_LABELS[selectedRole]} permissions`, 'success');
     } catch (err) {
@@ -91,22 +112,23 @@ export function RolePermissionsPage() {
         <div>
           <h1 className="text-2xl font-bold text-[var(--text-primary)]">Roles & Permissions</h1>
           <p className="text-sm text-[var(--text-muted)]">
-            Customize per-organization RBAC matrices; changes immediately sync member permissions.
+            Choose what each role can do in this organization. Changes apply to members right away.
           </p>
         </div>
         {canEditRole && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isDirty && <Badge tone="warning">Unsaved changes</Badge>}
             <Button
               size="sm"
               variant="outline"
               onClick={() => setDraftPerms(new Set(DEFAULT_ROLE_PERMISSIONS[selectedRole]))}
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Reset Default
+              Reset to default
             </Button>
-            <Button size="sm" onClick={() => void handleSave()} disabled={saving}>
+            <Button size="sm" onClick={() => void handleSave()} disabled={saving || !isDirty}>
               <Save className="h-3.5 w-3.5" />
-              {saving ? 'Saving…' : 'Save Role Matrix'}
+              {saving ? 'Saving…' : 'Save changes'}
             </Button>
           </div>
         )}
@@ -123,9 +145,10 @@ export function RolePermissionsPage() {
             <button
               key={role}
               type="button"
-              onClick={() => setSelectedRole(role)}
-              className={`surface-card rounded-2xl p-4 text-left transition-all cursor-pointer ${
-                active ? 'ring-2 ring-brand border-brand/50' : 'hover:border-[var(--border-strong)]'
+              onClick={() => requestRole(role)}
+              aria-pressed={active}
+              className={`surface-card cursor-pointer rounded-2xl p-4 text-left transition-all ${
+                active ? 'ring-2 ring-[#2563eb] border-[#2563eb]/50' : 'hover:border-[var(--border-strong)]'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -146,14 +169,14 @@ export function RolePermissionsPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-brand" />
-            {ROLE_LABELS[selectedRole]} Permissions
+            {ROLE_LABELS[selectedRole]} permissions
           </CardTitle>
           <CardDescription>
             {selectedRole === 'owner'
-              ? 'Organization Owner always holds every permission and cannot be restricted.'
+              ? 'The organization owner always holds every permission and cannot be restricted.'
               : canEditRole
-                ? 'Toggle capabilities below and click Save Role Matrix.'
-                : 'Read-only view (you can only configure roles strictly below your rank).'}
+                ? 'Turn capabilities on or off, then save your changes.'
+                : 'Read-only view. You can only change roles below your own level.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
@@ -162,7 +185,9 @@ export function RolePermissionsPage() {
               key={groupName}
               className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/30 p-4"
             >
-              <div className="mb-3 text-xs font-bold uppercase tracking-wider text-brand">{groupName}</div>
+              <div className="mb-3 text-xs font-bold tracking-wider text-[#2563eb] uppercase dark:text-[#60a5fa]">
+                {groupName}
+              </div>
               <div className="space-y-2.5">
                 {items.map((perm) => {
                   const checked = draftPerms.has(perm.key);
@@ -182,7 +207,7 @@ export function RolePermissionsPage() {
                         checked={checked}
                         disabled={!canEditRole}
                         onChange={() => togglePerm(perm.key)}
-                        className="mt-1 h-4 w-4 accent-[#3b82f6]"
+                        className="mt-1 h-4 w-4 accent-[#2563eb]"
                       />
                     </label>
                   );
@@ -192,6 +217,18 @@ export function RolePermissionsPage() {
           ))}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={pendingRole !== null}
+        onClose={() => setPendingRole(null)}
+        title="Discard unsaved changes?"
+        description={`You have unsaved changes to ${ROLE_LABELS[selectedRole]} permissions. Switching roles will discard them.`}
+        confirmLabel="Discard changes"
+        onConfirm={() => {
+          if (pendingRole) setSelectedRole(pendingRole);
+          setPendingRole(null);
+        }}
+      />
     </div>
   );
 }

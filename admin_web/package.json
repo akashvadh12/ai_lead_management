@@ -16,7 +16,6 @@
     "@google/genai": "^3.9.0",
     "@resiliencesoft/dataconnect": "file:src/dataconnect-generated",
     "@tailwindcss/postcss": "^4.3.5",
-    "@tanstack/react-table": "^9.3.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "firebase": "^13.4.0",

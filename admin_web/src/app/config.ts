@@ -1,6 +1,6 @@
 export const AppConfig = {
-  appName: 'resiliencesoft-briefly-ai',
-  adminSubtitle: 'Admin Panel',
+  appName: 'Briefly AI',
+  adminSubtitle: 'Workspace',
   functionsRegion: 'us-central1',
   useEmulator: process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === 'true',
   emulatorHost: process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST || 'localhost',

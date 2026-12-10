@@ -3,7 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { auth } from '@/app/firebase';
-import { apiGet, apiPatch } from '@/lib/api/client';
+import { apiPatch } from '@/lib/api/client';
+import { getMeCached } from '@/lib/api/meCache';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
@@ -19,21 +20,34 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [preference, setPreferenceState] = useState<ThemePreference>('system');
   const [systemTheme, setSystemTheme] = useState<'light' | 'dark'>('light');
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('briefly_theme');
+      if (saved === 'light' || saved === 'dark' || saved === 'system') {
+        setPreferenceState(saved);
+      }
+    } catch {
+      // ignore
+    }
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
-    if (!mq) return;
-    setSystemTheme(mq.matches ? 'dark' : 'light');
-    const onChange = () => setSystemTheme(mq.matches ? 'dark' : 'light');
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    if (mq) {
+      setSystemTheme(mq.matches ? 'dark' : 'light');
+      const onChange = () => setSystemTheme(mq.matches ? 'dark' : 'light');
+      mq.addEventListener('change', onChange);
+      setHydrated(true);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    setHydrated(true);
   }, []);
 
   const resolved: 'light' | 'dark' = preference === 'system' ? systemTheme : preference;
 
   useEffect(() => {
+    if (!hydrated) return;
     document.documentElement.classList.toggle('dark', resolved === 'dark');
-  }, [resolved]);
+  }, [resolved, hydrated]);
 
   const syncFromSql = useCallback(async () => {
     if (!auth.currentUser) {
@@ -41,10 +55,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       return;
     }
     try {
-      const me = await apiGet<{ profile?: { themeMode?: string } | null }>('/me');
+      const me = await getMeCached();
       const mode = me.profile?.themeMode;
       if (mode === 'light' || mode === 'dark' || mode === 'system') {
         setPreferenceState(mode);
+        try {
+          window.localStorage.setItem('briefly_theme', mode);
+        } catch {
+          // ignore
+        }
       }
     } catch {
       // ignore offline or unauthenticated sync attempt
@@ -53,6 +72,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setPreference = useCallback((pref: ThemePreference) => {
     setPreferenceState(pref);
+    try {
+      window.localStorage.setItem('briefly_theme', pref);
+    } catch {
+      // ignore
+    }
     if (auth.currentUser) {
       void apiPatch('/me/preferences', { themeMode: pref }).catch(() => {});
     }

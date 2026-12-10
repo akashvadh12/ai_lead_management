@@ -1,11 +1,12 @@
 'use client';
 
-import { Crown, Plus, RefreshCw, Shield, Trash2, UserCheck, UserMinus, Users } from 'lucide-react';
+import { Crown, Plus, RefreshCw, RotateCcw, Shield, Trash2, UserCheck, UserMinus, Users } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select } from '@/components/ui/input';
 import { Drawer, Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
@@ -51,6 +52,15 @@ export function PlatformUsersPage() {
   const [assignOrgId, setAssignOrgId] = useState('');
   const [assignRole, setAssignRole] = useState<OrgRoleKey>('admin');
   const [busy, setBusy] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    tone: 'destructive' | 'default';
+    uid: string;
+    payload: Record<string, unknown>;
+    successMsg: string;
+  } | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
@@ -154,12 +164,20 @@ export function PlatformUsersPage() {
         </div>
       </div>
 
-      <div className="w-full sm:w-80">
-        <Input
-          placeholder="Search name, email, or organization…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="w-full sm:w-80">
+          <Input
+            placeholder="Search name, email, or organization…"
+            aria-label="Search people"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        {search && (
+          <Button size="sm" variant="ghost" onClick={() => setSearch('')}>
+            <RotateCcw className="h-3.5 w-3.5" /> Clear filters
+          </Button>
+        )}
       </div>
 
       <Card>
@@ -188,7 +206,13 @@ export function PlatformUsersPage() {
                   className="cursor-pointer hover:bg-[var(--bg-elevated)]/40"
                 >
                   <td className="py-3 pr-4">
-                    <div className="font-semibold text-[var(--text-primary)]">{u.name || '—'}</div>
+                    <button
+                      type="button"
+                      onClick={() => setSelected(u)}
+                      className="cursor-pointer text-left font-semibold text-[var(--text-primary)] hover:text-[#2563eb] hover:underline"
+                    >
+                      {u.name || '—'}
+                    </button>
                     <div className="text-xs text-[var(--text-muted)]">{u.email}</div>
                   </td>
                   <td className="py-3 pr-4">
@@ -218,7 +242,14 @@ export function PlatformUsersPage() {
                     </Badge>
                   </td>
                   <td className="py-3 text-right">
-                    <Button size="sm" variant="outline" onClick={() => setSelected(u)}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelected(u);
+                      }}
+                    >
                       <Shield className="h-3.5 w-3.5" /> Access
                     </Button>
                   </td>
@@ -250,11 +281,17 @@ export function PlatformUsersPage() {
                 variant={selected.isSuperadmin ? 'outline' : 'default'}
                 disabled={busy || selected.uid === currentUser?.uid}
                 onClick={() =>
-                  void invokeManage(
-                    selected.uid,
-                    { action: selected.isSuperadmin ? 'revoke_superadmin' : 'grant_superadmin' },
-                    selected.isSuperadmin ? 'Superadmin revoked' : 'Promoted to Superadmin',
-                  )
+                  setPendingConfirm({
+                    title: selected.isSuperadmin ? 'Revoke Superadmin privileges?' : 'Promote to Superadmin?',
+                    description: selected.isSuperadmin
+                      ? `${selected.name || selected.email} will lose platform-wide Superadmin access immediately.`
+                      : `${selected.name || selected.email} will gain full platform-wide Superadmin access across all organizations.`,
+                    confirmLabel: selected.isSuperadmin ? 'Revoke Superadmin' : 'Promote to Superadmin',
+                    tone: selected.isSuperadmin ? 'destructive' : 'default',
+                    uid: selected.uid,
+                    payload: { action: selected.isSuperadmin ? 'revoke_superadmin' : 'grant_superadmin' },
+                    successMsg: selected.isSuperadmin ? 'Superadmin revoked' : 'Promoted to Superadmin',
+                  })
                 }
               >
                 <Crown className="h-3.5 w-3.5" />
@@ -265,11 +302,17 @@ export function PlatformUsersPage() {
                 variant={selected.disabled ? 'outline' : 'destructive'}
                 disabled={busy || selected.uid === currentUser?.uid}
                 onClick={() =>
-                  void invokeManage(
-                    selected.uid,
-                    { action: selected.disabled ? 'enable' : 'disable' },
-                    selected.disabled ? 'Account enabled' : 'Account disabled',
-                  )
+                  setPendingConfirm({
+                    title: selected.disabled ? 'Re-enable user account?' : 'Disable user account?',
+                    description: selected.disabled
+                      ? `${selected.name || selected.email} will be able to sign in again.`
+                      : `${selected.name || selected.email} will be signed out and blocked from accessing the platform.`,
+                    confirmLabel: selected.disabled ? 'Enable Account' : 'Disable Account',
+                    tone: selected.disabled ? 'default' : 'destructive',
+                    uid: selected.uid,
+                    payload: { action: selected.disabled ? 'enable' : 'disable' },
+                    successMsg: selected.disabled ? 'Account enabled' : 'Account disabled',
+                  })
                 }
               >
                 {selected.disabled ? <UserCheck className="h-3.5 w-3.5" /> : <UserMinus className="h-3.5 w-3.5" />}
@@ -384,12 +427,17 @@ export function PlatformUsersPage() {
                           size="sm"
                           variant="ghost"
                           disabled={busy}
+                          aria-label={`Remove from ${m.organizationName}`}
                           onClick={() =>
-                            void invokeManage(
-                              selected.uid,
-                              { action: 'remove_from_org', organizationId: m.orgId },
-                              'Removed from organization',
-                            )
+                            setPendingConfirm({
+                              title: `Remove from ${m.organizationName}?`,
+                              description: `${selected.name || selected.email} will lose access to ${m.organizationName} and be unassigned from its projects and leads.`,
+                              confirmLabel: 'Remove from org',
+                              tone: 'destructive',
+                              uid: selected.uid,
+                              payload: { action: 'remove_from_org', organizationId: m.orgId },
+                              successMsg: 'Removed from organization',
+                            })
                           }
                           className="text-[#d42a4f]"
                         >
@@ -473,6 +521,22 @@ export function PlatformUsersPage() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(pendingConfirm)}
+        onClose={() => setPendingConfirm(null)}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description ?? ''}
+        confirmLabel={pendingConfirm?.confirmLabel ?? 'Confirm'}
+        tone={pendingConfirm?.tone ?? 'destructive'}
+        busy={busy}
+        onConfirm={async () => {
+          if (!pendingConfirm) return;
+          const target = pendingConfirm;
+          await invokeManage(target.uid, target.payload, target.successMsg);
+          setPendingConfirm(null);
+        }}
+      />
     </div>
   );
 }

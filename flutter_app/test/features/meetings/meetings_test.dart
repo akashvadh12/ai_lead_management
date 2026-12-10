@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:resiliencesoft_briefly_ai/core/network/api_client.dart';
 import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/ai_analysis_repository.dart';
 import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/ai_service.dart';
 import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/ai_analysis_record.dart';
@@ -122,7 +123,11 @@ class FakeAudioStore implements MeetingAudioStore {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+ApiClient _unusedApi() => ApiClient(baseUrl: 'http://localhost:3000', tokenProvider: ({bool forceRefresh = false}) async => null);
+
 class InMemoryAiAnalysisRepository extends AiAnalysisRepository {
+  InMemoryAiAnalysisRepository() : super(_unusedApi());
+
   final Map<String, Map<String, dynamic>> stored = {};
   int _seq = 0;
 
@@ -150,8 +155,115 @@ class InMemoryAiAnalysisRepository extends AiAnalysisRepository {
 }
 
 class InMemoryMeetingRepository extends MeetingRepository {
+  InMemoryMeetingRepository({this.ai, this.analyses}) : super(_unusedApi());
+
+  final FakeAi? ai;
+  final InMemoryAiAnalysisRepository? analyses;
   final Map<String, Meeting> store = {};
+  final List<({String? language, List<String> languages, bool analyze, bool onlyMissing})> transcribeCalls = [];
   int _seq = 0;
+
+  @override
+  Future<Meeting> getMeeting(String orgId, String meetingId) async => store[meetingId]!;
+
+  @override
+  Future<Meeting> transcribe({
+    required String orgId,
+    required String meetingId,
+    String? language,
+    List<String> languages = const [],
+    bool analyze = false,
+    bool onlyMissing = false,
+  }) async {
+    transcribeCalls.add((language: language, languages: languages, analyze: analyze, onlyMissing: onlyMissing));
+    final cur = store[meetingId]!;
+    if (ai?.fail == true) {
+      throw const AiException(AiErrorKind.quotaExceeded, 'Quota exceeded. Try again later.');
+    }
+    final primary = (language == null || language == 'auto')
+        ? MeetingLanguage.english
+        : MeetingLanguage.fromKey(language);
+    final tx = Transcript(fullText: 'Client (${primary.label}): we need a website');
+    final allRequested = <MeetingLanguage>{
+      ...languages.map(MeetingLanguage.fromKey).where((l) => l != MeetingLanguage.auto),
+    };
+    final pending = allRequested.where((l) => l != primary && !cur.transcripts.containsKey(l)).toList();
+    final updated = Meeting(
+      id: cur.id,
+      organizationId: cur.organizationId,
+      title: cur.title,
+      status: MeetingStatus.completed,
+      source: cur.source,
+      language: cur.language,
+      link: cur.link,
+      durationSeconds: cur.durationSeconds,
+      audioStoragePath: cur.audioStoragePath,
+      transcript: cur.transcript ?? tx,
+      transcripts: {...cur.transcripts, primary: tx},
+      pendingLanguages: pending,
+      analysis: cur.analysis ?? (analyze ? const MeetingAnalysis(title: 'Kickoff', summary: 'Client wants a hospital website') : null),
+      summary: cur.summary.isNotEmpty ? cur.summary : 'Client wants a hospital website',
+      createdBy: cur.createdBy,
+      createdByName: cur.createdByName,
+    );
+    store[meetingId] = updated;
+    return updated;
+  }
+
+  @override
+  Future<Map<String, dynamic>> enqueueProcess({
+    required String orgId,
+    required String meetingId,
+    String? idempotencyKey,
+  }) async {
+    final cur = store[meetingId]!;
+    const tx = Transcript(fullText: 'Client: we need appointment booking and payments.');
+    const analysis = MeetingAnalysis(title: 'Requirements', summary: 'Client wants appointment booking.');
+    store[meetingId] = Meeting(
+      id: cur.id,
+      organizationId: cur.organizationId,
+      title: cur.title,
+      status: MeetingStatus.completed,
+      source: cur.source,
+      language: cur.language,
+      link: cur.link,
+      durationSeconds: cur.durationSeconds,
+      transcript: cur.transcript ?? tx,
+      transcripts: cur.transcripts,
+      analysis: analysis,
+      analysisId: cur.link.hasProject ? 'a_1' : null,
+      summary: analysis.summary,
+      createdBy: cur.createdBy,
+      createdByName: cur.createdByName,
+    );
+    if (cur.link.hasProject && analyses != null) {
+      analyses!.stored['a_1'] = {
+        'title': cur.title,
+        'sourceType': cur.source == MeetingSource.text ? 'text' : 'audio',
+        'organizationId': orgId,
+      };
+    }
+    return {'job': {'id': 'job_1', 'status': 'completed'}};
+  }
+
+  @override
+  Future<Map<String, dynamic>> getJob({required String orgId, required String meetingId, required String jobId}) async =>
+      {'id': jobId, 'status': 'completed'};
+
+  @override
+  Future<void> markProcessing({required String orgId, required String meetingId, required String uid}) async {
+    final cur = store[meetingId]!;
+    store[meetingId] = Meeting(
+      id: cur.id,
+      organizationId: cur.organizationId,
+      title: cur.title,
+      status: MeetingStatus.processing,
+      source: cur.source,
+      language: cur.language,
+      link: cur.link,
+      createdBy: cur.createdBy,
+    );
+  }
 
   @override
   Stream<Meeting?> watchMeeting(String orgId, String meetingId) => Stream.value(store[meetingId]);
@@ -280,9 +392,9 @@ void main() {
   late MeetingProcessor processor;
 
   setUp(() {
-    repo = InMemoryMeetingRepository();
-    analyses = InMemoryAiAnalysisRepository();
     ai = FakeAi();
+    analyses = InMemoryAiAnalysisRepository();
+    repo = InMemoryMeetingRepository(ai: ai, analyses: analyses);
     processor = MeetingProcessor(ai: ai, meetings: repo, analyses: analyses);
   });
 
@@ -316,6 +428,21 @@ void main() {
       expect(m.isStale(now: DateTime(2026, 1, 1, 10, 5)), isFalse);
       expect(m.isStale(now: DateTime(2026, 1, 1, 11)), isTrue);
       expect(m.isReady, isFalse);
+    });
+
+    test('parses pendingLanguages and translationErrors for progressive background runs', () {
+      final m = Meeting.fromMap('m2', {
+        'organizationId': 'o1',
+        'title': 'Progressive Call',
+        'status': 'completed',
+        'source': 'recording',
+        'language': 'auto',
+        'pendingLanguages': ['hi', 'hinglish'],
+        'translationErrors': {'hinglish': 'timeout'},
+        'createdBy': 'u1',
+      });
+      expect(m.pendingLanguages, [MeetingLanguage.hindi, MeetingLanguage.hinglish]);
+      expect(m.translationErrors[MeetingLanguage.hinglish], 'timeout');
     });
   });
 
@@ -407,9 +534,19 @@ void main() {
           status: MeetingStatus.recorded,
         );
 
-    test('first run transcribes English, Hindi and Hinglish, then analyses once', () async {
+    test('first run returns Stage 1 report immediately and queues remaining languages in background', () async {
       final id = await savedAudioMeeting();
-      await processor.transcribeMeeting(
+      repo.store[id] = Meeting(
+        id: id,
+        organizationId: 'o1',
+        title: 'Kickoff',
+        status: MeetingStatus.recorded,
+        source: MeetingSource.recording,
+        language: MeetingLanguage.auto,
+        audioStoragePath: 'o1/m/$id/a.m4a',
+        createdBy: 'u1',
+      );
+      final res = await processor.transcribeMeeting(
         orgId: 'o1',
         meetingId: id,
         uid: 'u1',
@@ -419,41 +556,61 @@ void main() {
         context: const ProjectAiContext(),
         audio: audio,
         languages: transcriptLanguages,
+        primaryHint: MeetingLanguage.auto,
       );
-      final m = (await repo.watchMeeting('o1', id).first)!;
-      expect(m.status, MeetingStatus.completed);
-      expect(m.transcripts.keys, containsAll(transcriptLanguages));
-      expect(m.transcript!.fullText, contains('English'));
-      expect(ai.transcribeCalls, 1);
-      expect(ai.analyzeCalls, 1);
+      expect(res.status, MeetingStatus.completed);
+      expect(res.isReady, isTrue);
+      expect(res.transcripts.keys, [MeetingLanguage.english]);
+      expect(res.pendingLanguages, [MeetingLanguage.hindi, MeetingLanguage.hinglish]);
+      expect(repo.transcribeCalls.last.language, 'auto');
+      expect(repo.transcribeCalls.last.languages, ['en', 'hi', 'hinglish']);
+      expect(repo.transcribeCalls.last.analyze, isTrue);
     });
 
-    test('re-transcribing one language replaces only that language and keeps the analysis', () async {
+    test('generating a single missing language forwards onlyMissing: true', () async {
       final id = await savedAudioMeeting();
-      Future<void> run(List<MeetingLanguage> languages, Meeting? existing) => processor.transcribeMeeting(
-            orgId: 'o1',
-            meetingId: id,
-            uid: 'u1',
-            userName: 'Asha',
-            title: 'Kickoff',
-            link: const MeetingLink(),
-            context: const ProjectAiContext(),
-            audio: audio,
-            languages: languages,
-            existingTranscripts: existing?.transcripts ?? const {},
-            existingAnalysis: existing?.analysis,
-          );
-      await run(transcriptLanguages, null);
-      final first = (await repo.watchMeeting('o1', id).first)!;
-      await run([MeetingLanguage.hindi], first);
-      final m = (await repo.watchMeeting('o1', id).first)!;
-      expect(m.transcripts.keys, containsAll(transcriptLanguages));
-      expect(ai.languagesRequested.last, [MeetingLanguage.hindi]);
-      expect(ai.analyzeCalls, 1);
+      repo.store[id] = Meeting(
+        id: id,
+        organizationId: 'o1',
+        title: 'Kickoff',
+        status: MeetingStatus.completed,
+        source: MeetingSource.recording,
+        language: MeetingLanguage.auto,
+        audioStoragePath: 'o1/m/$id/a.m4a',
+        transcript: const Transcript(fullText: 'Hello'),
+        transcripts: const {MeetingLanguage.english: Transcript(fullText: 'Hello')},
+        analysis: const MeetingAnalysis(title: 'Kickoff', summary: 'Summary'),
+        createdBy: 'u1',
+      );
+      await processor.transcribeMeeting(
+        orgId: 'o1',
+        meetingId: id,
+        uid: 'u1',
+        userName: 'Asha',
+        title: 'Kickoff',
+        link: const MeetingLink(),
+        context: const ProjectAiContext(),
+        audio: audio,
+        languages: const [MeetingLanguage.hindi],
+        existingTranscripts: repo.store[id]!.transcripts,
+        existingAnalysis: repo.store[id]!.analysis,
+        onlyMissing: true,
+      );
+      expect(repo.transcribeCalls.last.onlyMissing, isTrue);
     });
 
     test('a failure marks the meeting failed with the reason', () async {
       final id = await savedAudioMeeting();
+      repo.store[id] = Meeting(
+        id: id,
+        organizationId: 'o1',
+        title: 'Kickoff',
+        status: MeetingStatus.recorded,
+        source: MeetingSource.recording,
+        language: MeetingLanguage.auto,
+        audioStoragePath: 'o1/m/$id/a.m4a',
+        createdBy: 'u1',
+      );
       ai.fail = true;
       await expectLater(
         processor.transcribeMeeting(

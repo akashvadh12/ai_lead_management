@@ -1,6 +1,6 @@
 'use client';
 
-import { AudioLines, Plus, RefreshCw, Volume2 } from 'lucide-react';
+import { AudioLines, Plus, RefreshCw, RotateCcw, Volume2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -84,7 +84,7 @@ export function PlatformRecordingsPage() {
             All Recordings &amp; AI Transcriptions
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
-            Cross-organization recordings, cloud audio playback, and direct BYOK transcription/analysis.
+            Recordings from every organization, with cloud audio playback and on-demand transcription and analysis.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -124,6 +124,19 @@ export function PlatformRecordingsPage() {
           <option value="completed">Completed</option>
           <option value="failed">Failed</option>
         </Select>
+        {(search || orgFilter || statusFilter) && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setSearch('');
+              setOrgFilter('');
+              setStatusFilter('');
+            }}
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Clear filters
+          </Button>
+        )}
       </div>
 
       <Card>
@@ -154,7 +167,13 @@ export function PlatformRecordingsPage() {
                   className="cursor-pointer hover:bg-[var(--bg-elevated)]/50"
                 >
                   <td className="py-3 pr-4">
-                    <div className="font-semibold text-[var(--text-primary)]">{m.title}</div>
+                    <button
+                      type="button"
+                      onClick={() => setSelected(m)}
+                      className="cursor-pointer text-left font-semibold text-[var(--text-primary)] hover:text-[#2563eb] hover:underline"
+                    >
+                      {m.title}
+                    </button>
                     <div className="text-xs text-[var(--text-muted)]">{m.createdByName || m.source}</div>
                   </td>
                   <td className="py-3 pr-4 text-[var(--text-primary)]">{m.organizationName || m.organizationId}</td>

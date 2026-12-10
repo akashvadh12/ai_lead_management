@@ -6,14 +6,16 @@ import {
   Bell,
   Bot,
   Building2,
+  Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   FolderKanban,
   Globe2,
-  HelpCircle,
-  Info,
   LayoutGrid,
   LogOut,
+  Menu,
   Mic,
   Moon,
   Search,
@@ -22,19 +24,24 @@ import {
   Sun,
   Users,
   UserSquare2,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useTheme } from '@/app/theme';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Modal } from '@/components/ui/modal';
 import { useAuth } from '@/features/auth/useAuth';
 import { NoOrganizationView } from '@/features/organizations/NoOrganizationView';
 import { useOrg } from '@/features/organizations/useOrg';
-import { apiGet } from '@/lib/api/client';
+import { brieflyApi } from '@/lib/briefly/api';
+import { formatDate } from '@/lib/formatters';
 import { ROLE_LABELS, type AppPermission } from '@/lib/permissions';
+import { notifySql, subscribeSql } from '@/lib/sqlSync';
 import { cn } from '@/lib/utils';
 
 interface NavItem {
@@ -43,39 +50,31 @@ interface NavItem {
   icon: typeof LayoutGrid;
   permission?: AppPermission;
   end?: boolean;
+  group: 'workspace' | 'admin' | 'platform';
 }
 
-/** Top pill tabs (Phinova: Overview / Transactions / Manage / Program / Account / Reports). */
-const TOP_TABS: NavItem[] = [
-  { to: '/', label: 'Overview', icon: LayoutGrid, end: true },
-  { to: '/projects', label: 'Projects', icon: FolderKanban },
-  { to: '/meetings', label: 'Sessions', icon: Mic, permission: 'meetings.view' },
-  { to: '/plans', label: 'Plans', icon: ClipboardList },
-  { to: '/team', label: 'Team', icon: Users, permission: 'members.view' },
-  { to: '/ai-settings', label: 'Settings', icon: Settings },
+const WORKSPACE_NAV: NavItem[] = [
+  { to: '/', label: 'Overview', icon: LayoutGrid, end: true, group: 'workspace' },
+  { to: '/projects', label: 'Projects', icon: FolderKanban, group: 'workspace' },
+  { to: '/meetings', label: 'Sessions', icon: Mic, permission: 'meetings.view', group: 'workspace' },
+  { to: '/plans', label: 'Plans & Inbox', icon: ClipboardList, group: 'workspace' },
+  { to: '/leads', label: 'Leads', icon: UserSquare2, permission: 'leads.view', group: 'workspace' },
+  { to: '/team', label: 'Team', icon: Users, permission: 'members.view', group: 'admin' },
+  { to: '/roles', label: 'Roles', icon: Shield, permission: 'roles.manage', group: 'admin' },
+  { to: '/activity', label: 'Activity', icon: Activity, permission: 'activity.view', group: 'admin' },
+  { to: '/settings', label: 'Organization', icon: Settings, permission: 'organization.manage', group: 'admin' },
+  { to: '/ai-settings', label: 'AI Settings', icon: Bot, group: 'admin' },
 ];
 
-/** Left icon rail: every workspace destination. */
-const RAIL: NavItem[] = [
-  { to: '/', label: 'Overview', icon: LayoutGrid, end: true },
-  { to: '/projects', label: 'Projects', icon: FolderKanban },
-  { to: '/meetings', label: 'Sessions', icon: Mic, permission: 'meetings.view' },
-  { to: '/plans', label: 'Plans', icon: ClipboardList },
-  { to: '/leads', label: 'Leads', icon: UserSquare2, permission: 'leads.view' },
-  { to: '/team', label: 'Team', icon: Users, permission: 'members.view' },
-  { to: '/roles', label: 'Roles', icon: Shield, permission: 'roles.manage' },
-  { to: '/activity', label: 'Activity', icon: Activity, permission: 'activity.view' },
-  { to: '/settings', label: 'Organization', icon: Building2, permission: 'organization.manage' },
-  { to: '/ai-settings', label: 'AI settings', icon: Bot },
+const SUPERADMIN_NAV: NavItem[] = [
+  { to: '/superadmin', label: 'Platform Overview', icon: Globe2, end: true, group: 'platform' },
+  { to: '/superadmin/organizations', label: 'Organizations', icon: Building2, group: 'platform' },
+  { to: '/superadmin/users', label: 'People', icon: Users, group: 'platform' },
+  { to: '/superadmin/recordings', label: 'Recordings', icon: AudioLines, group: 'platform' },
+  { to: '/superadmin/settings', label: 'AI Settings', icon: Bot, group: 'platform' },
 ];
 
-const SUPERADMIN_TABS: NavItem[] = [
-  { to: '/superadmin', label: 'Platform', icon: Globe2, end: true },
-  { to: '/superadmin/organizations', label: 'Organizations', icon: Building2 },
-  { to: '/superadmin/users', label: 'People', icon: Users },
-  { to: '/superadmin/recordings', label: 'Recordings', icon: AudioLines },
-  { to: '/ai-settings', label: 'Settings', icon: Settings },
-];
+type NotificationItem = Awaited<ReturnType<typeof brieflyApi.notifications>>['items'][number];
 
 function isActive(pathname: string, item: NavItem) {
   return item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`);
@@ -97,23 +96,121 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const { resolved, setPreference } = useTheme();
   const pathname = usePathname() || '/';
   const router = useRouter();
-  const [menuOpen, setMenuOpen] = useState(false);
+
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [openDropdown, setOpenDropdown] = useState<null | 'org' | 'notifications' | 'profile'>(null);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState('');
+
   const [unread, setUnread] = useState(0);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+
+  const headerControlsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!authLoading && !user) router.replace('/login');
-  }, [authLoading, user, router]);
+    try {
+      setCollapsed(window.localStorage.getItem('briefly_sidebar_collapsed') === '1');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('briefly_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
-    if (!activeOrgId || !user) return;
-    let cancelled = false;
-    apiGet<{ unread: number }>(`/organizations/${activeOrgId}/notifications`)
-      .then((r) => !cancelled && setUnread(r.unread ?? 0))
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
+    if (!authLoading && !user) {
+      const target = pathname && pathname !== '/' ? `/login?next=${encodeURIComponent(pathname)}` : '/login';
+      router.replace(target);
+    }
+  }, [authLoading, user, pathname, router]);
+
+  // Close menus & mobile drawer on route change
+  useEffect(() => {
+    setOpenDropdown(null);
+    setMobileNavOpen(false);
+  }, [pathname]);
+
+  // Outside click + Escape for dropdowns, plus Cmd+K / Ctrl+K quick jump
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      if (headerControlsRef.current && !headerControlsRef.current.contains(e.target as Node)) {
+        setOpenDropdown(null);
+      }
     };
-  }, [activeOrgId, user, pathname]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenDropdown(null);
+        setMobileNavOpen(false);
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setOpenDropdown(null);
+        setCmdQuery('');
+        setCmdOpen((o) => !o);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  const loadNotifications = useCallback(async () => {
+    if (!activeOrgId || !user) {
+      setUnread(0);
+      setNotifications([]);
+      return;
+    }
+    try {
+      const r = await brieflyApi.notifications(activeOrgId);
+      setUnread(r.unread ?? 0);
+      setNotifications((r.items ?? []).slice(0, 8));
+    } catch {
+      setUnread(0);
+      setNotifications([]);
+    }
+  }, [activeOrgId, user]);
+
+  useEffect(() => {
+    setUnread(0);
+    setNotifications([]);
+    void loadNotifications();
+    return subscribeSql('notifications', () => void loadNotifications());
+  }, [loadNotifications]);
+
+  const inSuperadminMode = isSuperadmin && pathname.startsWith('/superadmin');
+  const navItems = useMemo(
+    () => (inSuperadminMode ? SUPERADMIN_NAV : WORKSPACE_NAV).filter((item) => !item.permission || can(item.permission)),
+    [inSuperadminMode, can],
+  );
+  const workspaceItems = useMemo(() => navItems.filter((i) => i.group === 'workspace'), [navItems]);
+  const adminItems = useMemo(() => navItems.filter((i) => i.group === 'admin'), [navItems]);
+  const platformItems = useMemo(() => navItems.filter((i) => i.group === 'platform'), [navItems]);
+
+  const filteredCmdItems = useMemo(() => {
+    const q = cmdQuery.trim().toLowerCase();
+    const extra = inSuperadminMode
+      ? [{ to: '/', label: 'Switch to Organization Workspace', icon: Building2 }]
+      : isSuperadmin
+        ? [{ to: '/superadmin', label: 'Switch to Superadmin Platform', icon: Globe2 }]
+        : [];
+    const all = [...navItems.map((n) => ({ to: n.to, label: n.label, icon: n.icon })), ...extra];
+    if (!q) return all;
+    return all.filter((i) => i.label.toLowerCase().includes(q) || i.to.toLowerCase().includes(q));
+  }, [cmdQuery, navItems, inSuperadminMode, isSuperadmin]);
 
   if (authLoading || (!user && typeof window !== 'undefined')) {
     return (
@@ -124,9 +221,6 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
   if (!user) return null;
 
-  const inSuperadminMode = isSuperadmin && pathname.startsWith('/superadmin');
-  const tabs = (inSuperadminMode ? SUPERADMIN_TABS : TOP_TABS).filter((t) => !t.permission || can(t.permission));
-  const rail = (inSuperadminMode ? SUPERADMIN_TABS : RAIL).filter((t) => !t.permission || can(t.permission));
   const displayName = member?.name || user.displayName || user.email?.split('@')[0] || 'User';
   const initials = displayName
     .split(/\s+/)
@@ -136,215 +230,579 @@ export function AdminShell({ children }: { children: ReactNode }) {
     .toUpperCase();
   const needsOrgSetup = !orgLoading && !inSuperadminMode && !activeOrgId && pathname !== '/ai-settings';
   const isDark = resolved === 'dark';
+  const activeMembership = memberships.find((m) => m.orgId === activeOrgId);
+  const currentOrgName = organization?.name || activeMembership?.organizationName || 'Select organization';
+
+  async function handleNotificationClick(n: NotificationItem) {
+    setOpenDropdown(null);
+    if (!n.readAt && activeOrgId) {
+      await brieflyApi.markRead(activeOrgId, n.id).catch(() => undefined);
+      notifySql('notifications');
+    }
+    if (n.projectId) {
+      router.push(
+        `/projects/${n.projectId}${
+          n.entityType === 'plan'
+            ? `?tab=plans&plan=${encodeURIComponent(n.entityId)}`
+            : `?session=${encodeURIComponent(n.entityId)}`
+        }`,
+      );
+    } else {
+      router.push('/plans?tab=inbox');
+    }
+  }
+
+  function renderNavGroup(label: string, items: NavItem[], showLabels: boolean) {
+    if (!items.length) return null;
+    return (
+      <div className="space-y-1">
+        {showLabels && (
+          <div className="px-3 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+            {label}
+          </div>
+        )}
+        {items.map((item) => {
+          const Icon = item.icon;
+          const active = isActive(pathname, item);
+          const showBadge = item.to === '/plans' && unread > 0;
+          return (
+            <Link
+              key={item.to}
+              href={item.to}
+              title={!showLabels ? item.label : undefined}
+              aria-current={active ? 'page' : undefined}
+              className={cn(
+                'flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition-colors',
+                !showLabels && 'justify-center px-0',
+                active
+                  ? 'bg-[#2563eb]/10 text-[#2563eb] dark:bg-[#3b82f6]/15 dark:text-[#60a5fa]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]',
+              )}
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              {showLabels && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
+              {showLabels && showBadge && (
+                <span className="rounded-full bg-[#2563eb] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                  {unread}
+                </span>
+              )}
+            </Link>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen w-full bg-[var(--bg-surface)]">
-      <div className="app-frame flex min-h-screen w-full flex-col px-3 py-3 sm:px-4 sm:py-3">
-        {/* Top bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <Link href="/" className="pill flex items-center gap-2.5 py-2 pr-5 pl-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#3b82f6] text-white">
-              <AudioLines className="h-4.5 w-4.5" />
+    <div className="flex min-h-screen w-full bg-[var(--bg-ground)] text-[var(--text-primary)]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-[#2563eb] focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
+      >
+        Skip to main content
+      </a>
+
+      {/* Desktop Sidebar */}
+      <aside
+        aria-label="Primary navigation"
+        className={cn(
+          'hidden shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-card)] transition-[width] duration-150 md:flex',
+          collapsed ? 'w-[68px]' : 'w-[232px]',
+        )}
+      >
+        <div className={cn('flex h-15 items-center border-b border-[var(--border-subtle)] px-3', collapsed ? 'justify-center' : 'justify-between')}>
+          <Link
+            href={inSuperadminMode ? '/superadmin' : '/'}
+            className="flex items-center gap-2.5 overflow-hidden"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#2563eb] text-white">
+              <AudioLines className="h-4 w-4" />
             </span>
-            <span className="text-[17px] font-bold tracking-tight text-[var(--text-primary)]">Briefly AI</span>
+            {!collapsed && (
+              <span className="truncate text-[15px] font-bold tracking-tight text-[var(--text-primary)]">
+                Briefly AI
+              </span>
+            )}
           </Link>
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar"
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+          )}
+        </div>
 
-          <nav className="pill order-3 flex w-full items-center gap-1 overflow-x-auto p-1.5 lg:order-none lg:w-auto">
-            {tabs.map((t) => (
-              <Link
-                key={t.to}
-                href={t.to}
-                className={cn(
-                  'rounded-full px-4 py-2 text-[13px] font-medium whitespace-nowrap transition-colors',
-                  isActive(pathname, t)
-                    ? 'bg-[#111111] text-white dark:bg-white dark:text-[#111111]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
-                )}
-              >
-                {t.label}
-              </Link>
-            ))}
-          </nav>
+        <nav className="flex-1 space-y-3 overflow-y-auto px-2.5 py-3">
+          {inSuperadminMode ? (
+            renderNavGroup('Platform', platformItems, !collapsed)
+          ) : (
+            <>
+              {renderNavGroup('Workspace', workspaceItems, !collapsed)}
+              {renderNavGroup('Administration', adminItems, !collapsed)}
+            </>
+          )}
+        </nav>
 
-          <div className="flex items-center gap-2">
-            <div className="pill flex items-center gap-1 p-1.5">
-              {[
-                { icon: Search, label: 'Search', onClick: () => router.push('/projects') },
-                { icon: Bell, label: 'Notifications', onClick: () => router.push('/plans?tab=inbox'), dot: unread > 0 },
-                { icon: Info, label: 'About', onClick: () => router.push('/ai-settings') },
-              ].map(({ icon: Icon, label, onClick, dot }) => (
+        <div className="border-t border-[var(--border-subtle)] p-2.5">
+          {collapsed ? (
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+              className="flex h-9 w-full cursor-pointer items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          ) : (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-elevated)]/70 px-2.5 py-1.5">
+              <span className="text-[11px] font-medium text-[var(--text-muted)]">Appearance</span>
+              <div className="flex items-center gap-1">
                 <button
-                  key={label}
                   type="button"
-                  aria-label={label}
-                  title={label}
-                  onClick={onClick}
-                  className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                  aria-label="Light mode"
+                  title="Light mode"
+                  onClick={() => setPreference('light')}
+                  className={cn(
+                    'flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors',
+                    !isDark
+                      ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+                  )}
                 >
-                  <Icon className="h-4 w-4" />
-                  {dot ? <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-red-500" /> : null}
+                  <Sun className="h-3.5 w-3.5" />
                 </button>
-              ))}
+                <button
+                  type="button"
+                  aria-label="Dark mode"
+                  title="Dark mode"
+                  onClick={() => setPreference('dark')}
+                  className={cn(
+                    'flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors',
+                    isDark
+                      ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+                  )}
+                >
+                  <Moon className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setMenuOpen((o) => !o)}
-                className="pill flex cursor-pointer items-center gap-2.5 py-1.5 pr-3 pl-1.5"
+          )}
+        </div>
+      </aside>
+
+      {/* Mobile Navigation Drawer */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-50 flex md:hidden"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setMobileNavOpen(false);
+          }}
+        >
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-xs" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile navigation"
+            className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl"
+          >
+            <div className="flex h-15 items-center justify-between border-b border-[var(--border-subtle)] px-4">
+              <Link
+                href={inSuperadminMode ? '/superadmin' : '/'}
+                className="flex items-center gap-2.5"
+                onClick={() => setMobileNavOpen(false)}
               >
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#111111] text-xs font-semibold text-white dark:bg-white dark:text-[#111111]">
-                  {initials}
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#2563eb] text-white">
+                  <AudioLines className="h-4 w-4" />
                 </span>
-                <span className="hidden text-left sm:block">
-                  <span className="block text-[13px] leading-tight font-semibold text-[var(--text-primary)]">{displayName}</span>
-                  <span className="block max-w-[180px] truncate text-[11px] text-[var(--text-muted)]">{user.email}</span>
-                </span>
-                <ChevronDown className="h-4 w-4 text-[var(--text-muted)]" />
-              </button>
-              {menuOpen && (
-                <div className="absolute right-0 z-40 mt-2 w-72 rounded-[20px] bg-[var(--bg-card)] p-3 shadow-xl ring-1 ring-black/5">
-                  {memberships.length > 0 && !inSuperadminMode && (
-                    <div className="mb-2">
-                      <div className="px-2 pb-1 text-[11px] text-[var(--text-muted)]">Organization</div>
+                <span className="text-[15px] font-bold tracking-tight">Briefly AI</span>
+              </Link>
+              <Button variant="ghost" size="icon" aria-label="Close navigation menu" onClick={() => setMobileNavOpen(false)}>
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            <nav className="flex-1 space-y-3 overflow-y-auto px-3 py-4">
+              {inSuperadminMode ? (
+                renderNavGroup('Platform', platformItems, true)
+              ) : (
+                <>
+                  {renderNavGroup('Workspace', workspaceItems, true)}
+                  {renderNavGroup('Administration', adminItems, true)}
+                </>
+              )}
+            </nav>
+            <div className="flex items-center justify-between border-t border-[var(--border-subtle)] p-3">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setPreference(isDark ? 'light' : 'dark')}
+              >
+                {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+                {isDark ? 'Light mode' : 'Dark mode'}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-red-600 dark:text-red-400"
+                onClick={() => void signOut().then(() => router.replace('/login'))}
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Sign out
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Top Header */}
+        <header
+          ref={headerControlsRef}
+          className="sticky top-0 z-30 flex h-15 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-card)]/90 px-4 backdrop-blur-md sm:px-6"
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="md:hidden"
+              aria-label="Open navigation menu"
+              onClick={() => setMobileNavOpen(true)}
+            >
+              <Menu className="h-5 w-5" />
+            </Button>
+
+            {/* Visible Organization Switcher */}
+            {!inSuperadminMode && (activeOrgId || memberships.length > 0) ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-expanded={openDropdown === 'org'}
+                  aria-haspopup="menu"
+                  onClick={() => setOpenDropdown((cur) => (cur === 'org' ? null : 'org'))}
+                  className="flex max-w-[220px] cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-3 py-1.5 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] sm:max-w-[280px]"
+                >
+                  <Building2 className="h-3.5 w-3.5 shrink-0 text-[#2563eb]" />
+                  <span className="truncate font-semibold">{currentOrgName}</span>
+                  {member?.role && (
+                    <span className="hidden rounded-md bg-[var(--bg-card)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)] sm:inline">
+                      {ROLE_LABELS[member.role] ?? member.role}
+                    </span>
+                  )}
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                </button>
+                {openDropdown === 'org' && (
+                  <div
+                    role="menu"
+                    className="absolute left-0 z-40 mt-2 w-72 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 shadow-xl"
+                  >
+                    <div className="px-2.5 py-1.5 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                      Organizations
+                    </div>
+                    <div className="max-h-64 space-y-0.5 overflow-y-auto">
                       {memberships.map((m) => (
                         <button
                           key={m.orgId}
                           type="button"
+                          role="menuitem"
                           onClick={() => {
                             setActiveOrgId(m.orgId);
-                            setMenuOpen(false);
+                            setOpenDropdown(null);
                           }}
                           className={cn(
-                            'flex w-full cursor-pointer items-center justify-between rounded-xl px-2 py-2 text-left text-[13px] hover:bg-[var(--bg-elevated)]',
+                            'flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-[var(--bg-elevated)]',
                             m.orgId === activeOrgId && 'bg-[var(--bg-elevated)] font-semibold',
                           )}
                         >
-                          <span className="truncate">{m.organizationName}</span>
-                          <span className="text-[11px] text-[var(--text-muted)]">{ROLE_LABELS[m.role] ?? m.role}</span>
+                          <span className="min-w-0 flex-1 truncate">{m.organizationName}</span>
+                          <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                            {ROLE_LABELS[m.role] ?? m.role}
+                            {m.orgId === activeOrgId && <Check className="h-3.5 w-3.5 text-[#2563eb]" />}
+                          </span>
                         </button>
                       ))}
+                      {memberships.length === 0 && (
+                        <div className="px-2.5 py-2 text-xs text-[var(--text-muted)]">No organizations yet.</div>
+                      )}
                     </div>
+                    {isSuperadmin && (
+                      <div className="mt-1 border-t border-[var(--border-subtle)] pt-1">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpenDropdown(null);
+                            router.push('/superadmin');
+                          }}
+                          className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] font-medium text-[#2563eb] hover:bg-[var(--bg-elevated)]"
+                        >
+                          <Globe2 className="h-4 w-4" />
+                          Open Superadmin Console
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : inSuperadminMode ? (
+              <div className="flex items-center gap-2">
+                <Badge tone="brand">Superadmin Console</Badge>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="hidden sm:inline-flex"
+                  onClick={() => router.push('/')}
+                >
+                  Back to Workspace
+                </Button>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Quick Jump (Cmd+K) */}
+            <button
+              type="button"
+              onClick={() => {
+                setOpenDropdown(null);
+                setCmdQuery('');
+                setCmdOpen(true);
+              }}
+              aria-label="Quick jump"
+              className="flex h-9 cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-3 text-xs text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Quick jump…</span>
+              <kbd className="hidden rounded border border-[var(--border-strong)] bg-[var(--bg-card)] px-1.5 py-0.5 font-mono text-[10px] sm:inline">
+                ⌘K
+              </kbd>
+            </button>
+
+            {/* Notifications Popover */}
+            {!inSuperadminMode && activeOrgId && (
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-label={unread > 0 ? `Notifications (${unread} unread)` : 'Notifications'}
+                  aria-expanded={openDropdown === 'notifications'}
+                  aria-haspopup="menu"
+                  onClick={() => setOpenDropdown((cur) => (cur === 'notifications' ? null : 'notifications'))}
+                  className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                >
+                  <Bell className="h-4 w-4" />
+                  {unread > 0 && (
+                    <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#dc2626] px-1 text-[10px] font-bold text-white">
+                      {unread > 9 ? '9+' : unread}
+                    </span>
                   )}
-                  {isSuperadmin && (
+                </button>
+                {openDropdown === 'notifications' && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 shadow-xl"
+                  >
+                    <div className="flex items-center justify-between px-2.5 py-1.5">
+                      <span className="text-xs font-semibold text-[var(--text-primary)]">
+                        Inbox {unread > 0 ? `(${unread} unread)` : ''}
+                      </span>
+                      <Link
+                        href="/plans?tab=inbox"
+                        onClick={() => setOpenDropdown(null)}
+                        className="text-xs font-medium text-[#2563eb] hover:underline"
+                      >
+                        View all
+                      </Link>
+                    </div>
+                    <div className="max-h-72 divide-y divide-[var(--border-subtle)] overflow-y-auto">
+                      {notifications.map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => void handleNotificationClick(n)}
+                          className="flex w-full cursor-pointer items-start gap-2.5 rounded-xl px-2.5 py-2 text-left hover:bg-[var(--bg-elevated)]"
+                        >
+                          <span
+                            className={cn(
+                              'mt-1.5 h-2 w-2 shrink-0 rounded-full',
+                              n.readAt ? 'bg-transparent' : 'bg-[#2563eb]',
+                            )}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-medium text-[var(--text-primary)]">
+                              {n.subject}
+                            </span>
+                            <span className="block text-[11px] text-[var(--text-muted)]">
+                              {n.senderName || 'Teammate'} · {formatDate(n.createdAt)}
+                            </span>
+                          </span>
+                        </button>
+                      ))}
+                      {notifications.length === 0 && (
+                        <div className="px-3 py-6 text-center text-xs text-[var(--text-muted)]">
+                          You&apos;re all caught up. Plans and analyses shared with you appear here.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* User Profile Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={openDropdown === 'profile'}
+                aria-haspopup="menu"
+                onClick={() => setOpenDropdown((cur) => (cur === 'profile' ? null : 'profile'))}
+                className="flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] py-1 pr-2.5 pl-1 hover:bg-[var(--bg-elevated)]"
+              >
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#18181b] text-[11px] font-semibold text-white dark:bg-white dark:text-[#18181b]">
+                  {initials}
+                </span>
+                <span className="hidden max-w-[140px] truncate text-xs font-semibold sm:block">
+                  {displayName}
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+              </button>
+              {openDropdown === 'profile' && (
+                <div
+                  role="menu"
+                  className="absolute right-0 z-40 mt-2 w-64 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 shadow-xl"
+                >
+                  <div className="border-b border-[var(--border-subtle)] px-2.5 py-2">
+                    <div className="truncate text-xs font-semibold text-[var(--text-primary)]">{displayName}</div>
+                    <div className="truncate text-[11px] text-[var(--text-muted)]">{user.email}</div>
+                  </div>
+                  <div className="mt-1 space-y-0.5">
+                    {isSuperadmin && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenDropdown(null);
+                          router.push(inSuperadminMode ? '/' : '/superadmin');
+                        }}
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] hover:bg-[var(--bg-elevated)]"
+                      >
+                        <Globe2 className="h-4 w-4 text-[var(--text-muted)]" />
+                        {inSuperadminMode ? 'Organization workspace' : 'Superadmin console'}
+                      </button>
+                    )}
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => {
-                        router.push(inSuperadminMode ? '/' : '/superadmin');
-                        setMenuOpen(false);
+                        setOpenDropdown(null);
+                        router.push(inSuperadminMode ? '/superadmin/settings' : '/ai-settings');
                       }}
-                      className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2 py-2 text-[13px] hover:bg-[var(--bg-elevated)]"
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] hover:bg-[var(--bg-elevated)]"
                     >
-                      <Globe2 className="h-4 w-4" /> {inSuperadminMode ? 'Org workspace' : 'Superadmin platform'}
+                      <Bot className="h-4 w-4 text-[var(--text-muted)]" />
+                      AI Settings
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => void signOut().then(() => router.replace('/login'))}
-                    className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2 py-2 text-[13px] text-red-600 hover:bg-[var(--bg-elevated)]"
-                  >
-                    <LogOut className="h-4 w-4" /> Sign out
-                  </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => setPreference(isDark ? 'light' : 'dark')}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] hover:bg-[var(--bg-elevated)]"
+                    >
+                      {isDark ? <Sun className="h-4 w-4 text-[var(--text-muted)]" /> : <Moon className="h-4 w-4 text-[var(--text-muted)]" />}
+                      Switch to {isDark ? 'light' : 'dark'} mode
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => void signOut().then(() => router.replace('/login'))}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] text-red-600 hover:bg-[var(--bg-elevated)] dark:text-red-400"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      Sign out
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
           </div>
         </header>
 
-        <div className="mt-4 flex flex-1 gap-4">
-          {/* Left icon rail */}
-          <aside className="hidden w-[60px] shrink-0 flex-col items-center gap-3 md:flex">
-            <div className="pill flex flex-col gap-1 p-1.5">
-              <button
-                type="button"
-                aria-label="Light mode"
-                onClick={() => setPreference('light')}
-                className={cn(
-                  'flex h-10 w-10 cursor-pointer items-center justify-center rounded-full',
-                  !isDark ? 'bg-[#111111] text-white' : 'text-[var(--text-muted)]',
-                )}
-              >
-                <Sun className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="Dark mode"
-                onClick={() => setPreference('dark')}
-                className={cn(
-                  'flex h-10 w-10 cursor-pointer items-center justify-center rounded-full',
-                  isDark ? 'bg-white text-[#111111]' : 'text-[var(--text-muted)]',
-                )}
-              >
-                <Moon className="h-4 w-4" />
-              </button>
-            </div>
-            <nav className="pill flex flex-col gap-1 p-1.5">
-              {rail.map((item) => {
-                const Icon = item.icon;
-                const active = isActive(pathname, item);
-                return (
-                  <Link
-                    key={item.to}
-                    href={item.to}
-                    title={item.label}
-                    aria-label={item.label}
-                    className={cn(
-                      'flex h-10 w-10 items-center justify-center rounded-full transition-colors',
-                      active
-                        ? 'bg-[#111111] text-white dark:bg-white dark:text-[#111111]'
-                        : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]',
-                    )}
-                  >
-                    <Icon className="h-4 w-4" />
-                  </Link>
-                );
-              })}
-            </nav>
-            <div className="mt-auto pill flex flex-col gap-1 p-1.5">
-              <a
-                href="https://github.com/akashvadh12/ai_lead_management#readme"
-                target="_blank"
-                rel="noreferrer"
-                title="Help"
-                className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]"
-              >
-                <HelpCircle className="h-4 w-4" />
-              </a>
-              <button
-                type="button"
-                title="Sign out"
-                onClick={() => void signOut().then(() => router.replace('/login'))}
-                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            </div>
-          </aside>
-
-          <main className="min-w-0 flex-1">
-            {isInspectingAsSuperadmin && !inSuperadminMode && organization && (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-[#eff6ff] px-5 py-3 text-xs dark:bg-[#172554]">
-                <div className="flex items-center gap-2 font-medium">
-                  <Badge tone="brand">Superadmin inspection</Badge>
-                  <span>
-                    Managing <strong>{organization.name}</strong>
-                  </span>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    exitInspectOrg();
-                    router.push('/superadmin/organizations');
-                  }}
-                >
-                  Exit inspection
-                </Button>
+        <main id="main-content" className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6 sm:py-6">
+          {isInspectingAsSuperadmin && !inSuperadminMode && organization && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2563eb]/25 bg-[#eff6ff] px-4 py-3 text-xs dark:border-[#3b82f6]/30 dark:bg-[#172554]/60">
+              <div className="flex items-center gap-2 font-medium">
+                <Badge tone="brand">Superadmin inspection</Badge>
+                <span>
+                  Viewing organization <strong>{organization.name}</strong>
+                </span>
               </div>
-            )}
-            {needsOrgSetup ? <NoOrganizationView /> : children}
-          </main>
-        </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  exitInspectOrg();
+                  router.push('/superadmin/organizations');
+                }}
+              >
+                Exit inspection
+              </Button>
+            </div>
+          )}
+          {needsOrgSetup ? <NoOrganizationView /> : children}
+        </main>
       </div>
+
+      {/* Quick Jump Modal (Cmd+K) */}
+      <Modal
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        title="Quick jump"
+        subtitle="Navigate directly to any workspace view."
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-3">
+          <Input
+            autoFocus
+            placeholder="Type a destination (e.g. Projects, Leads, Team)…"
+            value={cmdQuery}
+            onChange={(e) => setCmdQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && filteredCmdItems[0]) {
+                router.push(filteredCmdItems[0].to);
+                setCmdOpen(false);
+              }
+            }}
+          />
+          <div className="max-h-72 space-y-1 overflow-y-auto">
+            {filteredCmdItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.to}
+                  type="button"
+                  onClick={() => {
+                    router.push(item.to);
+                    setCmdOpen(false);
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-left text-sm hover:bg-[var(--bg-elevated)]"
+                >
+                  <Icon className="h-4 w-4 text-[var(--text-muted)]" />
+                  <span className="flex-1 font-medium text-[var(--text-primary)]">{item.label}</span>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">{item.to}</span>
+                </button>
+              );
+            })}
+            {filteredCmdItems.length === 0 && (
+              <div className="py-6 text-center text-xs text-[var(--text-muted)]">No matching destinations.</div>
+            )}
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

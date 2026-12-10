@@ -1,3 +1,4 @@
+import { normalizeLanguageKey } from '../../lib/ai/gemini-models.ts';
 import { ALL_PERMISSIONS, type AppPermission } from '../../lib/permissions.ts';
 import {
   defaultRolePermissionsMap,
@@ -5,6 +6,30 @@ import {
   resolveEffectivePermissions,
   roleRowsToOverrideMap,
 } from '../authorization/rbac.ts';
+
+const BG_META_STALE_MS = 4 * 60 * 1000;
+
+interface TranscriptBgMeta {
+  pendingLanguages?: unknown;
+  errors?: unknown;
+  startedAt?: unknown;
+}
+
+function stripBgFromTranscript(raw: unknown): {
+  cleaned: unknown;
+  bg: TranscriptBgMeta | null;
+} {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { cleaned: raw, bg: null };
+  }
+  const obj = raw as Record<string, unknown>;
+  if (!('_bg' in obj)) {
+    return { cleaned: raw, bg: null };
+  }
+  const { _bg, ...rest } = obj;
+  const bg = _bg && typeof _bg === 'object' && !Array.isArray(_bg) ? (_bg as TranscriptBgMeta) : null;
+  return { cleaned: rest, bg };
+}
 
 export interface RawRolePermRow {
   role: string;
@@ -364,12 +389,47 @@ export function hydrateMeetingTranscripts(
   const list = rows ?? [];
   const primary = list.find((t) => t.isPrimary) ?? list[0] ?? null;
   const transcripts: Record<string, unknown> = {};
+  let primaryCleaned: unknown = null;
+  let bgMeta: TranscriptBgMeta | null = null;
+
   for (const row of list) {
-    transcripts[row.language] = row.transcript;
+    const langKey = normalizeLanguageKey(row.language);
+    const { cleaned, bg } = stripBgFromTranscript(row.transcript);
+    transcripts[langKey] = cleaned;
+    if (row === primary) {
+      primaryCleaned = cleaned;
+      bgMeta = bg;
+    }
   }
+
+  let pendingLanguages: string[] = [];
+  const translationErrors: Record<string, string> = {};
+  if (bgMeta) {
+    const startedAtMs = typeof bgMeta.startedAt === 'string' ? Date.parse(bgMeta.startedAt) : NaN;
+    const isFresh = Number.isNaN(startedAtMs) || Date.now() - startedAtMs < BG_META_STALE_MS;
+    if (isFresh && Array.isArray(bgMeta.pendingLanguages)) {
+      pendingLanguages = Array.from(
+        new Set(
+          bgMeta.pendingLanguages
+            .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+            .map((x) => normalizeLanguageKey(x)),
+        ),
+      ).filter((lang) => !(lang in transcripts));
+    }
+    if (bgMeta.errors && typeof bgMeta.errors === 'object' && !Array.isArray(bgMeta.errors)) {
+      for (const [k, v] of Object.entries(bgMeta.errors as Record<string, unknown>)) {
+        if (typeof v === 'string' && v.trim()) {
+          translationErrors[normalizeLanguageKey(k)] = v;
+        }
+      }
+    }
+  }
+
   return {
-    transcript: primary?.transcript ?? null,
+    transcript: primaryCleaned,
     transcripts,
+    pendingLanguages,
+    translationErrors,
     provider: primary?.provider || 'gemini',
     transcriptionModel: primary?.model ? primary.model : null,
   };
@@ -452,6 +512,8 @@ export function hydrateMeetingDto(row: RawMeetingRow) {
     audioBytes: row.audioBytes,
     transcript: tx.transcript,
     transcripts: tx.transcripts,
+    pendingLanguages: tx.pendingLanguages,
+    translationErrors: tx.translationErrors,
     analysis: ax.analysis,
     createdBy: row.createdByUid ?? '',
     createdByName: row.createdBy?.name ?? '',

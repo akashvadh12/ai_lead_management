@@ -1,9 +1,10 @@
 'use client';
 
 import { FileAudio, FileText, Mic, Pause, Play, Square, Trash2, Upload } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
@@ -32,11 +33,13 @@ export function AudioRecorderModal({
   open,
   onClose,
   targetOrgId,
+  defaultProjectId,
   onCreated,
 }: {
   open: boolean;
   onClose: () => void;
   targetOrgId?: string | null;
+  defaultProjectId?: string | null;
   onCreated?: (meetingId: string) => void;
 }) {
   const { user } = useAuth();
@@ -56,7 +59,9 @@ export function AudioRecorderModal({
   const [paused, setPaused] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [levelPct, setLevelPct] = useState(0);
+  const [confirmDiscardAction, setConfirmDiscardAction] = useState<'rerecord' | 'close' | null>(null);
 
   const [pickedFile, setPickedFile] = useState<File | null>(null);
   const [pastedText, setPastedText] = useState('');
@@ -69,14 +74,7 @@ export function AudioRecorderModal({
   const rafRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
-  useEffect(() => {
-    if (!open || !orgId || !user) return;
-    apiGet<{ items: ProjectOption[] }>(`/organizations/${orgId}/projects?limit=200`)
-      .then((res) => setProjects(res.items ?? []))
-      .catch(() => {});
-  }, [open, orgId, user]);
-
-  function cleanupAudioHardware() {
+  const cleanupAudioHardware = useCallback(() => {
     if (timerRef.current) window.clearInterval(timerRef.current);
     timerRef.current = null;
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -86,15 +84,67 @@ export function AudioRecorderModal({
     void audioCtxRef.current?.close().catch(() => {});
     audioCtxRef.current = null;
     setLevelPct(0);
-  }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cleanupAudioHardware();
+    };
+  }, [cleanupAudioHardware]);
+
+  useEffect(() => {
+    if (!recordedBlob) {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(recordedBlob);
+    setPreviewUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [recordedBlob]);
 
   useEffect(() => {
     if (!open) {
       cleanupAudioHardware();
       setRecording(false);
       setPaused(false);
+      setConfirmDiscardAction(null);
+      return;
     }
-  }, [open]);
+    setTab('record');
+    setTitle('');
+    setLanguage('auto');
+    setRunAiNow(true);
+    setElapsedSec(0);
+    setRecordedBlob(null);
+    setPickedFile(null);
+    setPastedText('');
+    setBusyLabel(null);
+    setConfirmDiscardAction(null);
+    setProjectKey('');
+  }, [open, cleanupAudioHardware]);
+
+  useEffect(() => {
+    if (!open || !orgId || !user) return;
+    let cancelled = false;
+    apiGet<{ items: ProjectOption[] }>(`/organizations/${orgId}/projects?limit=200`)
+      .then((res) => {
+        if (cancelled) return;
+        const list = res.items ?? [];
+        setProjects(list);
+        if (defaultProjectId) {
+          const match = list.find((p) => p.id === defaultProjectId);
+          if (match) setProjectKey(`${match.leadId}/${match.id}`);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setProjects([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, orgId, user, defaultProjectId]);
 
   async function startRecording() {
     try {
@@ -165,6 +215,15 @@ export function AudioRecorderModal({
     setPaused(false);
   }
 
+  function requestClose() {
+    if (busyLabel || recording) return;
+    if (recordedBlob) {
+      setConfirmDiscardAction('close');
+      return;
+    }
+    onClose();
+  }
+
   async function handleSave() {
     if (!orgId || !user) return;
     const settings = loadAiSettings();
@@ -193,7 +252,7 @@ export function AudioRecorderModal({
         });
         const meetingId = created.id;
 
-        setBusyLabel('Analyzing transcript with server AI…');
+        setBusyLabel('Analyzing transcript with AI…');
         try {
           const analysis = await analyzeTranscriptWithAi({
             transcript,
@@ -233,7 +292,7 @@ export function AudioRecorderModal({
       const fileName = tab === 'upload' && pickedFile ? pickedFile.name : `recording_${Date.now()}.webm`;
       const mimeType = audioBlob.type || 'audio/webm';
 
-      setBusyLabel('Creating meeting record…');
+      setBusyLabel('Creating session record…');
       const created = await apiPost<{ id: string }>(`/organizations/${orgId}/meetings`, {
         leadId: selectedProject?.leadId ?? null,
         leadName: selectedProject?.leadName ?? '',
@@ -249,7 +308,7 @@ export function AudioRecorderModal({
       });
       const meetingId = created.id;
 
-      setBusyLabel('Requesting signed upload URL…');
+      setBusyLabel('Preparing secure upload…');
       const uploadSpec = await apiPost<{
         url: string;
         method: 'PUT' | 'POST';
@@ -262,7 +321,7 @@ export function AudioRecorderModal({
         sizeBytes: audioBlob.size,
       });
 
-      setBusyLabel('Uploading audio directly to Cloud Storage…');
+      setBusyLabel('Uploading audio…');
       const uploadRes = await fetch(uploadSpec.url, {
         method: uploadSpec.method,
         headers: { 'Content-Type': uploadSpec.contentType },
@@ -272,7 +331,7 @@ export function AudioRecorderModal({
         throw new Error(`Audio upload failed (${uploadRes.status}).`);
       }
 
-      setBusyLabel('Confirming recording metadata…');
+      setBusyLabel('Saving recording details…');
       await apiPost(`/organizations/${orgId}/meetings/${meetingId}/recording/confirm`, {
         storagePath: uploadSpec.storagePath,
         fileName: uploadSpec.fileName,
@@ -281,11 +340,15 @@ export function AudioRecorderModal({
       });
 
       if (runAiNow) {
-        setBusyLabel('Queuing background AI transcription & analysis…');
-        await apiPost(`/organizations/${orgId}/meetings/${meetingId}/process`, {});
-        toast('Recording uploaded & queued for background AI processing!', 'success');
+        setBusyLabel('Queuing fast AI transcription & report…');
+        await apiPost(`/organizations/${orgId}/meetings/${meetingId}/process`, {
+          language,
+          languages: ['en', 'hi', 'hinglish'],
+          analyze: true,
+        });
+        toast('Recording uploaded — fast AI report & transcription started', 'success');
       } else {
-        toast('Recording uploaded via signed URL!', 'success');
+        toast('Recording uploaded', 'success');
       }
 
       notifySql('meetings', 'analyses');
@@ -299,167 +362,182 @@ export function AudioRecorderModal({
   }
 
   return (
-    <Modal
-      open={open}
-      onClose={() => {
-        if (!busyLabel && !recording) onClose();
-      }}
-      title="New Meeting & AI Capture"
-      subtitle="Record directly in browser, upload audio (synced to Firebase Storage), or paste transcript."
-      maxWidth="max-w-xl"
-    >
-      <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1">
-          {(
-            [
-              { id: 'record', label: 'Record Mic', icon: Mic },
-              { id: 'upload', label: 'Upload Audio', icon: Upload },
-              { id: 'text', label: 'Paste Text', icon: FileText },
-            ] as const
-          ).map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                disabled={recording || Boolean(busyLabel)}
-                onClick={() => setTab(item.id)}
-                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all cursor-pointer ${
-                  tab === item.id
-                    ? 'brand-gradient text-white'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
+    <>
+      <Modal
+        open={open}
+        onClose={requestClose}
+        title="New Session"
+        subtitle="Record in your browser, upload an audio file, or paste a transcript."
+        maxWidth="max-w-xl"
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1">
+            {(
+              [
+                { id: 'record', label: 'Record Mic', icon: Mic },
+                { id: 'upload', label: 'Upload Audio', icon: Upload },
+                { id: 'text', label: 'Paste Text', icon: FileText },
+              ] as const
+            ).map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={recording || Boolean(busyLabel)}
+                  onClick={() => setTab(item.id)}
+                  className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all ${
+                    tab === item.id
+                      ? 'brand-gradient text-white'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1 sm:col-span-2">
-            <label className="text-xs font-medium text-[var(--text-muted)]">Meeting Title</label>
-            <Input placeholder="Client Discovery Call" value={title} onChange={(e) => setTitle(e.target.value)} />
-          </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-muted)]">Language / Script</label>
-            <Select value={language} onChange={(e) => setLanguage(e.target.value as MeetingLanguage)}>
-              {MEETING_LANGUAGES.map((l) => (
-                <option key={l.key} value={l.key}>
-                  {l.label}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-muted)]">Link to Project (optional)</label>
-            <Select value={projectKey} onChange={(e) => setProjectKey(e.target.value)}>
-              <option value="">Not linked</option>
-              {projects.map((p) => (
-                <option key={`${p.leadId}/${p.id}`} value={`${p.leadId}/${p.id}`}>
-                  {p.name} ({p.leadName})
-                </option>
-              ))}
-            </Select>
-          </div>
-        </div>
-
-        {tab === 'record' && (
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-5 text-center">
-            <div className="font-mono text-3xl font-bold text-[var(--text-primary)]">
-              {formatDuration(elapsedSec)}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1 sm:col-span-2">
+              <label className="text-xs font-medium text-[var(--text-muted)]">Session Title</label>
+              <Input placeholder="Client Discovery Call" value={title} onChange={(e) => setTitle(e.target.value)} />
             </div>
-            <div className="mx-auto mt-3 h-2 w-56 overflow-hidden rounded-full bg-[var(--bg-muted)]">
-              <div className="brand-gradient h-full transition-all duration-75" style={{ width: `${levelPct}%` }} />
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[var(--text-muted)]">Language / Script</label>
+              <Select value={language} onChange={(e) => setLanguage(e.target.value as MeetingLanguage)}>
+                {MEETING_LANGUAGES.map((l) => (
+                  <option key={l.key} value={l.key}>
+                    {l.label}
+                  </option>
+                ))}
+              </Select>
             </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[var(--text-muted)]">Link to Project (optional)</label>
+              <Select value={projectKey} onChange={(e) => setProjectKey(e.target.value)}>
+                <option value="">Not linked</option>
+                {projects.map((p) => (
+                  <option key={`${p.leadId}/${p.id}`} value={`${p.leadId}/${p.id}`}>
+                    {p.name} ({p.leadName})
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              {!recording && !recordedBlob && (
-                <Button type="button" onClick={() => void startRecording()}>
-                  <Mic className="h-4 w-4" />
-                  Start Recording
-                </Button>
-              )}
-              {recording && (
-                <>
-                  <Button type="button" variant="outline" onClick={togglePause}>
-                    {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-                    {paused ? 'Resume' : 'Pause'}
+          {tab === 'record' && (
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-5 text-center">
+              <div className="font-mono text-3xl font-bold text-[var(--text-primary)]">
+                {formatDuration(elapsedSec)}
+              </div>
+              <div className="mx-auto mt-3 h-2 w-56 overflow-hidden rounded-full bg-[var(--bg-muted)]">
+                <div className="brand-gradient h-full transition-all duration-75" style={{ width: `${levelPct}%` }} />
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {!recording && !recordedBlob && (
+                  <Button type="button" onClick={() => void startRecording()}>
+                    <Mic className="h-4 w-4" />
+                    Start Recording
                   </Button>
-                  <Button type="button" variant="destructive" onClick={stopRecording}>
-                    <Square className="h-4 w-4" />
-                    Stop
-                  </Button>
-                </>
-              )}
-              {!recording && recordedBlob && (
-                <div className="flex w-full flex-col items-center gap-3">
-                  <audio controls src={URL.createObjectURL(recordedBlob)} className="w-full" />
-                  <Button type="button" size="sm" variant="outline" onClick={() => setRecordedBlob(null)}>
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Discard &amp; Re-record
-                  </Button>
-                </div>
-              )}
+                )}
+                {recording && (
+                  <>
+                    <Button type="button" variant="outline" onClick={togglePause}>
+                      {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+                      {paused ? 'Resume' : 'Pause'}
+                    </Button>
+                    <Button type="button" variant="destructive" onClick={stopRecording}>
+                      <Square className="h-4 w-4" />
+                      Stop
+                    </Button>
+                  </>
+                )}
+                {!recording && recordedBlob && (
+                  <div className="flex w-full flex-col items-center gap-3">
+                    {previewUrl && <audio controls src={previewUrl} className="w-full" />}
+                    <Button type="button" size="sm" variant="outline" onClick={() => setConfirmDiscardAction('rerecord')}>
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Discard &amp; Re-record
+                    </Button>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {tab === 'upload' && (
-          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)]/30 p-6 text-center hover:border-brand">
-            <FileAudio className="h-8 w-8 text-brand" />
-            <div className="text-sm font-medium text-[var(--text-primary)]">
-              {pickedFile ? pickedFile.name : 'Click to choose an audio file (up to 100 MB)'}
-            </div>
-            <div className="text-xs text-[var(--text-muted)]">
-              {pickedFile ? `${(pickedFile.size / (1024 * 1024)).toFixed(2)} MB` : 'WAV, MP3, M4A, AAC, OGG, FLAC, WEBM'}
-            </div>
-            <input
-              type="file"
-              accept={ACCEPTED_AUDIO}
-              className="hidden"
-              onChange={(e) => setPickedFile(e.target.files?.[0] ?? null)}
+          {tab === 'upload' && (
+            <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)]/30 p-6 text-center hover:border-brand">
+              <FileAudio className="h-8 w-8 text-brand" />
+              <div className="text-sm font-medium text-[var(--text-primary)]">
+                {pickedFile ? pickedFile.name : 'Click to choose an audio file (up to 100 MB)'}
+              </div>
+              <div className="text-xs text-[var(--text-muted)]">
+                {pickedFile ? `${(pickedFile.size / (1024 * 1024)).toFixed(2)} MB` : 'WAV, MP3, M4A, AAC, OGG, FLAC, WEBM'}
+              </div>
+              <input
+                type="file"
+                accept={ACCEPTED_AUDIO}
+                className="hidden"
+                onChange={(e) => setPickedFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+          )}
+
+          {tab === 'text' && (
+            <Textarea
+              className="min-h-[160px]"
+              placeholder="Paste meeting transcript or detailed notes…"
+              value={pastedText}
+              onChange={(e) => setPastedText(e.target.value)}
             />
-          </label>
-        )}
+          )}
 
-        {tab === 'text' && (
-          <Textarea
-            className="min-h-[160px]"
-            placeholder="Paste meeting transcript or detailed notes…"
-            value={pastedText}
-            onChange={(e) => setPastedText(e.target.value)}
-          />
-        )}
+          {tab !== 'text' && (
+            <label className="flex items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
+              <input
+                type="checkbox"
+                checked={runAiNow}
+                onChange={(e) => setRunAiNow(e.target.checked)}
+                className="h-4 w-4 accent-[#2563eb]"
+              />
+              Transcribe &amp; analyze with AI right after upload
+            </label>
+          )}
 
-        {tab !== 'text' && (
-          <label className="flex items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
-            <input
-              type="checkbox"
-              checked={runAiNow}
-              onChange={(e) => setRunAiNow(e.target.checked)}
-              className="h-4 w-4 accent-[#3b82f6]"
-            />
-            Transcribe &amp; analyze with BYOK AI right after upload
-          </label>
-        )}
+          {busyLabel && (
+            <div className="rounded-xl border border-brand/30 bg-brand/10 px-3 py-2 text-xs font-medium text-brand">
+              {busyLabel}
+            </div>
+          )}
 
-        {busyLabel && (
-          <div className="rounded-xl border border-brand/30 bg-brand/10 px-3 py-2 text-xs font-medium text-brand">
-            {busyLabel}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" disabled={recording || Boolean(busyLabel)} onClick={requestClose}>
+              Cancel
+            </Button>
+            <Button type="button" disabled={recording || Boolean(busyLabel)} onClick={() => void handleSave()}>
+              {busyLabel ? 'Processing…' : tab === 'text' ? 'Save & Analyze' : 'Save Session'}
+            </Button>
           </div>
-        )}
-
-        <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="outline" disabled={recording || Boolean(busyLabel)} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="button" disabled={recording || Boolean(busyLabel)} onClick={() => void handleSave()}>
-            {busyLabel ? 'Processing…' : tab === 'text' ? 'Save & Analyze' : 'Save Meeting'}
-          </Button>
         </div>
-      </div>
-    </Modal>
+      </Modal>
+
+      <ConfirmDialog
+        open={confirmDiscardAction !== null}
+        onClose={() => setConfirmDiscardAction(null)}
+        title="Discard recorded audio?"
+        description="Your current recording has not been saved yet. Discarding it cannot be undone."
+        confirmLabel="Discard recording"
+        onConfirm={() => {
+          const action = confirmDiscardAction;
+          setConfirmDiscardAction(null);
+          setRecordedBlob(null);
+          setElapsedSec(0);
+          if (action === 'close') onClose();
+        }}
+      />
+    </>
   );
 }

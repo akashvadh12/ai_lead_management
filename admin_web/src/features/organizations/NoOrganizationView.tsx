@@ -9,7 +9,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiPost } from '@/lib/api/client';
+import { getMeCached, invalidateMeCache } from '@/lib/api/meCache';
 import { ROLE_LABELS, type OrgRoleKey } from '@/lib/permissions';
 import { notifySql } from '@/lib/sqlSync';
 
@@ -33,18 +34,10 @@ export function NoOrganizationView() {
   const [sendingVerification, setSendingVerification] = useState(false);
   const [checkingVerification, setCheckingVerification] = useState(false);
 
-  const loadInvites = useCallback(async () => {
+  const loadInvites = useCallback(async (force = false) => {
     if (!user?.email) return;
     try {
-      const me = await apiGet<{
-        pendingInvitations: Array<{
-          id: string;
-          organizationId: string;
-          organizationName: string;
-          role: OrgRoleKey;
-          invitedByName: string;
-        }>;
-      }>('/me');
+      const me = await getMeCached({ force });
       setInvites(
         (me.pendingInvitations ?? []).map((i) => ({
           id: i.id,
@@ -90,8 +83,9 @@ export function NoOrganizationView() {
     try {
       await apiPost(`/invitations/${inv.id}/${accept ? 'accept' : 'decline'}`);
       toast(accept ? `Joined ${inv.organizationName}` : 'Invitation declined', 'success');
+      invalidateMeCache();
       notifySql('organizations', 'team');
-      await loadInvites();
+      await loadInvites(true);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Invitation update failed', 'error');
     } finally {
@@ -127,7 +121,7 @@ export function NoOrganizationView() {
     <div className="mx-auto max-w-2xl space-y-6 py-8">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">Welcome to resiliencesoft-briefly-ai</h1>
+          <h1 className="text-2xl font-bold text-[var(--text-primary)]">Welcome to Briefly AI</h1>
           <p className="text-sm text-[var(--text-muted)]">
             Signed in as {user?.email}. Create an organization or accept an invitation to start.
           </p>
@@ -181,7 +175,8 @@ export function NoOrganizationView() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={busyInvite === inv.id}
+                    disabled={busyInvite === inv.id || !user?.emailVerified}
+                    title={!user?.emailVerified ? 'Verify your email first' : undefined}
                     onClick={() => void respondInvite(inv, false)}
                   >
                     <X className="h-3.5 w-3.5" />
@@ -189,7 +184,8 @@ export function NoOrganizationView() {
                   </Button>
                   <Button
                     size="sm"
-                    disabled={busyInvite === inv.id}
+                    disabled={busyInvite === inv.id || !user?.emailVerified}
+                    title={!user?.emailVerified ? 'Verify your email first' : undefined}
                     onClick={() => void respondInvite(inv, true)}
                   >
                     <Check className="h-3.5 w-3.5" />

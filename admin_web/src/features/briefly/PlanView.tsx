@@ -39,7 +39,7 @@ export function PlanView({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="rounded-full bg-[#111111] px-2.5 py-0.5 text-[11px] font-semibold text-white">v{plan.version}</span>
+            <span className="rounded-full bg-[#2563eb] px-2.5 py-0.5 text-[11px] font-semibold text-white">v{plan.version}</span>
             <StatusDot status={plan.status} />
           </div>
           <h2 className="mt-2 text-[22px] font-semibold tracking-tight">{plan.title}</h2>
@@ -74,9 +74,17 @@ export function PlanView({
           ['Deliverables', s.deliverables],
           ['Risks', s.risks],
         ].map(([k, v], i) => (
-          <div key={k} className={cn('rounded-2xl p-3', i === 3 ? 'bg-[#111111] text-white' : 'bg-[var(--bg-elevated)]')}>
-            <div className={cn('text-[11px]', i === 3 ? 'text-white/60' : 'text-[var(--text-muted)]')}>{k}</div>
-            <div className="mt-1 text-xl font-bold">{v}</div>
+          <div
+            key={k}
+            className={cn(
+              'rounded-2xl border p-3',
+              i === 3
+                ? 'border-[#2563eb]/30 bg-[#eff6ff]/75 text-[var(--text-primary)] dark:border-[#3b82f6]/35 dark:bg-[#172554]/45'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]',
+            )}
+          >
+            <div className={cn('text-[11px]', i === 3 ? 'font-medium text-[#1d4ed8] dark:text-[#93c5fd]' : 'text-[var(--text-muted)]')}>{k}</div>
+            <div className="mt-1 text-xl font-bold tabular-nums">{v}</div>
           </div>
         ))}
       </div>
@@ -98,7 +106,7 @@ export function PlanView({
               style={{ flex: p.durationWeeks || 100 / phaseCount }}
               className={cn(
                 'flex min-w-0 items-center justify-center truncate px-2 text-[11px] font-medium text-white',
-                i % 2 === 0 ? 'bg-[#111111]' : 'hatch-blue',
+                i % 2 === 0 ? 'bg-slate-800 dark:bg-slate-700' : 'bg-[#2563eb]',
               )}
             >
               {p.name}
@@ -113,7 +121,7 @@ export function PlanView({
           <ul className="grid gap-1.5 text-[13px] md:grid-cols-2">
             {data.objectives.map((o, i) => (
               <li key={i} className="flex gap-2">
-                <Flag className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#3b82f6]" /> {o}
+                <Flag className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2563eb] dark:text-[#60a5fa]" /> {o}
               </li>
             ))}
           </ul>
@@ -170,7 +178,7 @@ export function PlanView({
           {(p.milestones.length > 0 || p.deliverables.length > 0) && (
             <div className="mt-3 flex flex-wrap gap-2 text-[12px]">
               {p.milestones.map((m, j) => (
-                <span key={'m' + j} className="rounded-full bg-[#111111] px-3 py-1 text-white">
+                <span key={'m' + j} className="rounded-full bg-[#2563eb] px-3 py-1 text-white">
                   ◆ {m.title}
                   {m.dueDate ? ` · ${m.dueDate}` : ''}
                 </span>

@@ -1,11 +1,12 @@
 'use client';
 
-import { CheckCircle2, Eye, EyeOff, KeyRound, RefreshCw, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, RefreshCw, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { fetchProviderModels, testAiConnection } from '@/lib/ai/client';
@@ -29,6 +30,8 @@ export function AiSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
+  const [confirmClearKey, setConfirmClearKey] = useState(false);
+  const [clearingKey, setClearingKey] = useState(false);
 
   useEffect(() => {
     void syncAiSettingsFromSql().then((synced) => setSettings(synced));
@@ -82,58 +85,75 @@ export function AiSettingsPage() {
   }
 
   async function handleClearKey() {
+    setClearingKey(true);
     try {
       const synced = await deleteAiApiKey('gemini');
       setSettings(synced);
       setKeyDraft('');
       setTestResult(null);
+      setConfirmClearKey(false);
       toast('Gemini API key removed', 'info');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not remove the key', 'error');
+    } finally {
+      setClearingKey(false);
     }
   }
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-[var(--text-primary)]">Gemini AI settings</h1>
+        <h1 className="text-2xl font-bold text-[var(--text-primary)]">AI Settings</h1>
         <p className="text-sm text-[var(--text-muted)]">
-          Flutter and web use the same server-side Gemini key and model settings. Keys are encrypted before storage and
-          are never sent back to the browser.
+          Mobile and web share the same server-stored Gemini key and model settings. Keys are encrypted at rest and
+          never sent back to the browser.
         </p>
       </div>
 
       <Card>
         <CardHeader>
           <CardTitle>Google Gemini</CardTitle>
-          <CardDescription>Audio transcription and meeting analysis run through the authenticated Next.js API.</CardDescription>
+          <CardDescription>Audio transcription, meeting analysis, and project plan generation run securely on the server.</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSave} className="space-y-5">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-[var(--text-muted)]">Gemini API key</label>
+                <label htmlFor="gemini-key" className="text-xs font-medium text-[var(--text-muted)]">Gemini API key</label>
                 <a href={AI_PROVIDERS.gemini.keyHelpUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand hover:underline">
                   Get API key ↗
                 </a>
               </div>
               <div className="flex gap-2">
                 <Input
-                  type={showKey ? 'text' : 'password'}
+                  id="gemini-key" type={showKey ? 'text' : 'password'}
                   placeholder={configured ? `Saved (${keyMeta?.masked}) — paste a new key to replace` : 'Paste Gemini API key'}
                   value={keyDraft}
                   onChange={(e) => setKeyDraft(e.target.value)}
                 />
-                <Button type="button" variant="outline" size="icon" onClick={() => setShowKey((value) => !value)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                  onClick={() => setShowKey((value) => !value)}
+                >
                   {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </Button>
                 {configured && (
-                  <Button type="button" variant="outline" size="icon" onClick={() => void handleClearKey()} title="Remove Gemini key">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Remove Gemini API key"
+                    onClick={() => setConfirmClearKey(true)}
+                    title="Remove Gemini key"
+                  >
                     <Trash2 className="h-4 w-4 text-[#d42a4f]" />
                   </Button>
                 )}
               </div>
-              {configured && <p className="text-xs text-emerald-600"><ShieldCheck className="mr-1 inline h-3 w-3" />Saved {keyMeta?.masked}</p>}
+              {configured && <p className="text-xs text-emerald-600 dark:text-emerald-400"><ShieldCheck className="mr-1 inline h-3 w-3" />Saved {keyMeta?.masked}</p>}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -155,8 +175,19 @@ export function AiSettingsPage() {
             </div>
 
             {testResult && (
-              <div className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${testResult.startsWith('Error:') ? 'border-[#d42a4f]/30 bg-[#fde3e8] text-[#8d142f]' : 'border-emerald-500/30 bg-emerald-50 text-emerald-800'}`}>
-                <CheckCircle2 className="h-4 w-4 shrink-0" /><span>{testResult}</span>
+              <div
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
+                  testResult.startsWith('Error:')
+                    ? 'border-[#d42a4f]/30 bg-[#fde3e8] text-[#8d142f] dark:bg-[#4f1625] dark:text-[#f89dad]'
+                    : 'border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                }`}
+              >
+                {testResult.startsWith('Error:') ? (
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                )}
+                <span>{testResult}</span>
               </div>
             )}
 
@@ -173,6 +204,16 @@ export function AiSettingsPage() {
           </form>
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={confirmClearKey}
+        onClose={() => setConfirmClearKey(false)}
+        title="Remove Gemini API key?"
+        description="Removing your saved API key will disable AI transcription, meeting analysis, and plan generation until you add a new key."
+        confirmLabel="Remove key"
+        busy={clearingKey}
+        onConfirm={handleClearKey}
+      />
     </div>
   );
 }

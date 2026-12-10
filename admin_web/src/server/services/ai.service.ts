@@ -6,8 +6,9 @@ import { decryptSecret, encryptSecret, maskSecret } from '../crypto/secrets.ts';
 import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { buildMaskedAiSettings } from '../ai/mask.ts';
+import { decideOverviewRefresh, decideTranscriptRouting } from '../ai/gemini/decisions.ts';
 import { geminiKeyChain } from '../ai/gemini/client.ts';
-import { normalizeGeminiModel } from '../../lib/ai/gemini-models.ts';
+import { GEMINI_FAST_MODEL, normalizeGeminiModel } from '../../lib/ai/gemini-models.ts';
 import {
   analyzeTranscriptServer,
   convertTranscriptLanguageServer,
@@ -314,12 +315,21 @@ export async function runServerAiAnalyze(
   }
 
   const cfg = await resolveServerAiConfigForUser(ctx.uid);
+  const keys = cfg.geminiKeys?.length ? cfg.geminiKeys : [cfg.apiKey];
 
   if (input.task === 'transcribe_text') {
+    const routing = await decideTranscriptRouting({
+      keys,
+      transcriptText: input.transcriptText,
+      requestedLanguage: input.language,
+    });
+    const modelOverride = routing.useFastModel ? GEMINI_FAST_MODEL : cfg.analysisModel;
     const analysis = await analyzeTranscriptServer({
       cfg,
       transcriptText: input.transcriptText,
-      language: input.language,
+      language: routing.detectedLanguage,
+      modelOverride,
+      thinkingLevel: routing.thinkingLevel,
       context: {
         projectName: input.projectName,
         projectDescription: input.projectDescription,
@@ -327,7 +337,7 @@ export async function runServerAiAnalyze(
         existingOverview: input.existingOverview,
       },
     });
-    return { analysis, provider: cfg.provider, analysisModel: cfg.analysisModel };
+    return { analysis, provider: cfg.provider, analysisModel: modelOverride };
   }
 
   if (input.task === 'convert_transcript') {
@@ -339,10 +349,19 @@ export async function runServerAiAnalyze(
     return { segments };
   }
 
+  const existingOverview = typeof input.project.overview === 'string' ? input.project.overview : '';
+  const latestAnalysisSummary = input.analyses.length ? JSON.stringify(input.analyses[input.analyses.length - 1]) : '';
+  const refreshDecision = await decideOverviewRefresh({
+    keys,
+    existingOverview,
+    newAnalysisSummary: latestAnalysisSummary,
+  });
   const overview = await generateProjectOverviewServer({
     cfg,
     project: input.project,
     analyses: input.analyses,
+    modelOverride: refreshDecision.needsUpdate ? cfg.analysisModel : GEMINI_FAST_MODEL,
+    thinkingLevel: refreshDecision.needsUpdate ? 'low' : 'minimal',
   });
   return { overview };
 }

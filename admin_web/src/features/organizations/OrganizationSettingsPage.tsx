@@ -67,7 +67,7 @@ export function OrganizationSettingsPage() {
       <div>
         <h1 className="text-2xl font-bold text-[var(--text-primary)]">Organization Settings</h1>
         <p className="text-sm text-[var(--text-muted)]">
-          Workspace profile, subscription plan, and usage limits in Firebase SQL Connect.
+          Workspace profile, subscription plan, and usage limits.
         </p>
       </div>
 
@@ -84,34 +84,35 @@ export function OrganizationSettingsPage() {
             <form onSubmit={handleSave} className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1 sm:col-span-2">
-                  <label className="text-xs font-medium text-[var(--text-muted)]">Organization Name *</label>
+                  <label htmlFor="org-name" className="text-xs font-medium text-[var(--text-muted)]">Organization Name *</label>
                   <Input
                     required
                     disabled={!canEdit}
-                    value={name}
+                    id="org-name" value={name}
                     onChange={(e) => setName(e.target.value)}
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-[var(--text-muted)]">Industry</label>
-                  <Input disabled={!canEdit} value={industry} onChange={(e) => setIndustry(e.target.value)} />
+                  <label htmlFor="org-industry" className="text-xs font-medium text-[var(--text-muted)]">Industry</label>
+                  <Input id="org-industry" disabled={!canEdit} value={industry} onChange={(e) => setIndustry(e.target.value)} />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-[var(--text-muted)]">Website</label>
-                  <Input disabled={!canEdit} value={website} onChange={(e) => setWebsite(e.target.value)} />
+                  <label htmlFor="org-website" className="text-xs font-medium text-[var(--text-muted)]">Website</label>
+                  <Input id="org-website" disabled={!canEdit} value={website} onChange={(e) => setWebsite(e.target.value)} />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-[var(--text-muted)]">Phone</label>
-                  <Input disabled={!canEdit} value={phone} onChange={(e) => setPhone(e.target.value)} />
+                  <label htmlFor="org-phone" className="text-xs font-medium text-[var(--text-muted)]">Phone</label>
+                  <Input id="org-phone" disabled={!canEdit} value={phone} onChange={(e) => setPhone(e.target.value)} />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-[var(--text-muted)]">Address</label>
-                  <Input disabled={!canEdit} value={address} onChange={(e) => setAddress(e.target.value)} />
+                  <label htmlFor="org-address" className="text-xs font-medium text-[var(--text-muted)]">Address</label>
+                  <Input id="org-address" disabled={!canEdit} value={address} onChange={(e) => setAddress(e.target.value)} />
                 </div>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-medium text-[var(--text-muted)]">Description</label>
+                <label htmlFor="org-description" className="text-xs font-medium text-[var(--text-muted)]">Description</label>
                 <Textarea
+                  id="org-description"
                   disabled={!canEdit}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}

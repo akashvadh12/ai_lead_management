@@ -1,12 +1,13 @@
 'use client';
 
-import { Archive, ArchiveRestore, MessageSquarePlus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, MessageSquarePlus, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Drawer, Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
@@ -88,11 +89,19 @@ export function LeadsPage() {
   const [notes, setNotes] = useState<LeadNote[]>([]);
   const [noteText, setNoteText] = useState('');
   const [addingNote, setAddingNote] = useState(false);
+  const [confirmDeleteLead, setConfirmDeleteLead] = useState<LeadRow | null>(null);
+  const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const debouncedSearch = useDebounce(search.trim().toLowerCase(), 200);
 
   const loadLeads = useCallback(async () => {
-    if (!activeOrgId) return;
+    if (!activeOrgId) {
+      setRows([]);
+      setSelectedLead(null);
+      setNotes([]);
+      return;
+    }
     try {
       const res = await apiGet<{
         items: Array<{
@@ -134,7 +143,11 @@ export function LeadsPage() {
       }));
       setRows(next);
       setSelectedLead((prev) => (prev ? (next.find((n) => n.id === prev.id) ?? null) : null));
-    } catch {}
+    } catch {
+      setRows([]);
+      setSelectedLead(null);
+      setNotes([]);
+    }
   }, [activeOrgId, showArchived]);
 
   useEffect(() => {
@@ -241,7 +254,7 @@ export function LeadsPage() {
       const assignedToUid = form.assignedTo ? form.assignedTo : null;
       const assignedToName = form.assignedTo ? (assignedMember?.name || assignedMember?.email || null) : null;
 
-      const payload = {
+      const payload: Record<string, unknown> = {
         name: form.name.trim(),
         companyName: form.companyName.trim(),
         contactPerson: form.contactPerson.trim(),
@@ -251,11 +264,13 @@ export function LeadsPage() {
         source: form.source,
         status: form.status,
         priority: form.priority,
-        assignedToUid,
-        assignedToName,
         description: form.description.trim(),
         tags,
       };
+      if (can('leads.assign')) {
+        payload.assignedToUid = assignedToUid;
+        payload.assignedToName = assignedToName;
+      }
 
       if (editingLead) {
         await apiPatch(`/organizations/${activeOrgId}/leads/${editingLead.id}`, payload);
@@ -289,14 +304,17 @@ export function LeadsPage() {
 
   async function handleDeleteLead(lead: LeadRow) {
     if (!activeOrgId) return;
-    if (!window.confirm(`Permanently delete lead "${lead.name}" and all its notes and projects?`)) return;
+    setDeleting(true);
     try {
       await apiDelete(`/organizations/${activeOrgId}/leads/${lead.id}`);
       notifySql('leads', 'projects', 'activity');
       toast('Lead permanently deleted', 'success');
+      setConfirmDeleteLead(null);
       setSelectedLead(null);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Delete failed', 'error');
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -319,11 +337,15 @@ export function LeadsPage() {
 
   async function handleDeleteNote(noteId: string) {
     if (!activeOrgId || !selectedLead) return;
+    setDeleting(true);
     try {
       await apiDelete(`/organizations/${activeOrgId}/leads/${selectedLead.id}/notes/${noteId}`);
       notifySql('lead_notes');
+      setConfirmDeleteNoteId(null);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not delete note', 'error');
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -378,6 +400,19 @@ export function LeadsPage() {
             </option>
           ))}
         </Select>
+        {(search || statusFilter !== 'all' || priorityFilter !== 'all') && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setSearch('');
+              setStatusFilter('all');
+              setPriorityFilter('all');
+            }}
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Clear filters
+          </Button>
+        )}
       </div>
 
       <Card>
@@ -406,7 +441,15 @@ export function LeadsPage() {
                   onClick={() => setSelectedLead(lead)}
                   className="cursor-pointer transition-colors hover:bg-[var(--bg-elevated)]/50"
                 >
-                  <td className="py-3 pr-4 font-semibold text-[var(--text-primary)]">{lead.name}</td>
+                  <td className="py-3 pr-4">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLead(lead)}
+                      className="cursor-pointer text-left font-semibold text-[var(--text-primary)] hover:text-[#2563eb] hover:underline"
+                    >
+                      {lead.name}
+                    </button>
+                  </td>
                   <td className="py-3 pr-4 text-[var(--text-muted)]">{lead.companyName || '—'}</td>
                   <td className="py-3 pr-4">
                     <Badge tone={lead.status === 'converted' ? 'success' : lead.status === 'lost' ? 'danger' : 'brand'}>
@@ -425,7 +468,7 @@ export function LeadsPage() {
                   <td className="py-3 text-right" onClick={(e) => e.stopPropagation()}>
                     <div className="inline-flex items-center gap-1">
                       {can('leads.update') && (
-                        <Button variant="ghost" size="sm" onClick={() => openEdit(lead)} title="Edit">
+                        <Button variant="ghost" size="sm" onClick={() => openEdit(lead)} title="Edit" aria-label={`Edit ${lead.name}`}>
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>
                       )}
@@ -435,6 +478,7 @@ export function LeadsPage() {
                           size="sm"
                           onClick={() => void toggleArchive(lead)}
                           title={lead.archived ? 'Restore' : 'Archive'}
+                          aria-label={`${lead.archived ? 'Restore' : 'Archive'} ${lead.name}`}
                         >
                           {lead.archived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
                         </Button>
@@ -584,7 +628,7 @@ export function LeadsPage() {
                 </Button>
               )}
               {can('leads.delete') && (
-                <Button size="sm" variant="destructive" onClick={() => void handleDeleteLead(selectedLead)}>
+                <Button size="sm" variant="destructive" onClick={() => setConfirmDeleteLead(selectedLead)}>
                   <Trash2 className="h-3.5 w-3.5" /> Delete
                 </Button>
               )}
@@ -668,8 +712,8 @@ export function LeadsPage() {
                         {(n.authorId === user?.uid || can('leads.delete')) && (
                           <button
                             type="button"
-                            onClick={() => void handleDeleteNote(n.id)}
-                            className="text-[#d42a4f] hover:underline"
+                            onClick={() => setConfirmDeleteNoteId(n.id)}
+                            className="cursor-pointer text-[#d42a4f] hover:underline"
                           >
                             Delete
                           </button>
@@ -687,6 +731,34 @@ export function LeadsPage() {
           </div>
         )}
       </Drawer>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteLead)}
+        onClose={() => setConfirmDeleteLead(null)}
+        title="Delete lead permanently?"
+        description={
+          confirmDeleteLead
+            ? `Permanently delete "${confirmDeleteLead.name}" and all of its internal notes and linked projects? This cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete lead"
+        busy={deleting}
+        onConfirm={async () => {
+          if (confirmDeleteLead) await handleDeleteLead(confirmDeleteLead);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteNoteId)}
+        onClose={() => setConfirmDeleteNoteId(null)}
+        title="Delete internal note?"
+        description="This note will be permanently removed from the lead history."
+        confirmLabel="Delete note"
+        busy={deleting}
+        onConfirm={async () => {
+          if (confirmDeleteNoteId) await handleDeleteNote(confirmDeleteNoteId);
+        }}
+      />
     </div>
   );
 }

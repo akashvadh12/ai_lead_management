@@ -1,6 +1,6 @@
 'use client';
 
-import { Building2, LogIn, Pencil, Plus, RefreshCw } from 'lucide-react';
+import { Building2, LogIn, Pencil, Plus, RefreshCw, RotateCcw } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
@@ -173,6 +173,18 @@ export function OrganizationsDirectoryPage() {
           <option value="pro">Pro</option>
           <option value="enterprise">Enterprise</option>
         </Select>
+        {(search || planFilter !== 'all') && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setSearch('');
+              setPlanFilter('all');
+            }}
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Clear filters
+          </Button>
+        )}
       </div>
 
       <Card>

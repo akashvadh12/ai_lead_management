@@ -1,24 +1,32 @@
 'use client';
 
-import { Pencil, Plus, Sparkles, Trash2, Users } from 'lucide-react';
+import { ArrowUpRight, Pencil, Plus, RotateCcw } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select, Textarea } from '@/components/ui/input';
-import { Drawer, Modal } from '@/components/ui/modal';
-import { useRouter } from 'next/navigation';
+import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
-import type { OrgMemberDoc } from '@/features/organizations/types';
 import { useOrg } from '@/features/organizations/useOrg';
-import { generateProjectOverviewWithAi } from '@/lib/ai/client';
-import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { formatDate, formatMoney } from '@/lib/formatters';
 import { notifySql, subscribeSql } from '@/lib/sqlSync';
 
-const PROJECT_CATEGORIES = ['website', 'mobile_app', 'web_app', 'ecommerce', 'software', 'design', 'marketing', 'other'] as const;
+const PROJECT_CATEGORIES = [
+  'website',
+  'mobile_app',
+  'web_app',
+  'ecommerce',
+  'software',
+  'design',
+  'marketing',
+  'other',
+] as const;
+
 const PROJECT_STATUSES = [
   'discovery',
   'planning',
@@ -47,23 +55,12 @@ interface ProjectRow {
   timeline: string;
   technologies: string[];
   assignedTeam: string[];
-  overview: string;
-  overviewVersion: number;
   updatedAt?: string | null;
 }
 
 interface LeadOption {
   id: string;
   name: string;
-}
-
-interface AnalysisItem {
-  id: string;
-  title: string;
-  summary: string;
-  createdByName: string;
-  createdAt?: string | null;
-  analysis?: Record<string, unknown>;
 }
 
 const EMPTY_PROJECT = {
@@ -81,24 +78,13 @@ const EMPTY_PROJECT = {
   technologies: '',
 };
 
-function parseArr(raw: string): string[] {
-  try {
-    const p = JSON.parse(raw);
-    return Array.isArray(p) ? p.map(String) : [];
-  } catch {
-    return [];
-  }
-}
-
 export function ProjectsPage() {
-  const router = useRouter();
   const { user } = useAuth();
   const { activeOrgId, can } = useOrg();
   const { toast } = useToast();
 
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [leads, setLeads] = useState<LeadOption[]>([]);
-  const [members, setMembers] = useState<OrgMemberDoc[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
 
@@ -107,101 +93,36 @@ export function ProjectsPage() {
   const [form, setForm] = useState(EMPTY_PROJECT);
   const [saving, setSaving] = useState(false);
 
-  const [selected, setSelected] = useState<ProjectRow | null>(null);
-  const [activeTab, setActiveTab] = useState<'overview' | 'specs' | 'analyses' | 'team'>('overview');
-  const [analyses, setAnalyses] = useState<AnalysisItem[]>([]);
-  const [generatingOverview, setGeneratingOverview] = useState(false);
-
   const loadProjects = useCallback(async () => {
-    if (!activeOrgId || !user) return;
+    if (!activeOrgId || !user) {
+      setProjects([]);
+      return;
+    }
     try {
       const res = await apiGet<{ items: ProjectRow[] }>(
         `/organizations/${activeOrgId}/projects?limit=200`,
       );
-      const next = res.items ?? [];
-      setProjects(next);
-      setSelected((prev) => (prev ? (next.find((p) => p.id === prev.id) ?? null) : null));
-    } catch {}
+      setProjects(res.items ?? []);
+    } catch {
+      setProjects([]);
+    }
   }, [activeOrgId, user]);
 
   useEffect(() => {
+    setProjects([]);
     void loadProjects();
     return subscribeSql('projects', () => void loadProjects());
   }, [loadProjects]);
 
   useEffect(() => {
-    if (!activeOrgId) return;
-    if (can('leads.view')) {
-      apiGet<{ items: LeadOption[] }>(`/organizations/${activeOrgId}/leads?archived=false&limit=200`)
-        .then((res) => setLeads(res.items.map((l) => ({ id: l.id, name: l.name }))))
-        .catch(() => {});
-    }
-    if (can('members.view')) {
-      apiGet<{
-        members: Array<{
-          userId: string;
-          name: string;
-          email: string;
-          role: OrgMemberDoc['role'];
-          status: OrgMemberDoc['status'];
-        }>;
-      }>(`/organizations/${activeOrgId}/members`)
-        .then((res) =>
-          setMembers(
-            (res.members ?? [])
-              .filter((m) => m.status === 'active')
-              .map((m) => ({
-                id: m.userId,
-                userId: m.userId,
-                name: m.name,
-                email: m.email,
-                role: m.role,
-                status: m.status,
-              })),
-          ),
-        )
-        .catch(() => {});
-    }
-  }, [activeOrgId, can]);
-
-  const loadAnalyses = useCallback(async () => {
-    if (!activeOrgId || !selected) {
-      setAnalyses([]);
+    if (!activeOrgId || !can('leads.view')) {
+      setLeads([]);
       return;
     }
-    try {
-      const res = await apiGet<{
-        analyses?: Array<{
-          id: string;
-          title: string;
-          analysis?: Record<string, unknown> | null;
-          createdByName: string;
-          createdAt?: string | null;
-        }>;
-      }>(`/organizations/${activeOrgId}/projects/${selected.id}`);
-      setAnalyses(
-        (res.analyses ?? []).map((a) => {
-          const analysis =
-            a.analysis && typeof a.analysis === 'object' && !Array.isArray(a.analysis)
-              ? a.analysis
-              : {};
-          return {
-            id: a.id,
-            title: a.title,
-            summary: String(analysis.summary ?? ''),
-            createdByName: a.createdByName,
-            createdAt: a.createdAt,
-            analysis,
-          };
-        }),
-      );
-    } catch {}
-  }, [activeOrgId, selected]);
-
-  useEffect(() => {
-    void loadAnalyses();
-    return subscribeSql('analyses', () => void loadAnalyses());
-  }, [loadAnalyses]);
+    apiGet<{ items: LeadOption[] }>(`/organizations/${activeOrgId}/leads?archived=false&limit=200`)
+      .then((res) => setLeads((res.items ?? []).map((l) => ({ id: l.id, name: l.name }))))
+      .catch(() => setLeads([]));
+  }, [activeOrgId, can]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -211,6 +132,8 @@ export function ProjectsPage() {
       return p.name.toLowerCase().includes(q) || p.leadName.toLowerCase().includes(q);
     });
   }, [projects, search, statusFilter]);
+
+  const hasFilters = Boolean(search.trim()) || statusFilter !== 'all';
 
   function openCreate() {
     setEditing(null);
@@ -282,77 +205,13 @@ export function ProjectsPage() {
     }
   }
 
-  async function handleToggleTeamMember(memberUid: string) {
-    if (!activeOrgId || !selected) return;
-    const exists = selected.assignedTeam.includes(memberUid);
-    const nextTeam = exists
-      ? selected.assignedTeam.filter((id) => id !== memberUid)
-      : [...selected.assignedTeam, memberUid];
-    try {
-      await apiPatch(`/organizations/${activeOrgId}/projects/${selected.id}`, {
-        assignedTeam: nextTeam,
-      });
-      notifySql('projects');
-      toast('Project team updated', 'success');
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'Could not update team', 'error');
-    }
-  }
-
-  async function handleGenerateOverview() {
-    if (!activeOrgId || !selected) return;
-    setGeneratingOverview(true);
-    try {
-      const overview = await generateProjectOverviewWithAi({
-        project: {
-          name: selected.name,
-          leadName: selected.leadName,
-          category: selected.category,
-          status: selected.status,
-          description: selected.description,
-          objectives: selected.objectives,
-          scope: selected.scope,
-          deliverables: selected.deliverables,
-          budget: selected.budget,
-          currency: selected.currency,
-          timeline: selected.timeline,
-          technologies: selected.technologies,
-        },
-        analyses: [...analyses].reverse().map((a) => ({ title: a.title, ...(a.analysis ?? {}) })),
-      });
-      await apiPatch(`/organizations/${activeOrgId}/projects/${selected.id}`, {
-        overview: overview.slice(0, 20000),
-        overviewVersion: selected.overviewVersion + 1,
-      });
-      notifySql('projects');
-      toast('Project AI overview refreshed', 'success');
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'Could not generate AI overview', 'error');
-    } finally {
-      setGeneratingOverview(false);
-    }
-  }
-
-  async function handleDeleteProject(project: ProjectRow) {
-    if (!activeOrgId) return;
-    if (!window.confirm(`Permanently delete project "${project.name}" and its AI analyses?`)) return;
-    try {
-      await apiDelete(`/organizations/${activeOrgId}/projects/${project.id}`);
-      notifySql('projects', 'analyses', 'activity');
-      toast('Project deleted', 'success');
-      setSelected(null);
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'Delete failed', 'error');
-    }
-  }
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[34px] leading-tight font-medium tracking-tight text-[var(--text-primary)]">Projects</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">Projects</h1>
           <p className="text-sm text-[var(--text-muted)]">
-            Every client project with its recorded sessions, transcripts, analyses and AI project plans.
+            Client projects with recorded sessions, transcripts, analyses, specs, team, and versioned AI plans.
           </p>
         </div>
         {can('projects.create') && (
@@ -365,7 +224,7 @@ export function ProjectsPage() {
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="w-full sm:w-72">
-          <Input placeholder="Search project or lead…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input placeholder="Search project or client…" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <Select className="w-44" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           <option value="all">All statuses</option>
@@ -375,6 +234,18 @@ export function ProjectsPage() {
             </option>
           ))}
         </Select>
+        {hasFilters && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setSearch('');
+              setStatusFilter('all');
+            }}
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Clear filters
+          </Button>
+        )}
       </div>
 
       <Card>
@@ -383,28 +254,31 @@ export function ProjectsPage() {
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-[var(--border-subtle)] text-xs uppercase text-[var(--text-muted)]">
+            <thead className="border-b border-[var(--border-subtle)] text-xs text-[var(--text-muted)] uppercase">
               <tr>
                 <th className="py-2 pr-4">Project</th>
-                <th className="py-2 pr-4">Lead</th>
+                <th className="py-2 pr-4">Client</th>
                 <th className="py-2 pr-4">Category</th>
                 <th className="py-2 pr-4">Status</th>
                 <th className="py-2 pr-4">Budget</th>
                 <th className="py-2 pr-4">Team</th>
                 <th className="py-2 pr-4">Updated</th>
-                <th className="py-2 text-right">⋯</th>
+                <th className="py-2 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
               {filtered.map((p) => (
-                <tr
-                  key={p.id}
-                  onClick={() => router.push(`/projects/${p.id}`)}
-                  className="cursor-pointer transition-colors hover:bg-[var(--bg-elevated)]/50"
-                >
-                  <td className="py-3 pr-4 font-semibold text-[var(--text-primary)]">{p.name}</td>
+                <tr key={p.id} className="transition-colors hover:bg-[var(--bg-elevated)]/50">
+                  <td className="py-3 pr-4">
+                    <Link
+                      href={`/projects/${p.id}`}
+                      className="font-semibold text-[var(--text-primary)] hover:text-[#2563eb] hover:underline"
+                    >
+                      {p.name}
+                    </Link>
+                  </td>
                   <td className="py-3 pr-4 text-[var(--text-muted)]">{p.leadName || '—'}</td>
-                  <td className="py-3 pr-4 text-[var(--text-muted)]">{p.category.replace('_', ' ')}</td>
+                  <td className="py-3 pr-4 capitalize text-[var(--text-muted)]">{p.category.replace('_', ' ')}</td>
                   <td className="py-3 pr-4">
                     <Badge tone={p.status === 'completed' ? 'success' : p.status === 'cancelled' ? 'danger' : 'brand'}>
                       {p.status.replace('_', ' ')}
@@ -416,25 +290,32 @@ export function ProjectsPage() {
                   <td className="py-3 pr-4 text-xs text-[var(--text-muted)]">{p.assignedTeam.length} assigned</td>
                   <td className="py-3 pr-4 text-xs text-[var(--text-muted)]">{formatDate(p.updatedAt)}</td>
                   <td className="py-3 text-right">
-                    <button
-                      type="button"
-                      aria-label="Quick view"
-                      className="cursor-pointer rounded-full px-2 py-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelected(p);
-                        setActiveTab('overview');
-                      }}
-                    >
-                      ⋯
-                    </button>
+                    <div className="inline-flex items-center gap-1">
+                      {can('projects.update') && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => openEdit(p)}
+                          aria-label={`Edit ${p.name}`}
+                          title="Edit project"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                      <Link
+                        href={`/projects/${p.id}`}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                      >
+                        Open <ArrowUpRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ))}
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={8} className="py-8 text-center text-[var(--text-muted)]">
-                    No projects found.
+                    {hasFilters ? 'No projects match your current filters.' : 'No projects yet.'}
                   </td>
                 </tr>
               )}
@@ -455,14 +336,29 @@ export function ProjectsPage() {
             {!editing && (
               <div className="space-y-1 sm:col-span-2">
                 <label className="text-xs font-medium text-[var(--text-muted)]">Client / Lead *</label>
-                <Select required value={form.leadId} onChange={(e) => setForm({ ...form, leadId: e.target.value })}>
-                  <option value="">Select lead…</option>
-                  {leads.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name}
-                    </option>
-                  ))}
-                </Select>
+                {leads.length === 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-50/70 px-3 py-2.5 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                    <span>Create an active client/lead before adding a project.</span>
+                    {can('leads.create') && (
+                      <Link
+                        href="/leads?new=1"
+                        onClick={() => setModalOpen(false)}
+                        className="font-semibold underline hover:no-underline"
+                      >
+                        Create a lead first →
+                      </Link>
+                    )}
+                  </div>
+                ) : (
+                  <Select required value={form.leadId} onChange={(e) => setForm({ ...form, leadId: e.target.value })}>
+                    <option value="">Select client…</option>
+                    {leads.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
               </div>
             )}
             <div className="space-y-1 sm:col-span-2">
@@ -535,171 +431,12 @@ export function ProjectsPage() {
             <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" disabled={saving || (!editing && leads.length === 0)}>
               {saving ? 'Saving…' : editing ? 'Save Changes' : 'Create Project'}
             </Button>
           </div>
         </form>
       </Modal>
-
-      <Drawer
-        open={Boolean(selected)}
-        onClose={() => setSelected(null)}
-        title={selected?.name ?? ''}
-        subtitle={selected ? `${selected.leadName || 'Lead'} · ${selected.status.replace('_', ' ')}` : ''}
-        headerActions={
-          selected && (
-            <>
-              {can('projects.update') && (
-                <Button size="sm" variant="outline" onClick={() => openEdit(selected)}>
-                  <Pencil className="h-3.5 w-3.5" /> Edit
-                </Button>
-              )}
-              {can('projects.delete') && (
-                <Button size="sm" variant="destructive" onClick={() => void handleDeleteProject(selected)}>
-                  <Trash2 className="h-3.5 w-3.5" /> Delete
-                </Button>
-              )}
-            </>
-          )
-        }
-      >
-        {selected && (
-          <div className="space-y-5">
-            <div className="flex flex-wrap gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1">
-              {(['overview', 'specs', 'analyses', 'team'] as const).map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setActiveTab(tab)}
-                  className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition-all cursor-pointer ${
-                    activeTab === tab
-                      ? 'brand-gradient text-white'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {tab === 'analyses' ? `AI Analyses (${analyses.length})` : tab}
-                </button>
-              ))}
-            </div>
-
-            {activeTab === 'overview' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="text-xs text-[var(--text-muted)]">
-                    Version <span className="font-mono font-semibold">v{selected.overviewVersion}</span> · Consolidated from{' '}
-                    {analyses.length} meeting analysis record(s)
-                  </div>
-                  {can('projects.update') && (
-                    <Button size="sm" onClick={() => void handleGenerateOverview()} disabled={generatingOverview}>
-                      <Sparkles className="h-3.5 w-3.5" />
-                      {generatingOverview ? 'Generating…' : 'Refresh AI Overview'}
-                    </Button>
-                  )}
-                </div>
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-4">
-                  {selected.overview ? (
-                    <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-[var(--text-primary)]">
-                      {selected.overview}
-                    </pre>
-                  ) : (
-                    <p className="text-sm text-[var(--text-muted)]">
-                      No AI overview generated yet. Link meetings to this project and click Refresh AI Overview.
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'specs' && (
-              <div className="space-y-4 text-sm">
-                <div className="grid gap-3 rounded-xl border border-[var(--border-subtle)] p-4 sm:grid-cols-2">
-                  <div>
-                    <span className="text-xs text-[var(--text-muted)]">Budget</span>
-                    <div className="font-semibold text-[var(--text-primary)]">
-                      {formatMoney(selected.budget, selected.currency)}
-                    </div>
-                  </div>
-                  <div>
-                    <span className="text-xs text-[var(--text-muted)]">Timeline</span>
-                    <div className="font-semibold text-[var(--text-primary)]">{selected.timeline || '—'}</div>
-                  </div>
-                </div>
-                {selected.technologies.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {selected.technologies.map((t) => (
-                      <Badge key={t} tone="brand">
-                        {t}
-                      </Badge>
-                    ))}
-                  </div>
-                )}
-                {selected.description && (
-                  <div>
-                    <h4 className="mb-1 text-xs font-semibold uppercase text-[var(--text-muted)]">Description</h4>
-                    <p className="whitespace-pre-wrap text-[var(--text-primary)]">{selected.description}</p>
-                  </div>
-                )}
-                {selected.scope && (
-                  <div>
-                    <h4 className="mb-1 text-xs font-semibold uppercase text-[var(--text-muted)]">Scope</h4>
-                    <p className="whitespace-pre-wrap text-[var(--text-primary)]">{selected.scope}</p>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {activeTab === 'analyses' && (
-              <div className="space-y-3">
-                {analyses.map((a) => (
-                  <div key={a.id} className="rounded-xl border border-[var(--border-subtle)] p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[var(--text-primary)]">{a.title}</span>
-                      <span className="text-xs text-[var(--text-muted)]">{formatDate(a.createdAt)}</span>
-                    </div>
-                    {a.summary && <p className="mt-1.5 text-sm text-[var(--text-muted)]">{a.summary}</p>}
-                  </div>
-                ))}
-                {analyses.length === 0 && (
-                  <p className="py-6 text-center text-sm text-[var(--text-muted)]">
-                    No AI meeting analyses linked to this project yet.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {activeTab === 'team' && (
-              <div className="space-y-2">
-                <div className="mb-2 flex items-center gap-2 text-xs text-[var(--text-muted)]">
-                  <Users className="h-3.5 w-3.5" />
-                  Select organization members assigned to this project.
-                </div>
-                {members.map((m) => {
-                  const assigned = selected.assignedTeam.includes(m.userId);
-                  return (
-                    <label
-                      key={m.userId}
-                      className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] px-3 py-2.5 text-sm"
-                    >
-                      <div>
-                        <div className="font-medium text-[var(--text-primary)]">{m.name || m.email}</div>
-                        <div className="text-xs text-[var(--text-muted)]">{m.email}</div>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={assigned}
-                        disabled={!can('projects.manage')}
-                        onChange={() => void handleToggleTeamMember(m.userId)}
-                        className="h-4 w-4 accent-[#3b82f6]"
-                      />
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-      </Drawer>
     </div>
   );
 }

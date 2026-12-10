@@ -26,14 +26,26 @@ class MeetingRepository {
         _ => MeetingSource.recording,
       };
 
+  static MeetingLanguage _normalizeLang(String raw) {
+    final lower = raw.trim().toLowerCase();
+    if (lower == 'hi' || lower.startsWith('hi-') || lower == 'hindi') return MeetingLanguage.hindi;
+    if (lower == 'hinglish') return MeetingLanguage.hinglish;
+    if (lower == 'en' || lower.startsWith('en-') || lower == 'english') return MeetingLanguage.english;
+    return MeetingLanguage.fromKey(lower);
+  }
+
   static Map<MeetingLanguage, Transcript> _decodeTranscripts(dynamic raw) {
     final stored = raw is Map
         ? Map<String, dynamic>.from(raw)
         : decodeJsonMap(raw is String ? raw : null);
-    return {
-      for (final l in transcriptLanguages)
-        if (stored[l.key] is Map) l: Transcript.fromMap(Map<String, dynamic>.from(stored[l.key] as Map)),
-    };
+    final out = <MeetingLanguage, Transcript>{};
+    for (final entry in stored.entries) {
+      if (entry.value is! Map) continue;
+      final lang = _normalizeLang(entry.key);
+      if (lang == MeetingLanguage.auto) continue;
+      out[lang] = Transcript.fromMap(Map<String, dynamic>.from(entry.value as Map));
+    }
+    return out;
   }
 
   Meeting _fromMap(Map<String, dynamic> m) {
@@ -43,6 +55,23 @@ class MeetingRepository {
     final aMap = m['analysis'] is Map
         ? Map<String, dynamic>.from(m['analysis'] as Map)
         : const <String, dynamic>{};
+    final transcripts = _decodeTranscripts(m['transcripts']);
+    final rawPending = m['pendingLanguages'];
+    final pendingLanguages = rawPending is List
+        ? rawPending
+            .whereType<String>()
+            .map(_normalizeLang)
+            .where((l) => l != MeetingLanguage.auto && !transcripts.containsKey(l))
+            .toSet()
+            .toList()
+        : const <MeetingLanguage>[];
+    final rawErrors = m['translationErrors'] is Map
+        ? Map<String, dynamic>.from(m['translationErrors'] as Map)
+        : const <String, dynamic>{};
+    final translationErrors = <MeetingLanguage, String>{
+      for (final e in rawErrors.entries)
+        if (e.value is String && (e.value as String).trim().isNotEmpty) _normalizeLang(e.key): (e.value as String).trim(),
+    };
     return Meeting(
       id: asString(m['id']),
       organizationId: asString(m['organizationId']),
@@ -61,7 +90,9 @@ class MeetingRepository {
       summary: asString(m['summary']),
       errorMessage: asString(m['errorMessage']),
       transcript: tMap.isEmpty ? null : Transcript.fromMap(tMap),
-      transcripts: _decodeTranscripts(m['transcripts']),
+      transcripts: transcripts,
+      pendingLanguages: pendingLanguages,
+      translationErrors: translationErrors,
       analysis: aMap.isEmpty ? null : MeetingAnalysis.fromMap(aMap),
       transcriptionModel: asNullableString(m['transcriptionModel']),
       analysisModel: asNullableString(m['analysisModel']),
@@ -277,18 +308,20 @@ class MeetingRepository {
       _api.get('/organizations/$orgId/meetings/$meetingId/jobs/$jobId');
 
   /// Server-side transcription of the uploaded audio (Gemini), optionally
-  /// translated into [languages] and followed by the analysis.
+  /// translated into [languages] asynchronously after Stage 1 completes.
   Future<Meeting> transcribe({
     required String orgId,
     required String meetingId,
     String? language,
     List<String> languages = const [],
     bool analyze = false,
+    bool onlyMissing = false,
   }) async {
     final data = await _api.post('/organizations/$orgId/meetings/$meetingId/transcribe', {
       if (language != null) 'language': language,
       'languages': languages,
       'analyze': analyze,
+      if (onlyMissing) 'onlyMissing': true,
     });
     SqlSyncBus.instance.notify('meetings');
     if (analyze) SqlSyncBus.instance.notify('analyses');

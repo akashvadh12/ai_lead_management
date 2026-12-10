@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
@@ -40,12 +41,18 @@ export function TeamPage() {
   const [inviteRole, setInviteRole] = useState<OrgRoleKey>('sales');
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmRemoveMember, setConfirmRemoveMember] = useState<OrgMemberDoc | null>(null);
+  const [confirmRevokeInvite, setConfirmRevokeInvite] = useState<InvitationRow | null>(null);
 
   const canInvite = can('members.invite');
   const canManage = can('members.manage');
 
   const load = useCallback(async () => {
-    if (!activeOrgId) return;
+    if (!activeOrgId) {
+      setMembers([]);
+      setInvitations([]);
+      return;
+    }
     try {
       const res = await apiGet<{
         members: Array<{
@@ -70,7 +77,10 @@ export function TeamPage() {
         })),
       );
       setInvitations(canInvite ? (res.invitations ?? []) : []);
-    } catch {}
+    } catch {
+      setMembers([]);
+      setInvitations([]);
+    }
   }, [activeOrgId, canInvite]);
 
   useEffect(() => {
@@ -145,11 +155,11 @@ export function TeamPage() {
 
   async function handleRemove(target: OrgMemberDoc) {
     if (!activeOrgId) return;
-    if (!window.confirm(`Remove ${target.name || target.email} from this organization?`)) return;
     setBusyId(target.userId);
     try {
       await apiDelete(`/organizations/${activeOrgId}/members/${target.userId}`);
       toast('Member removed', 'success');
+      setConfirmRemoveMember(null);
       notifySql('team', 'leads', 'projects');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Remove failed', 'error');
@@ -164,6 +174,7 @@ export function TeamPage() {
     try {
       await apiDelete(`/organizations/${activeOrgId}/invitations/${inv.id}`);
       toast('Invitation revoked', 'success');
+      setConfirmRevokeInvite(null);
       notifySql('team');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not revoke invitation', 'error');
@@ -257,8 +268,9 @@ export function TeamPage() {
                             size="sm"
                             variant="ghost"
                             disabled={busy}
-                            onClick={() => void handleRemove(m)}
+                            onClick={() => setConfirmRemoveMember(m)}
                             title="Remove member"
+                            aria-label={`Remove ${m.name || m.email}`}
                             className="text-[#d42a4f]"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -294,7 +306,7 @@ export function TeamPage() {
                   size="sm"
                   variant="outline"
                   disabled={busyId === inv.id}
-                  onClick={() => void handleRevokeInvite(inv)}
+                  onClick={() => setConfirmRevokeInvite(inv)}
                 >
                   <X className="h-3.5 w-3.5" />
                   Revoke
@@ -313,8 +325,9 @@ export function TeamPage() {
       >
         <form onSubmit={handleInvite} className="space-y-4">
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-muted)]">Email *</label>
+            <label htmlFor="invite-email" className="text-xs font-medium text-[var(--text-muted)]">Email *</label>
             <Input
+              id="invite-email"
               type="email"
               required
               placeholder="teammate@company.com"
@@ -323,8 +336,8 @@ export function TeamPage() {
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-muted)]">Role *</label>
-            <Select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as OrgRoleKey)}>
+            <label htmlFor="invite-role" className="text-xs font-medium text-[var(--text-muted)]">Role *</label>
+            <Select id="invite-role" value={inviteRole} onChange={(e) => setInviteRole(e.target.value as OrgRoleKey)}>
               {assignableRoles.map((r) => (
                 <option key={r} value={r}>
                   {ROLE_LABELS[r]}
@@ -342,6 +355,38 @@ export function TeamPage() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmRemoveMember)}
+        onClose={() => setConfirmRemoveMember(null)}
+        title="Remove team member?"
+        description={
+          confirmRemoveMember
+            ? `Remove ${confirmRemoveMember.name || confirmRemoveMember.email} from this organization? They will lose access immediately and be unassigned from leads and projects.`
+            : ''
+        }
+        confirmLabel="Remove member"
+        busy={Boolean(confirmRemoveMember && busyId === confirmRemoveMember.userId)}
+        onConfirm={async () => {
+          if (confirmRemoveMember) await handleRemove(confirmRemoveMember);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmRevokeInvite)}
+        onClose={() => setConfirmRevokeInvite(null)}
+        title="Revoke invitation?"
+        description={
+          confirmRevokeInvite
+            ? `Revoke the pending invitation for ${confirmRevokeInvite.email}? They will no longer be able to join using this invitation.`
+            : ''
+        }
+        confirmLabel="Revoke invitation"
+        busy={Boolean(confirmRevokeInvite && busyId === confirmRevokeInvite.id)}
+        onConfirm={async () => {
+          if (confirmRevokeInvite) await handleRevokeInvite(confirmRevokeInvite);
+        }}
+      />
     </div>
   );
 }

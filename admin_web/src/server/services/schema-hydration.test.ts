@@ -300,6 +300,102 @@ test('hydrateMeetingDto handles null relations and hydrates transcripts + latest
   assert.equal(populated.provider, 'gemini');
   assert.equal(populated.transcriptionModel, 'gemini-3.5-transcribe');
   assert.equal(populated.analysisModel, 'gemini-3.8-flash');
+  assert.deepEqual(populated.pendingLanguages, []);
+  assert.deepEqual(populated.translationErrors, {});
+});
+
+test('hydrateMeetingDto extracts _bg pendingLanguages cleanly, filters completed rows, and expires stale runs', () => {
+  const freshStartedAt = new Date().toISOString();
+  const active = hydrateMeetingDto({
+    id: '55555555-5555-4555-8555-555555555556',
+    organizationId: '00000000-0000-4000-8000-000000000001',
+    leadId: null,
+    projectId: null,
+    title: 'Progressive Call',
+    status: 'completed',
+    source: 'recording',
+    language: 'auto',
+    durationSeconds: 180,
+    summary: 'Done',
+    errorMessage: '',
+    audioStoragePath: 'org/x/a.webm',
+    audioFileName: 'a.webm',
+    audioMimeType: 'audio/webm',
+    audioBytes: 512,
+    createdByUid: 'u1',
+    createdAt: freshStartedAt,
+    meetingTranscripts_on_meeting: [
+      {
+        language: 'en',
+        isPrimary: true,
+        transcript: {
+          fullText: 'Hello team',
+          segments: [],
+          _bg: {
+            pendingLanguages: ['hi', 'hinglish'],
+            errors: { hinglish: 'timeout' },
+            startedAt: freshStartedAt,
+          },
+        },
+        provider: 'gemini',
+        model: 'gemini-3.5-transcribe',
+      },
+      {
+        language: 'hi',
+        isPrimary: false,
+        transcript: { fullText: 'Namaste team', segments: [] },
+        provider: 'gemini',
+        model: 'gemini-3.5-flash-lite',
+      },
+    ],
+    aiAnalyses_on_meeting: [],
+  });
+
+  // _bg must be stripped from hydrated transcript objects
+  assert.deepEqual(active.transcript, { fullText: 'Hello team', segments: [] });
+  assert.deepEqual(active.transcripts.en, { fullText: 'Hello team', segments: [] });
+  // 'hi' is already present so only 'hinglish' remains pending
+  assert.deepEqual(active.pendingLanguages, ['hinglish']);
+  assert.deepEqual(active.translationErrors, { hinglish: 'timeout' });
+
+  const stale = hydrateMeetingDto({
+    id: '55555555-5555-4555-8555-555555555557',
+    organizationId: '00000000-0000-4000-8000-000000000001',
+    leadId: null,
+    projectId: null,
+    title: 'Stale Call',
+    status: 'completed',
+    source: 'recording',
+    language: 'en',
+    durationSeconds: 60,
+    summary: 'Done',
+    errorMessage: '',
+    audioStoragePath: null,
+    audioFileName: null,
+    audioMimeType: null,
+    audioBytes: null,
+    createdByUid: 'u1',
+    createdAt: '2026-01-01T00:00:00Z',
+    meetingTranscripts_on_meeting: [
+      {
+        language: 'en',
+        isPrimary: true,
+        transcript: {
+          fullText: 'Hello',
+          segments: [],
+          _bg: {
+            pendingLanguages: ['hi'],
+            startedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+          },
+        },
+        provider: 'gemini',
+        model: 'gemini-3.5-transcribe',
+      },
+    ],
+    aiAnalyses_on_meeting: [],
+  });
+
+  assert.deepEqual(stale.pendingLanguages, []);
 });
 
 test('hydrateProjectDto hydrates technologies, assignedTeam UIDs, assignedTeamMembers, and handles null relations', () => {
