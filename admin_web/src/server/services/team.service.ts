@@ -684,7 +684,14 @@ export async function removeMember(
   }
 
   await gqlWrite(
-    `mutation ServerRemoveMemberTx($orgId: UUID!, $uid: String!) @transaction {
+    `mutation ServerRemoveMemberTx($orgId: UUID!, $uid: String!, $actorUid: String!) @transaction {
+      projectMember_deleteMany(
+        where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
+      )
+      lead_updateMany(
+        where: { organizationId: { eq: $orgId }, assignedToUid: { eq: $uid } }
+        data: { assignedToUid: null, updatedByUid: $actorUid, updatedAt_expr: "request.time" }
+      )
       organizationMemberPermission_deleteMany(
         where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
       )
@@ -693,6 +700,7 @@ export async function removeMember(
     {
       orgId: organizationId,
       uid: targetUid,
+      actorUid: ctx.uid,
     },
   );
 

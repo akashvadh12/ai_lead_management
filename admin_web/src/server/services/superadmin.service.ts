@@ -756,7 +756,14 @@ export async function superadminManageUser(
 
   // remove_from_org
   await gqlWrite(
-    `mutation ServerSuperadminRemoveMemberTx($orgId: UUID!, $uid: String!) @transaction {
+    `mutation ServerSuperadminRemoveMemberTx($orgId: UUID!, $uid: String!, $actorUid: String!) @transaction {
+      projectMember_deleteMany(
+        where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
+      )
+      lead_updateMany(
+        where: { organizationId: { eq: $orgId }, assignedToUid: { eq: $uid } }
+        data: { assignedToUid: null, updatedByUid: $actorUid, updatedAt_expr: "request.time" }
+      )
       organizationMemberPermission_deleteMany(
         where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
       )
@@ -765,6 +772,7 @@ export async function superadminManageUser(
     {
       orgId: input.organizationId,
       uid: targetUid,
+      actorUid: ctx.uid,
     },
   );
   return { uid: targetUid, organizationId: input.organizationId, removed: true };
