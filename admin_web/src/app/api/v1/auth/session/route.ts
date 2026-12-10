@@ -25,15 +25,25 @@ export const POST = withApiRoute(async (req, _ctx, requestId) => {
   await ensureUserProfileRow(decoded.uid, { email: decoded.email, name: decoded.name });
 
   let sessionCookie: string;
-  if (process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === 'true') {
-    // Firebase Auth emulator mints unsigned/emulator tokens cleanly with createSessionCookie
+  let maxAgeSec = Math.floor(SESSION_EXPIRES_IN_MS / 1000);
+  try {
     sessionCookie = await adminAuth.createSessionCookie(body.idToken, {
       expiresIn: SESSION_EXPIRES_IN_MS,
     });
-  } else {
-    sessionCookie = await adminAuth.createSessionCookie(body.idToken, {
-      expiresIn: SESSION_EXPIRES_IN_MS,
-    });
+  } catch (err) {
+    // In local dev with gcloud user ADC (authorized_user) instead of a service
+    // account key, Identity Toolkit rejects createSessionCookie. Fall back to
+    // storing the verified ID token itself (1h TTL) in non-production only.
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn(
+        'createSessionCookie failed in dev (likely user ADC without service account); falling back to verified ID token cookie.',
+        (err as { message?: string })?.message ?? err,
+      );
+      sessionCookie = body.idToken;
+      maxAgeSec = 60 * 60;
+    } else {
+      throw err;
+    }
   }
 
   const res = ok(
@@ -49,7 +59,7 @@ export const POST = withApiRoute(async (req, _ctx, requestId) => {
     secure: process.env.NODE_ENV === 'production' && req.nextUrl.protocol === 'https:',
     sameSite: 'lax',
     path: '/',
-    maxAge: Math.floor(SESSION_EXPIRES_IN_MS / 1000),
+    maxAge: maxAgeSec,
   });
   return res;
 });

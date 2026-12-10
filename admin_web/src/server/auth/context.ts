@@ -83,6 +83,14 @@ export async function getAuthContextFromRequest(
     const decoded = await adminAuth.verifySessionCookie(sessionCookie, Boolean(opts.checkRevoked));
     return toAuthContext(decoded, 'session_cookie');
   } catch (error) {
+    if (process.env.NODE_ENV !== 'production') {
+      try {
+        const decoded = await adminAuth.verifyIdToken(sessionCookie, Boolean(opts.checkRevoked));
+        return toAuthContext(decoded, 'session_cookie');
+      } catch {
+        // Fall through to standard session cookie error handling
+      }
+    }
     console.warn('Firebase session cookie verification failed', {
       projectId: adminAuth.app.options.projectId,
       code: (error as { code?: string })?.code,
@@ -99,6 +107,14 @@ export async function getAuthContextFromCookies(): Promise<AuthContext | null> {
     const decoded = await adminAuth.verifySessionCookie(sessionCookie, true);
     return toAuthContext(decoded, 'session_cookie');
   } catch {
+    if (process.env.NODE_ENV !== 'production') {
+      try {
+        const decoded = await adminAuth.verifyIdToken(sessionCookie);
+        return toAuthContext(decoded, 'session_cookie');
+      } catch {
+        return null;
+      }
+    }
     return null;
   }
 }
