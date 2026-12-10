@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/app_config.dart';
+import '../../../shared/widgets/common.dart';
 
 /// Shown when Firebase has not been configured for this build yet
 /// (placeholder `lib/firebase_options.dart`, or initialisation failed).
@@ -57,8 +58,7 @@ class SetupRequiredScreen extends StatelessWidget {
                                 onPressed: () {
                                   final command = step.$2.split('\n').last;
                                   Clipboard.setData(ClipboardData(text: command));
-                                  ScaffoldMessenger.of(context)
-                                      .showSnackBar(SnackBar(content: Text('Copied: $command')));
+                                  showSnack(context, 'Copied: $command');
                                 },
                               )
                             : null,

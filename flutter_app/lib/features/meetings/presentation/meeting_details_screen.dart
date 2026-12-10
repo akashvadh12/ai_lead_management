@@ -77,8 +77,47 @@ class _MeetingViewState extends State<_MeetingView> {
   MeetingLanguage? _transcribing;
   MeetingLanguage? _viewLanguage;
   bool _linking = false;
+  String? _lastNotifiedStatusKey;
 
   Meeting get m => widget.meeting;
+
+  @override
+  void initState() {
+    super.initState();
+    _notifyStatusIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MeetingView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _notifyStatusIfNeeded();
+  }
+
+  void _notifyStatusIfNeeded() {
+    final processing = _retrying != null || (m.status == MeetingStatus.processing && !m.isStale());
+    if (m.isReady || processing) return;
+    if (m.source.isAudio && m.isAudioOnly) return;
+
+    final stale = m.isStale();
+    final key = '${m.id}:${m.status.name}:$stale:${m.errorMessage}';
+    if (_lastNotifiedStatusKey == key) return;
+    _lastNotifiedStatusKey = key;
+
+    final message = stale
+        ? (m.source.isAudio
+            ? 'Transcription was interrupted. Transcribe again to finish.'
+            : 'Processing was interrupted. Try again to finish the analysis.')
+        : (m.errorMessage.isNotEmpty
+            ? m.errorMessage
+            : (m.source.isAudio
+                ? 'This meeting could not be transcribed.'
+                : 'This meeting could not be analysed.'));
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showSnack(context, message, type: stale ? SnackType.warning : SnackType.error);
+    });
+  }
 
   ({String orgId, String uid, String name}) _who() {
     final org = context.read<OrganizationCubit>().state;
@@ -494,17 +533,6 @@ class _MeetingViewState extends State<_MeetingView> {
               durationSeconds: m.durationSeconds,
             ),
             const SizedBox(height: 16),
-            if (!m.isAudioOnly) ...[
-              InfoBanner(
-                color: m.isStale() ? AppPalette.gold : theme.colorScheme.error,
-                icon: m.isStale() ? Icons.pause_circle_outline : Icons.error_outline,
-                title: m.isStale() ? 'Transcription was interrupted' : 'This meeting could not be transcribed',
-                message: m.isStale()
-                    ? 'The app was closed before AI finished. Transcribe again to finish.'
-                    : (m.errorMessage.isEmpty ? 'Something went wrong while transcribing.' : m.errorMessage),
-              ),
-              const SizedBox(height: 16),
-            ],
             if (canEdit)
               FilledButton.icon(
                 key: const Key('transcribe-with-agent'),
@@ -519,15 +547,6 @@ class _MeetingViewState extends State<_MeetingView> {
               textAlign: TextAlign.center,
             ),
           ] else ...[
-            InfoBanner(
-              color: m.isStale() ? AppPalette.gold : theme.colorScheme.error,
-              icon: m.isStale() ? Icons.pause_circle_outline : Icons.error_outline,
-              title: m.isStale() ? 'Processing was interrupted' : 'This meeting could not be analysed',
-              message: m.isStale()
-                  ? 'The app was closed before AI finished. Try again to finish the analysis.'
-                  : (m.errorMessage.isEmpty ? 'Something went wrong while analysing.' : m.errorMessage),
-            ),
-            const SizedBox(height: 16),
             if (canEdit)
               FilledButton.icon(onPressed: _retryText, icon: const Icon(Icons.refresh), label: const Text('Try again')),
           ],
