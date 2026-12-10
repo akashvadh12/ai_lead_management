@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { PageLoader } from '@/components/ui/page-loader';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
 import { useOrg } from '@/features/organizations/useOrg';
@@ -84,6 +85,7 @@ export function ProjectsPage() {
   const { toast } = useToast();
 
   const [projects, setProjects] = useState<ProjectRow[]>([]);
+  const [loading, setLoading] = useState(true);
   const [leads, setLeads] = useState<LeadOption[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -96,8 +98,10 @@ export function ProjectsPage() {
   const loadProjects = useCallback(async () => {
     if (!activeOrgId || !user) {
       setProjects([]);
+      setLoading(false);
       return;
     }
+    setLoading(true);
     try {
       const res = await apiGet<{ items: ProjectRow[] }>(
         `/organizations/${activeOrgId}/projects?limit=200`,
@@ -105,6 +109,8 @@ export function ProjectsPage() {
       setProjects(res.items ?? []);
     } catch {
       setProjects([]);
+    } finally {
+      setLoading(false);
     }
   }, [activeOrgId, user]);
 
@@ -248,6 +254,9 @@ export function ProjectsPage() {
         )}
       </div>
 
+      {loading && projects.length === 0 ? (
+        <PageLoader sublabel="Loading organization projects" />
+      ) : (
       <Card>
         <CardHeader>
           <CardTitle>Projects ({filtered.length})</CardTitle>
@@ -323,6 +332,7 @@ export function ProjectsPage() {
           </table>
         </CardContent>
       </Card>
+      )}
 
       <Modal
         open={modalOpen}

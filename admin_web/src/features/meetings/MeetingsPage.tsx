@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
 import { Drawer } from '@/components/ui/modal';
+import { PageLoader } from '@/components/ui/page-loader';
 import { useAuth } from '@/features/auth/useAuth';
 import { SessionPanel } from '@/features/briefly/SessionPanel';
 import { useOrg } from '@/features/organizations/useOrg';
@@ -27,6 +28,7 @@ export function MeetingsPage() {
   const pathname = usePathname() || '/meetings';
 
   const [meetings, setMeetings] = useState<MeetingDetailModel[]>([]);
+  const [loading, setLoading] = useState(true);
   const [projectTeams, setProjectTeams] = useState<Record<string, string[]>>({});
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -39,8 +41,10 @@ export function MeetingsPage() {
     if (!activeOrgId || !user) {
       setMeetings([]);
       setSelected(null);
+      setLoading(false);
       return;
     }
+    setLoading(true);
     try {
       const res = await apiGet<{ items: MeetingDetailModel[] }>(
         `/organizations/${activeOrgId}/meetings?limit=200`,
@@ -55,6 +59,8 @@ export function MeetingsPage() {
     } catch {
       setMeetings([]);
       setSelected(null);
+    } finally {
+      setLoading(false);
     }
   }, [activeOrgId, user, canViewAll, searchParams]);
 
@@ -155,6 +161,9 @@ export function MeetingsPage() {
         )}
       </div>
 
+      {loading && meetings.length === 0 ? (
+        <PageLoader sublabel="Loading recorded sessions and transcripts" />
+      ) : (
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -225,6 +234,7 @@ export function MeetingsPage() {
           </table>
         </CardContent>
       </Card>
+      )}
 
       <AudioRecorderModal open={captureOpen} onClose={closeModal} />
       <Drawer

@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { AppConfig } from '@/app/config';
 import { useTheme } from '@/app/theme';
@@ -40,6 +40,7 @@ import { Modal } from '@/components/ui/modal';
 import { useAuth } from '@/features/auth/useAuth';
 import { NoOrganizationView } from '@/features/organizations/NoOrganizationView';
 import { useOrg } from '@/features/organizations/useOrg';
+import { prefetchApiGet } from '@/lib/api/client';
 import { brieflyApi } from '@/lib/briefly/api';
 import { formatDate } from '@/lib/formatters';
 import { ROLE_LABELS, type AppPermission } from '@/lib/permissions';
@@ -111,6 +112,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
   const headerControlsRef = useRef<HTMLDivElement | null>(null);
+  const desktopNavRef = useRef<HTMLElement | null>(null);
+  const desktopNavLinksRef = useRef<Record<string, HTMLAnchorElement | null>>({});
+  const [navPill, setNavPill] = useState<{ top: number; height: number; ready: boolean }>({
+    top: 0,
+    height: 0,
+    ready: false,
+  });
 
   useEffect(() => {
     try {
@@ -205,6 +213,66 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const adminItems = useMemo(() => navItems.filter((i) => i.group === 'admin'), [navItems]);
   const platformItems = useMemo(() => navItems.filter((i) => i.group === 'platform'), [navItems]);
 
+  const activeNavTo = useMemo(() => navItems.find((i) => isActive(pathname, i))?.to ?? null, [navItems, pathname]);
+
+  const measureNavPill = useCallback(() => {
+    const navEl = desktopNavRef.current;
+    const activeEl = activeNavTo ? desktopNavLinksRef.current[activeNavTo] : null;
+    if (!navEl || !activeEl) {
+      setNavPill((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+      return;
+    }
+    const navRect = navEl.getBoundingClientRect();
+    const linkRect = activeEl.getBoundingClientRect();
+    setNavPill({
+      top: linkRect.top - navRect.top + navEl.scrollTop,
+      height: linkRect.height,
+      ready: true,
+    });
+  }, [activeNavTo]);
+
+  useLayoutEffect(() => {
+    measureNavPill();
+    const navEl = desktopNavRef.current;
+    if (!navEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measureNavPill());
+    ro.observe(navEl);
+    return () => ro.disconnect();
+  }, [measureNavPill, collapsed, inSuperadminMode]);
+
+  const prefetchTab = useCallback(
+    (to: string) => {
+      if (to === '/admin') {
+        prefetchApiGet('/superadmin/overview');
+      } else if (to === '/admin/organizations') {
+        prefetchApiGet('/superadmin/organizations?limit=200');
+      } else if (to === '/admin/users') {
+        prefetchApiGet('/superadmin/users?limit=200');
+        prefetchApiGet('/superadmin/organizations?limit=200');
+      } else if (to === '/admin/access') {
+        prefetchApiGet('/superadmin/organizations?limit=200');
+        prefetchApiGet('/superadmin/users?limit=200');
+      } else if (to === '/admin/recordings') {
+        prefetchApiGet('/superadmin/meetings?limit=200');
+        prefetchApiGet('/superadmin/organizations?limit=200');
+      } else if (to === '/admin/activity') {
+        prefetchApiGet('/superadmin/activity?limit=150');
+        prefetchApiGet('/superadmin/organizations?limit=200');
+      } else if (activeOrgId) {
+        if (to === '/') prefetchApiGet(`/organizations/${activeOrgId}/dashboard`);
+        else if (to === '/projects') prefetchApiGet(`/organizations/${activeOrgId}/projects?limit=200`);
+        else if (to === '/meetings') prefetchApiGet(`/organizations/${activeOrgId}/meetings?limit=200`);
+        else if (to === '/plans') {
+          prefetchApiGet(`/organizations/${activeOrgId}/plans`);
+          prefetchApiGet(`/organizations/${activeOrgId}/notifications`);
+        } else if (to === '/leads') prefetchApiGet(`/organizations/${activeOrgId}/leads?limit=200`);
+        else if (to === '/team') prefetchApiGet(`/organizations/${activeOrgId}/members`);
+        else if (to === '/activity') prefetchApiGet(`/organizations/${activeOrgId}/activity?limit=150`);
+      }
+    },
+    [activeOrgId],
+  );
+
   const filteredCmdItems = useMemo(() => {
     const q = cmdQuery.trim().toLowerCase();
     const extra = inSuperadminMode
@@ -257,7 +325,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     }
   }
 
-  function renderNavGroup(label: string, items: NavItem[], showLabels: boolean) {
+  function renderNavGroup(label: string, items: NavItem[], showLabels: boolean, registerDesktopRefs = false) {
     if (!items.length) return null;
     return (
       <div className="space-y-1">
@@ -273,15 +341,26 @@ export function AdminShell({ children }: { children: ReactNode }) {
           return (
             <Link
               key={item.to}
+              ref={
+                registerDesktopRefs
+                  ? (el) => {
+                      desktopNavLinksRef.current[item.to] = el;
+                    }
+                  : undefined
+              }
               href={item.to}
+              onMouseEnter={() => prefetchTab(item.to)}
+              onFocus={() => prefetchTab(item.to)}
               title={!showLabels ? item.label : undefined}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition-colors',
+                'relative z-10 flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition-colors duration-200',
                 !showLabels && 'justify-center px-0',
                 active
-                  ? 'bg-[#2563eb]/10 text-[#2563eb] dark:bg-[#3b82f6]/15 dark:text-[#60a5fa]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]',
+                  ? registerDesktopRefs
+                    ? 'text-[#2563eb] dark:text-[#60a5fa]'
+                    : 'bg-[#2563eb]/10 text-[#2563eb] dark:bg-[#3b82f6]/15 dark:text-[#60a5fa]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]/70 hover:text-[var(--text-primary)]',
               )}
             >
               <Icon className="h-4 w-4 shrink-0" />
@@ -341,13 +420,28 @@ export function AdminShell({ children }: { children: ReactNode }) {
           )}
         </div>
 
-        <nav className="flex-1 space-y-3 overflow-y-auto px-2.5 py-3">
+        <nav ref={desktopNavRef} className="relative flex-1 space-y-3 overflow-y-auto px-2.5 py-3">
+          {/* Smooth sliding active sidebar highlight */}
+          <span
+            aria-hidden="true"
+            className={cn(
+              'pointer-events-none absolute right-2.5 left-2.5 z-0 rounded-xl bg-[#2563eb]/12 will-change-transform dark:bg-[#3b82f6]/18',
+              navPill.ready
+                ? 'opacity-100 transition-[transform,height,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+                : 'opacity-0',
+            )}
+            style={{
+              top: 0,
+              transform: `translate3d(0, ${navPill.top}px, 0)`,
+              height: `${navPill.height}px`,
+            }}
+          />
           {inSuperadminMode ? (
-            renderNavGroup('Platform', platformItems, !collapsed)
+            renderNavGroup('Platform', platformItems, !collapsed, true)
           ) : (
             <>
-              {renderNavGroup('Workspace', workspaceItems, !collapsed)}
-              {renderNavGroup('Administration', adminItems, !collapsed)}
+              {renderNavGroup('Workspace', workspaceItems, !collapsed, true)}
+              {renderNavGroup('Administration', adminItems, !collapsed, true)}
             </>
           )}
         </nav>

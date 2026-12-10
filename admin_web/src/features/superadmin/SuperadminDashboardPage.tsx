@@ -20,6 +20,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageLoader } from '@/components/ui/page-loader';
 import { useToast } from '@/components/ui/toast';
 import { useOrg } from '@/features/organizations/useOrg';
 import { apiGet } from '@/lib/api/client';
@@ -159,6 +160,10 @@ export function SuperadminDashboardPage() {
         </div>
       </div>
 
+      {loading && !data ? (
+        <PageLoader sublabel="Loading platform overview across organizations" />
+      ) : (
+        <>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {kpis.map((k) => {
           const Icon = k.icon;
@@ -280,6 +285,8 @@ export function SuperadminDashboardPage() {
           </CardContent>
         </Card>
       </div>
+        </>
+      )}
     </div>
   );
 }

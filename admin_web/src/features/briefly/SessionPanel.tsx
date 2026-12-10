@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Select } from '@/components/ui/input';
+import { SlidingTabs } from '@/components/ui/sliding-tabs';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
 import { escapeHtml } from '@/features/meetings/MeetingStudioDrawer';
@@ -429,29 +430,16 @@ export function SessionPanel({
         </div>
       ) : null}
 
-      <div className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 text-[13px]">
-        {(
-          [
-            { id: 'analysis', label: 'Insights' },
-            { id: 'transcript', label: 'Transcript' },
-            { id: 'voice', label: 'Voice & Tone' },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={cn(
-              'cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
-              tab === t.id
-                ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <SlidingTabs
+        ariaLabel="Session views"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: 'analysis', label: 'Insights' },
+          { id: 'transcript', label: 'Transcript' },
+          { id: 'voice', label: 'Voice & Tone' },
+        ]}
+      />
 
       {tab === 'analysis' ? (
         session.analysis ? (

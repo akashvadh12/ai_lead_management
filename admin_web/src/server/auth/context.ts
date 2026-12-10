@@ -130,7 +130,24 @@ export async function requireAuth(
   return ctx;
 }
 
+const SUPERADMIN_CACHE_TTL_MS = 15_000;
+const superadminCache = new Map<string, { allowed: boolean; expiresAt: number }>();
+
+export function invalidateSuperadminCache(uid?: string): void {
+  if (uid) superadminCache.delete(uid);
+  else superadminCache.clear();
+}
+
 export async function requireSuperadmin(ctx: AuthContext): Promise<AuthContext> {
+  const now = Date.now();
+  const cached = superadminCache.get(ctx.uid);
+  if (cached && now < cached.expiresAt) {
+    if (!cached.allowed) {
+      throw new ApiError(403, 'FORBIDDEN', 'Superadmin privileges are required.');
+    }
+    return { ...ctx, superadmin: true };
+  }
+
   const res = await gqlRead<{
     userProfile: { isPlatformAdmin: boolean; status: string } | null;
   }>(
@@ -143,11 +160,14 @@ export async function requireSuperadmin(ctx: AuthContext): Promise<AuthContext> 
     { uid: ctx.uid },
   );
   if (res.userProfile) {
-    if (!res.userProfile.isPlatformAdmin || res.userProfile.status !== 'active') {
+    const allowed = Boolean(res.userProfile.isPlatformAdmin && res.userProfile.status === 'active');
+    superadminCache.set(ctx.uid, { allowed, expiresAt: now + SUPERADMIN_CACHE_TTL_MS });
+    if (!allowed) {
       throw new ApiError(403, 'FORBIDDEN', 'Superadmin privileges are required.');
     }
     return { ...ctx, superadmin: true };
   }
+  superadminCache.set(ctx.uid, { allowed: ctx.superadmin, expiresAt: now + SUPERADMIN_CACHE_TTL_MS });
   if (!ctx.superadmin) {
     throw new ApiError(403, 'FORBIDDEN', 'Superadmin privileges are required.');
   }

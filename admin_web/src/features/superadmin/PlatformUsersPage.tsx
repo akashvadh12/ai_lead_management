@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select } from '@/components/ui/input';
 import { Drawer, Modal } from '@/components/ui/modal';
+import { PageLoader } from '@/components/ui/page-loader';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
 import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
@@ -180,6 +181,9 @@ export function PlatformUsersPage() {
         )}
       </div>
 
+      {loading && users.length === 0 ? (
+        <PageLoader sublabel="Loading platform users and roles" />
+      ) : (
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -266,6 +270,7 @@ export function PlatformUsersPage() {
           </table>
         </CardContent>
       </Card>
+      )}
 
       <Drawer
         open={Boolean(selected)}

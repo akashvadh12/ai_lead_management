@@ -210,14 +210,15 @@ export async function transcribeMeeting(
     throw new ApiError(400, 'BAD_REQUEST', 'Recording path does not belong to this session.');
   }
 
+  const audioStoragePath = meeting.audioStoragePath;
   const requestedPrimary = (input.language ?? meeting.language ?? 'auto') as MeetingLanguage;
   const requestedExtras = (input.languages ?? []) as Array<'en' | 'hi' | 'hinglish'>;
 
-  try {
+  const runWork = async () => {
     // Update status, download audio, and load project context concurrently.
     const [, { buffer, contentType }, project] = await Promise.all([
       setStatus(meetingId, 'transcribing', '', ctx.uid),
-      downloadStorageObject(meeting.audioStoragePath),
+      downloadStorageObject(audioStoragePath),
       input.analyze ? loadProjectContext(organizationId, meeting.projectId) : Promise.resolve(null),
     ]);
     const mimeType = (meeting.audioMimeType || contentType || 'audio/webm').split(';')[0]!.trim() || 'audio/webm';

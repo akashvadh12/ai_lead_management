@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
+import { PageLoader } from '@/components/ui/page-loader';
 import { useToast } from '@/components/ui/toast';
 import { apiGet } from '@/lib/api/client';
 import { formatDate } from '@/lib/formatters';
@@ -117,6 +118,9 @@ export function PlatformActivityPage() {
         )}
       </div>
 
+      {loading && items.length === 0 ? (
+        <PageLoader sublabel="Loading cross-organization audit trail" />
+      ) : (
       <Card>
         <CardHeader>
           <CardTitle>Recent Events ({items.length})</CardTitle>
@@ -144,6 +148,7 @@ export function PlatformActivityPage() {
           )}
         </CardContent>
       </Card>
+      )}
     </div>
   );
 }

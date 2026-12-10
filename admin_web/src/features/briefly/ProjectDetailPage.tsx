@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { SlidingTabs } from '@/components/ui/sliding-tabs';
 import { useToast } from '@/components/ui/toast';
 import { AudioRecorderModal } from '@/features/meetings/AudioRecorderModal';
 import type { OrgMemberDoc } from '@/features/organizations/types';
@@ -493,30 +494,17 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         <StatCard highlight label="Plan versions" value={plans.length} icon={<ClipboardList className="h-4 w-4" />} />
       </div>
 
-      <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 text-[13px]">
-        {(
-          [
-            { id: 'sessions', label: `Sessions (${sessions.length})` },
-            { id: 'plans', label: `Plans (${plans.length})` },
-            { id: 'overview', label: 'Overview & Specs' },
-            { id: 'team', label: `Team (${team.length})` },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={cn(
-              'cursor-pointer rounded-lg px-4 py-1.5 font-medium transition-colors',
-              tab === t.id
-                ? 'bg-[#2563eb] text-white'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <SlidingTabs
+        ariaLabel="Project sections"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: 'sessions', label: 'Sessions', badge: sessions.length },
+          { id: 'plans', label: 'Plans', badge: plans.length },
+          { id: 'overview', label: 'Overview & Specs' },
+          { id: 'team', label: 'Team', badge: team.length },
+        ]}
+      />
 
       {tab === 'sessions' && (
         <div className="grid gap-5 xl:grid-cols-[320px_1fr]">

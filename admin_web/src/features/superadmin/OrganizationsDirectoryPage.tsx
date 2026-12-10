@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { PageLoader } from '@/components/ui/page-loader';
 import { useToast } from '@/components/ui/toast';
 import { useOrg } from '@/features/organizations/useOrg';
 import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
@@ -187,6 +188,9 @@ export function OrganizationsDirectoryPage() {
         )}
       </div>
 
+      {loading && orgs.length === 0 ? (
+        <PageLoader sublabel="Loading organizations directory" />
+      ) : (
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -265,6 +269,7 @@ export function OrganizationsDirectoryPage() {
           </table>
         </CardContent>
       </Card>
+      )}
 
       <Modal
         open={modalOpen}

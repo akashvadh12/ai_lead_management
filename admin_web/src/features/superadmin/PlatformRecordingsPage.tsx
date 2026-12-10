@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { PageLoader } from '@/components/ui/page-loader';
 import { useToast } from '@/components/ui/toast';
 import { AudioRecorderModal } from '@/features/meetings/AudioRecorderModal';
 import { MeetingStudioDrawer, type MeetingDetailModel } from '@/features/meetings/MeetingStudioDrawer';
@@ -139,6 +140,9 @@ export function PlatformRecordingsPage() {
         )}
       </div>
 
+      {loading && meetings.length === 0 ? (
+        <PageLoader sublabel="Loading platform recordings and transcripts" />
+      ) : (
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -211,6 +215,7 @@ export function PlatformRecordingsPage() {
           </table>
         </CardContent>
       </Card>
+      )}
 
       <Modal
         open={pickOrgOpen}

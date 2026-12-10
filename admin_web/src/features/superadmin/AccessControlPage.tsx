@@ -19,6 +19,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select } from '@/components/ui/input';
+import { PageLoader } from '@/components/ui/page-loader';
+import { SlidingTabs } from '@/components/ui/sliding-tabs';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
 import { apiGet, apiPatch } from '@/lib/api/client';
@@ -316,44 +318,20 @@ export function AccessControlPage() {
       </div>
 
       {/* Mode tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] pb-3">
-        <button
-          type="button"
-          onClick={() => setTab('roles')}
-          className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-colors ${
-            tab === 'roles'
-              ? 'bg-[#2563eb] text-white'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <Shield className="h-4 w-4" />
-          Organization Role Matrix
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('members')}
-          className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-colors ${
-            tab === 'members'
-              ? 'bg-[#2563eb] text-white'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <Users className="h-4 w-4" />
-          Per-User Overrides
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('admins')}
-          className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-colors ${
-            tab === 'admins'
-              ? 'bg-[#2563eb] text-white'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          <Crown className="h-4 w-4" />
-          Platform Superadmins ({superadminCount})
-        </button>
-      </div>
+      <SlidingTabs
+        ariaLabel="Access control sections"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: 'roles', label: 'Organization Role Matrix', icon: <Shield className="h-3.5 w-3.5" /> },
+          { id: 'members', label: 'Per-User Overrides', icon: <Users className="h-3.5 w-3.5" /> },
+          { id: 'admins', label: 'Platform Superadmins', icon: <Crown className="h-3.5 w-3.5" />, badge: superadminCount },
+        ]}
+      />
+
+      {loading && !access && platformUsers.length === 0 ? (
+        <PageLoader sublabel="Loading organizations, roles, and permissions" />
+      ) : null}
 
       {/* Organization selector for role / member tabs */}
       {tab !== 'admins' && (

@@ -15,6 +15,7 @@ import {
   formatDuration,
 } from '@/components/briefly/ui';
 import { Button } from '@/components/ui/button';
+import { PageLoader } from '@/components/ui/page-loader';
 import { useAuth } from '@/features/auth/useAuth';
 import { useOrg } from '@/features/organizations/useOrg';
 import { brieflyApi, type DashboardData } from '@/lib/briefly/api';
@@ -104,6 +105,10 @@ export function DashboardPage() {
         </div>
       )}
 
+      {loading && !data ? (
+        <PageLoader sublabel="Loading workspace metrics and recent sessions" />
+      ) : (
+        <>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Active projects"
@@ -302,6 +307,8 @@ export function DashboardPage() {
           </div>
         </Panel>
       </div>
+        </>
+      )}
     </div>
   );
 }

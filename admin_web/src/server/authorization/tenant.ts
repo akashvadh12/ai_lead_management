@@ -57,12 +57,34 @@ interface MemberOrgQueryResult {
   } | null;
 }
 
+const MEMBERSHIP_CACHE_TTL_MS = 10_000;
+const membershipCache = new Map<string, { value: VerifiedMemberContext; expiresAt: number }>();
+
+export function invalidateMembershipCache(organizationId?: string, uid?: string): void {
+  if (!organizationId) {
+    membershipCache.clear();
+    return;
+  }
+  for (const key of membershipCache.keys()) {
+    if (uid ? key === `${uid}:${organizationId}` : key.endsWith(`:${organizationId}`)) {
+      membershipCache.delete(key);
+    }
+  }
+}
+
 export async function requireOrgMembership(
   ctx: AuthContext,
   organizationId: string,
 ): Promise<VerifiedMemberContext> {
   if (!organizationId || !/^[0-9a-f-]{32,36}$/i.test(organizationId)) {
     throw new ApiError(400, 'BAD_REQUEST', 'Invalid organization ID.');
+  }
+
+  const cacheKey = `${ctx.uid}:${organizationId}`;
+  const now = Date.now();
+  const cached = membershipCache.get(cacheKey);
+  if (cached && now < cached.expiresAt) {
+    return cached.value;
   }
 
   const res = await gqlRead<MemberOrgQueryResult>(
@@ -119,7 +141,7 @@ export async function requireOrgMembership(
   const member = res.organizationMember;
   if (!member || member.status !== 'active') {
     if (isVerifiedSuperadmin) {
-      return {
+      const value: VerifiedMemberContext = {
         organizationId: res.organization.id,
         organizationName: res.organization.name,
         organizationStatus: res.organization.status,
@@ -128,6 +150,8 @@ export async function requireOrgMembership(
         permissions: [...ALL_PERMISSIONS],
         inspectingAsSuperadmin: true,
       };
+      membershipCache.set(cacheKey, { value, expiresAt: now + MEMBERSHIP_CACHE_TTL_MS });
+      return value;
     }
     throw new ApiError(403, 'FORBIDDEN', 'Active membership in this organization is required.');
   }
@@ -146,7 +170,7 @@ export async function requireOrgMembership(
             ),
           });
 
-  return {
+  const value: VerifiedMemberContext = {
     organizationId: res.organization.id,
     organizationName: res.organization.name,
     organizationStatus: res.organization.status,
@@ -155,6 +179,8 @@ export async function requireOrgMembership(
     permissions,
     inspectingAsSuperadmin: false,
   };
+  membershipCache.set(cacheKey, { value, expiresAt: now + MEMBERSHIP_CACHE_TTL_MS });
+  return value;
 }
 
 export async function requireOrgPermission(

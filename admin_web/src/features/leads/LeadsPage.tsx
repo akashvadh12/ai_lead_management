@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Drawer, Modal } from '@/components/ui/modal';
+import { PageLoader } from '@/components/ui/page-loader';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
 import type { OrgMemberDoc } from '@/features/organizations/types';
@@ -74,6 +75,7 @@ export function LeadsPage() {
   const pathname = usePathname() || '/leads';
 
   const [rows, setRows] = useState<LeadRow[]>([]);
+  const [loading, setLoading] = useState(true);
   const [members, setMembers] = useState<OrgMemberDoc[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -100,8 +102,10 @@ export function LeadsPage() {
       setRows([]);
       setSelectedLead(null);
       setNotes([]);
+      setLoading(false);
       return;
     }
+    setLoading(true);
     try {
       const res = await apiGet<{
         items: Array<{
@@ -147,6 +151,8 @@ export function LeadsPage() {
       setRows([]);
       setSelectedLead(null);
       setNotes([]);
+    } finally {
+      setLoading(false);
     }
   }, [activeOrgId, showArchived]);
 
@@ -415,6 +421,9 @@ export function LeadsPage() {
         )}
       </div>
 
+      {loading && rows.length === 0 ? (
+        <PageLoader sublabel="Loading leads and pipeline records" />
+      ) : (
       <Card>
         <CardHeader>
           <CardTitle>
@@ -498,6 +507,7 @@ export function LeadsPage() {
           </table>
         </CardContent>
       </Card>
+      )}
 
       <Modal
         open={modalOpen}

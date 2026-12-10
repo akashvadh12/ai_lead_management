@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { EmptyState, PageHeading, Panel, StatCard, StatusDot, formatDate } from '@/components/briefly/ui';
+import { PageLoader } from '@/components/ui/page-loader';
+import { SlidingTabs } from '@/components/ui/sliding-tabs';
 import { useOrg } from '@/features/organizations/useOrg';
 import { brieflyApi } from '@/lib/briefly/api';
 import { planStats, type ProjectPlanRecord } from '@/lib/plans/types';
@@ -87,23 +89,20 @@ export function PlansPage() {
         <StatCard highlight label="Unread in inbox" value={unread} icon={<Inbox className="h-4 w-4" />} />
       </div>
 
-      <div className="inline-flex rounded-full bg-[var(--bg-card)] p-1 text-[13px]">
-        {(['plans', 'inbox'] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => selectTab(t)}
-            className={cn(
-              'cursor-pointer rounded-full px-5 py-2 capitalize',
-              tab === t ? 'bg-[#2563eb] text-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
-            )}
-          >
-            {t === 'inbox' ? `Inbox${unread ? ` (${unread})` : ''}` : 'Plans'}
-          </button>
-        ))}
-      </div>
+      <SlidingTabs
+        ariaLabel="Plans and inbox"
+        variant="pill"
+        value={tab}
+        onChange={selectTab}
+        items={[
+          { id: 'plans', label: 'Plans', badge: plans.length },
+          { id: 'inbox', label: 'Inbox', badge: unread > 0 ? unread : undefined },
+        ]}
+      />
 
-      {tab === 'plans' ? (
+      {loading && plans.length === 0 && inbox.length === 0 ? (
+        <PageLoader sublabel="Fetching delivery plans and inbox updates" />
+      ) : tab === 'plans' ? (
         <Panel className="overflow-x-auto">
           <table className="w-full text-left text-[13px]">
             <thead className="text-[12px] text-[var(--text-muted)]">
