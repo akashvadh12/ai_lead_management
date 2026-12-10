@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../app/theme/app_palette.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/plan_repository.dart';
@@ -78,9 +80,11 @@ class PlanDetailScreen extends StatelessWidget {
         ],
       ),
     );
+    final text = message.text;
+    message.dispose();
     if (ok != true || !context.mounted) return;
     try {
-      final n = await context.read<PlanDetailCubit>().send(message: message.text);
+      final n = await context.read<PlanDetailCubit>().send(message: text);
       if (context.mounted) showSnack(context, 'Sent to $n member(s)');
     } catch (e) {
       if (context.mounted) showSnack(context, describeError(e), isError: true);
@@ -93,17 +97,18 @@ class _PlanBody extends StatelessWidget {
   final ProjectPlan plan;
 
   Color _priority(BuildContext context, String p) => switch (p) {
-        'high' => Colors.red,
-        'low' => Colors.green,
-        _ => Colors.orange,
+        'high' => AppPalette.danger,
+        'low' => AppPalette.success,
+        _ => AppPalette.warning,
       };
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
+    return ContentWidth(
+      child: ListView(
+        padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 16, 16, 32)),
+        children: [
         Text(plan.title, style: theme.textTheme.titleLarge),
         const SizedBox(height: 6),
         Wrap(spacing: 8, runSpacing: 6, children: [
@@ -190,8 +195,9 @@ class _PlanBody extends StatelessWidget {
             ),
           ),
         ],
-        const SizedBox(height: 32),
+        const SizedBox(height: 16),
       ],
+    ),
     );
   }
 }

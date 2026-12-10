@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/activity_repository.dart';
@@ -35,6 +36,7 @@ class ActivityScreen extends StatelessWidget {
                 ? const EmptyState(icon: Icons.history, title: 'No activity yet', message: 'Changes to leads, projects and members appear here.')
                 : ContentWidth(
                     child: ListView.separated(
+                      padding: scrollPadding(context, const EdgeInsets.symmetric(vertical: 8)),
                       itemCount: logs.length,
                       separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (_, i) => ActivityTile(log: logs[i]),
