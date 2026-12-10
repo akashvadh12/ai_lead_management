@@ -191,6 +191,15 @@ export async function deleteStorageObject(storagePath: string): Promise<void> {
   await getDefaultBucket().file(storagePath).delete({ ignoreNotFound: true });
 }
 
+export async function deleteStoragePrefix(prefix: string): Promise<void> {
+  const normalized = prefix.replace(/^\/+/, '');
+  if (!normalized || normalized.includes('..')) return;
+  await getDefaultBucket().deleteFiles({
+    prefix: normalized.endsWith('/') ? normalized : `${normalized}/`,
+    force: true,
+  });
+}
+
 export async function downloadStorageObject(storagePath: string): Promise<{ buffer: Buffer; contentType: string }> {
   const file = getDefaultBucket().file(storagePath);
   const [[buffer], [meta]] = await Promise.all([file.download(), file.getMetadata()]);

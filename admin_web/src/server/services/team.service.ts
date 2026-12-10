@@ -14,6 +14,7 @@ import { requireOrgPermission } from '../authorization/tenant.ts';
 import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { dcUuidSchema } from '../http/validation.ts';
+import { removeMemberArchive, syncTeamArchive } from '../storage/archive.ts';
 import { recordActivity } from './activity.service.ts';
 import {
   hydrateInvitationDto,
@@ -298,6 +299,8 @@ export async function inviteMember(
     summary: `${ctx.name} invited ${email} as ${input.role}`,
   });
 
+  await syncTeamArchive(organizationId);
+
   return { invitationId, email, role: input.role, expiresAt };
 }
 
@@ -337,6 +340,8 @@ export async function revokeInvitation(
     actorUid: ctx.uid,
     summary: `${ctx.name} revoked the invitation for ${res.invitation.email}`,
   });
+
+  await syncTeamArchive(organizationId);
 
   return { revoked: true };
 }
@@ -497,6 +502,8 @@ export async function acceptInvitation(ctx: AuthContext, invitationId: string) {
     summary: `${ctx.name} joined as ${inv.role}`,
   });
 
+  await syncTeamArchive(inv.organizationId);
+
   return { organizationId: inv.organizationId, role: inv.role };
 }
 
@@ -533,6 +540,8 @@ export async function declineInvitation(ctx: AuthContext, invitationId: string) 
     actorUid: ctx.uid,
     summary: `${ctx.name} declined the invitation`,
   });
+
+  await syncTeamArchive(inv.organizationId);
 
   return { declined: true };
 }
@@ -644,6 +653,8 @@ export async function updateMemberRoleOrStatus(
     });
   }
 
+  await syncTeamArchive(organizationId);
+
   return { userId: targetUid, role: nextRole, status: nextStatus, permissions: activePerms };
 }
 
@@ -714,6 +725,8 @@ export async function removeMember(
     actorUid: ctx.uid,
     summary: `${ctx.name} removed ${targetName}`,
   });
+
+  await removeMemberArchive(organizationId, { uid: targetUid, name: targetName });
 
   return { removed: true };
 }

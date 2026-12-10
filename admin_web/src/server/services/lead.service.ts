@@ -4,6 +4,7 @@ import type { AuthContext } from '../auth/context.ts';
 import { requireOrgPermission } from '../authorization/tenant.ts';
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
+import { deleteClientArchive, syncClientArchive } from '../storage/archive.ts';
 import { recordActivity } from './activity.service.ts';
 import {
   hydrateLeadDto,
@@ -237,6 +238,8 @@ export async function createLead(
     summary: `${ctx.name} created lead ${input.name}`,
   });
 
+  await syncClientArchive(organizationId, leadId);
+
   return getLeadDetail(ctx, organizationId, leadId);
 }
 
@@ -375,6 +378,8 @@ export async function updateLead(
     });
   }
 
+  await syncClientArchive(organizationId, leadId);
+
   return getLeadDetail(ctx, organizationId, leadId);
 }
 
@@ -421,6 +426,8 @@ export async function addLeadNote(
     summary: `${ctx.name} added a note on ${leadRes.lead.name}`,
   });
 
+  await syncClientArchive(organizationId, leadId);
+
   return { id: inserted.leadNote_insert.id, content: input.content };
 }
 
@@ -441,6 +448,7 @@ export async function deleteLeadNote(
     throw new ApiError(404, 'NOT_FOUND', 'Lead note not found.');
   }
   await gqlWrite(`mutation ServerDeleteNote($id: UUID!) { leadNote_delete(id: $id) }`, { id: noteId });
+  await syncClientArchive(organizationId, leadId);
   return { deleted: true };
 }
 
@@ -450,8 +458,8 @@ export async function deleteLeadCascade(
   leadId: string,
 ) {
   await requireOrgPermission(ctx, organizationId, 'leads.delete');
-  const res = await gqlRead<{ lead: { id: string; organizationId: string; name: string } | null }>(
-    `query CheckLeadDelete($id: UUID!) { lead(id: $id) { id organizationId name } }`,
+  const res = await gqlRead<{ lead: { id: string; organizationId: string; name: string; companyName: string } | null }>(
+    `query CheckLeadDelete($id: UUID!) { lead(id: $id) { id organizationId name companyName } }`,
     { id: leadId },
   );
   if (!res.lead || res.lead.organizationId !== organizationId) {
@@ -465,6 +473,8 @@ export async function deleteLeadCascade(
     }`,
     { leadId },
   );
+
+  await deleteClientArchive(organizationId, res.lead);
 
   await recordActivity(organizationId, {
     action: 'lead.deleted',

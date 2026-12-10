@@ -9,6 +9,11 @@ import { dcUuidSchema } from '../http/validation.ts';
 import { recordActivity } from './activity.service.ts';
 import { hydrateMeetingDto, type RawMeetingRow } from './hydration.ts';
 import {
+  deleteMeetingArchive,
+  resolveMeetingAudioUploadPath,
+  syncMeetingArchive,
+} from '../storage/archive.ts';
+import {
   createSignedDownloadUrlForPath,
   createSignedUploadUrlForPath,
   deleteStorageObject,
@@ -17,7 +22,7 @@ import {
 import {
   MAX_AUDIO_BYTES,
   assertValidRecordingUpload,
-  buildMeetingAudioPath,
+  isOrgMeetingAudioPath,
   sanitizeAudioFileName,
 } from '../storage/policy.ts';
 
@@ -316,6 +321,8 @@ export async function createMeeting(
     summary: `${ctx.name} created meeting "${input.title}"`,
   });
 
+  await syncMeetingArchive(organizationId, meetingId);
+
   return getMeetingDetail(ctx, organizationId, meetingId);
 }
 
@@ -473,6 +480,8 @@ export async function updateMeeting(
     );
   }
 
+  await syncMeetingArchive(organizationId, meetingId);
+
   return getMeetingDetail(ctx, organizationId, meetingId);
 }
 
@@ -495,6 +504,15 @@ export async function deleteMeeting(
     }`,
     { id: meetingId },
   );
+
+  await deleteMeetingArchive(organizationId, {
+    id: meetingId,
+    title: existing.title,
+    createdAt: existing.createdAt,
+    audioStoragePath: existing.audioStoragePath,
+    lead: existing.leadId ? { id: existing.leadId, name: existing.leadName || 'Client' } : null,
+    project: existing.projectId ? { id: existing.projectId, name: existing.projectName || 'Project' } : null,
+  });
 
   if (existing.audioStoragePath) {
     await deleteStorageObject(existing.audioStoragePath).catch(() => undefined);
@@ -526,7 +544,7 @@ export async function issueMeetingUploadUrl(
   assertValidRecordingUpload({ mimeType: input.mimeType, sizeBytes: input.sizeBytes });
   const normalizedMime = input.mimeType.split(';')[0]!.trim().toLowerCase();
   const safeName = sanitizeAudioFileName(input.fileName);
-  const storagePath = buildMeetingAudioPath(organizationId, meetingId, safeName);
+  const storagePath = await resolveMeetingAudioUploadPath(organizationId, meetingId, safeName);
 
   const signed = await createSignedUploadUrlForPath(storagePath, normalizedMime, origin);
   return {
@@ -546,8 +564,7 @@ export async function confirmMeetingRecording(
   await requireOrgPermission(ctx, organizationId, 'meetings.record');
   await getMeetingDetail(ctx, organizationId, meetingId);
 
-  const expectedPrefix = `organizations/${organizationId}/meetings/${meetingId}/`;
-  if (!input.storagePath.startsWith(expectedPrefix) || input.storagePath.includes('..')) {
+  if (!isOrgMeetingAudioPath(input.storagePath, organizationId, meetingId)) {
     throw new ApiError(400, 'BAD_REQUEST', 'Invalid recording storage path.');
   }
 
@@ -594,6 +611,8 @@ export async function confirmMeetingRecording(
       updatedByUid: ctx.uid,
     },
   );
+
+  await syncMeetingArchive(organizationId, meetingId);
 
   return getMeetingDetail(ctx, organizationId, meetingId);
 }

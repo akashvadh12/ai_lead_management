@@ -7,6 +7,7 @@ import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { dcUuidSchema } from '../http/validation.ts';
 import { generateProjectPlanServer } from '../ai/provider.ts';
+import { syncPlanArchive } from '../storage/archive.ts';
 import { normalizeProjectPlan } from '../../lib/plans/normalize.ts';
 import { renderPlanHtml, renderPlanText } from '../../lib/plans/render.ts';
 import type { ProjectPlanData, ProjectPlanRecord } from '../../lib/plans/types.ts';
@@ -376,6 +377,8 @@ export async function generateProjectPlan(
     summary: `${ctx.name} generated a project plan for ${project.name}`,
   });
 
+  await syncPlanArchive(organizationId, projectId, planId);
+
   return getPlan(ctx, organizationId, projectId, planId);
 }
 
@@ -417,6 +420,7 @@ export async function updatePlan(
       actorUid: ctx.uid,
       summary: `${ctx.name} edited the plan for ${project.name} (new version)`,
     });
+    await syncPlanArchive(organizationId, projectId, newId);
     return getPlan(ctx, organizationId, projectId, newId);
   }
 
@@ -426,6 +430,7 @@ export async function updatePlan(
     }`,
     { id: planId, status: input.status ?? undefined, title: input.title ?? undefined, uid: ctx.uid },
   );
+  await syncPlanArchive(organizationId, projectId, planId);
   return getPlan(ctx, organizationId, projectId, planId);
 }
 

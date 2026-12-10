@@ -1,13 +1,17 @@
 rules_version = '2';
 
-// Meeting audio lives under organizations/{orgId}/meetings/{meetingId}/{fileName}.
+// Files live in `resiliencesoft-briefly-ai.firebasestorage.app` under human-readable folders:
+//   <Org Name (id)>/organization.{json,md}
+//   <Org Name (id)>/team/<Member Name (uid)>/member.{json,md}
+//   <Org Name (id)>/clients/<Client Name (id)>/meetings/<YYYY-MM-DD - Title (id)>/audio/<file>
+//   <Org Name (id)>/projects/<Project Name (id)>/plans/<Title vN (id)>/plan.{md,html,json}
 //
-// All clients (web admin + Flutter) upload and download through short-lived,
-// server-issued GCS signed URLs from /api/v1 (.../recording/upload-url,
+// Firebase Console admins can browse and download everything directly.
+// All app clients (web admin + Flutter) upload and download audio through
+// short-lived, server-issued GCS signed URLs from /api/v1 (.../recording/upload-url,
 // .../recording/download-url). The API checks org membership and RBAC before
 // signing, and signed URLs bypass these rules. Direct Firebase Storage SDK
-// access is therefore denied for everyone, which closes the previous gap where
-// any signed-in user could read or overwrite another organization's audio.
+// access is therefore denied for end-user clients, preventing cross-org reads/writes.
 service firebase.storage {
   match /b/{bucket}/o {
     match /{allPaths=**} {

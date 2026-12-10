@@ -11,6 +11,7 @@ import {
 import { adminAuth, ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { dcUuidSchema } from '../http/validation.ts';
+import { syncOrganizationArchive, syncTeamArchive } from '../storage/archive.ts';
 import { recordActivity } from './activity.service.ts';
 import {
   hydrateMeetingDto,
@@ -368,6 +369,8 @@ export async function superadminCreateOrganization(
     summary: `Superadmin provisioned organization "${input.name}" (${input.plan})`,
   });
 
+  await Promise.all([syncOrganizationArchive(orgId), syncTeamArchive(orgId)]);
+
   return { organizationId: orgId, name: input.name, slug, plan: input.plan, status: input.status };
 }
 
@@ -407,6 +410,7 @@ export async function superadminUpdateOrganization(
     actorUid: ctx.uid,
     summary: `Superadmin updated organization settings`,
   });
+  await syncOrganizationArchive(organizationId);
   return { updated: true, organizationId };
 }
 

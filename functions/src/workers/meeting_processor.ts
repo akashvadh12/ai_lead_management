@@ -2,8 +2,13 @@ import { onTaskDispatched } from "firebase-functions/v2/tasks";
 import { logActivity } from "../lib/activity";
 import { decryptSecret } from "../lib/crypto";
 import { gqlRead, gqlWrite } from "../lib/dataconnect";
-import { storage } from "../lib/firebase";
-import { isOrgMeetingAudioPath, shouldSkipJobExecution, stripMarkdownCodeFences } from "../lib/job_logic";
+import { getDefaultBucket } from "../lib/firebase";
+import {
+  extractMeetingFolderFromAudioPath,
+  isOrgMeetingAudioPath,
+  shouldSkipJobExecution,
+  stripMarkdownCodeFences,
+} from "../lib/job_logic";
 import { ANALYSIS_SCHEMA, TRANSCRIPTION_SCHEMA, geminiGenerate, geminiKeyChain, normalizeGeminiModel } from "../lib/gemini";
 
 interface WorkerPayload {
@@ -172,7 +177,7 @@ export const processMeetingJob = onTaskDispatched(
         if (!isOrgMeetingAudioPath(meeting.audioStoragePath, meeting.organizationId, meeting.id)) {
           throw new Error("Recording path does not belong to this meeting.");
         }
-        const [audioBytes] = await storage.bucket().file(meeting.audioStoragePath).download();
+        const [audioBytes] = await getDefaultBucket().file(meeting.audioStoragePath).download();
         const mimeType = (meeting.audioMimeType || "audio/webm").split(";")[0]!;
         const tx = await geminiGenerate({
           keys: geminiKeys,
@@ -306,6 +311,45 @@ export const processMeetingJob = onTaskDispatched(
         actorUid: payload.triggeredBy,
         summary: `Completed AI transcription & analysis for "${meeting.title}"`,
       });
+
+      const meetingFolder = extractMeetingFolderFromAudioPath(meeting.audioStoragePath);
+      if (meetingFolder) {
+        try {
+          const bucket = getDefaultBucket();
+          const txText = `${meeting.title} (${transcriptLanguage})\n\n${transcriptObj.fullText}\n`;
+          const analysisMd = [
+            `# Meeting Analysis — ${meeting.title}`,
+            "",
+            String(analysisObj.summary || ""),
+          ].join("\n");
+          await Promise.all([
+            bucket.file(`${meetingFolder}/transcript.txt`).save(Buffer.from(txText, "utf8"), {
+              resumable: false,
+              metadata: { contentType: "text/plain; charset=utf-8" },
+            }),
+            bucket.file(`${meetingFolder}/transcript.json`).save(
+              Buffer.from(
+                `${JSON.stringify({ meetingId: meeting.id, language: transcriptLanguage, provider, model: txModel, transcript: transcriptObj }, null, 2)}\n`,
+                "utf8",
+              ),
+              { resumable: false, metadata: { contentType: "application/json; charset=utf-8" } },
+            ),
+            bucket.file(`${meetingFolder}/analysis.md`).save(Buffer.from(`${analysisMd}\n`, "utf8"), {
+              resumable: false,
+              metadata: { contentType: "text/markdown; charset=utf-8" },
+            }),
+            bucket.file(`${meetingFolder}/analysis.json`).save(
+              Buffer.from(
+                `${JSON.stringify({ meetingId: meeting.id, title: meeting.title, provider, transcriptionModel: txModel, analysisModel: axModel, analysis: analysisObj }, null, 2)}\n`,
+                "utf8",
+              ),
+              { resumable: false, metadata: { contentType: "application/json; charset=utf-8" } },
+            ),
+          ]);
+        } catch (archiveErr) {
+          console.warn("[meeting-processor] storage archive sync failed:", archiveErr);
+        }
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Meeting processing failed.";
       await gqlWrite(

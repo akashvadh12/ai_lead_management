@@ -11,6 +11,7 @@ import {
   transcribeBufferServer,
 } from '../ai/provider.ts';
 import { downloadStorageObject } from '../storage/gcs.ts';
+import { syncMeetingArchive } from '../storage/archive.ts';
 import { isOrgMeetingAudioPath } from '../storage/policy.ts';
 import type { MeetingLanguage, TranscriptData } from '../../lib/ai/types.ts';
 import { renderAnalysisText, textToHtml } from '../../lib/plans/render.ts';
@@ -154,6 +155,7 @@ export async function transcribeMeeting(
       actorUid: ctx.uid,
       summary: `${ctx.name} generated the transcript for "${meeting.title}"`,
     });
+    await syncMeetingArchive(organizationId, meetingId);
   } catch (err) {
     await setStatus(meetingId, meeting.transcript ? meeting.status : 'failed', errMsg(err), ctx.uid).catch(() => undefined);
     throw err;
@@ -275,6 +277,7 @@ export async function analyzeMeeting(
       actorUid: ctx.uid,
       summary: `${ctx.name} generated the analysis for "${meeting.title}"`,
     });
+    await syncMeetingArchive(organizationId, meetingId);
   } catch (err) {
     await setStatus(meetingId, 'transcribed', errMsg(err), ctx.uid).catch(() => undefined);
     throw err;

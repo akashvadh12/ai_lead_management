@@ -7,6 +7,7 @@ import { requireOrgMembership, requireOrgPermission } from '../authorization/ten
 import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { findRecentDuplicateOrg } from '../http/validation.ts';
+import { syncOrganizationArchive, syncTeamArchive } from '../storage/archive.ts';
 import { recordActivity } from './activity.service.ts';
 import { hydrateOrgSummary, type RawOrgRow } from './hydration.ts';
 
@@ -209,6 +210,11 @@ async function createOrganizationInternal(
     summary: `${ctx.name} created organization ${input.name}`,
   });
 
+  await Promise.all([
+    syncOrganizationArchive(organizationId),
+    syncTeamArchive(organizationId),
+  ]);
+
   return getOrganizationDetail(ctx, organizationId);
 }
 
@@ -311,6 +317,8 @@ export async function updateOrganization(
     actorUid: ctx.uid,
     summary: `${ctx.name} updated organization profile`,
   });
+
+  await syncOrganizationArchive(organizationId);
 
   return getOrganizationDetail(ctx, organizationId);
 }

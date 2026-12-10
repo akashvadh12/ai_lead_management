@@ -5,6 +5,7 @@ import { requireOrgMembership, requireOrgPermission } from '../authorization/ten
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { dcUuidSchema } from '../http/validation.ts';
+import { deleteProjectArchive, syncProjectArchive } from '../storage/archive.ts';
 import { recordActivity } from './activity.service.ts';
 import { hydrateProjectDto, type RawProjectRow } from './hydration.ts';
 
@@ -277,6 +278,8 @@ export async function createProject(
     summary: `${ctx.name} created project ${input.name}`,
   });
 
+  await syncProjectArchive(organizationId, projectId);
+
   return getProjectDetail(ctx, organizationId, projectId);
 }
 
@@ -411,6 +414,8 @@ export async function updateProject(
           : `${ctx.name} updated project ${label}`,
   });
 
+  await syncProjectArchive(organizationId, projectId);
+
   return getProjectDetail(ctx, organizationId, projectId);
 }
 
@@ -437,6 +442,8 @@ export async function deleteProjectCascade(
     }`,
     { projectId },
   );
+
+  await deleteProjectArchive(organizationId, res.project);
 
   await recordActivity(organizationId, {
     action: 'project.deleted',
