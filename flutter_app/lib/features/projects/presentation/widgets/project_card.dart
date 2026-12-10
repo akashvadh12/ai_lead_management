@@ -21,9 +21,11 @@ Color projectStatusColor(ProjectStatus s) => switch (s) {
     };
 
 class ProjectCard extends StatelessWidget {
-  const ProjectCard({super.key, required this.project, this.showLead = true});
+  const ProjectCard({super.key, required this.project, this.showLead = true, this.onEdit, this.onDelete});
   final Project project;
   final bool showLead;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -41,7 +43,13 @@ class ProjectCard extends StatelessWidget {
               children: [
                 Text(project.name, style: theme.textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
                 Text(
-                  [if (showLead && project.leadName.isNotEmpty) project.leadName, project.category.label].join(' · '),
+                  [
+                    if (showLead && project.leadName.isNotEmpty)
+                      project.leads.length > 1
+                          ? '${project.leadName} +${project.leads.length - 1}'
+                          : project.leadName,
+                    project.category.label,
+                  ].join(' · '),
                   style: theme.textTheme.bodySmall,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -53,6 +61,33 @@ class ProjectCard extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Text(Formatters.relative(project.updatedAt), style: theme.textTheme.labelSmall),
+          if (onEdit != null || onDelete != null)
+            PopupMenuButton<String>(
+              tooltip: 'Manage project',
+              padding: EdgeInsets.zero,
+              iconSize: 20,
+              onSelected: (v) {
+                if (v == 'edit') onEdit?.call();
+                if (v == 'delete') onDelete?.call();
+              },
+              itemBuilder: (_) => [
+                if (onEdit != null)
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.edit_outlined), title: Text('Edit')),
+                  ),
+                if (onDelete != null)
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.delete_outline, color: theme.colorScheme.error),
+                      title: Text('Delete', style: TextStyle(color: theme.colorScheme.error)),
+                    ),
+                  ),
+              ],
+            ),
         ],
       ),
     );

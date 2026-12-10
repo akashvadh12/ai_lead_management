@@ -9,22 +9,28 @@ import { deleteProjectArchive, syncProjectArchive } from '../storage/archive.ts'
 import { recordActivity } from './activity.service.ts';
 import { hydrateProjectDto, type RawProjectRow } from './hydration.ts';
 
-export const createProjectSchema = z.object({
-  leadId: dcUuidSchema,
-  name: z.string().trim().min(1).max(160),
-  description: z.string().trim().max(4000).optional().default(''),
-  category: z.string().trim().max(40).optional().default('other'),
-  status: z.string().trim().max(40).optional().default('discovery'),
-  objectives: z.string().trim().max(4000).optional().default(''),
-  scope: z.string().trim().max(4000).optional().default(''),
-  deliverables: z.string().trim().max(4000).optional().default(''),
-  budget: z.number().nonnegative().nullable().optional(),
-  currency: z.string().trim().max(10).optional().default('INR'),
-  timeline: z.string().trim().max(200).optional().default(''),
-  technologies: z.array(z.string().trim().max(60)).max(30).optional().default([]),
-});
+export const createProjectSchema = z
+  .object({
+    leadId: dcUuidSchema.optional(),
+    leadIds: z.array(dcUuidSchema).max(50).optional(),
+    name: z.string().trim().min(1).max(160),
+    description: z.string().trim().max(4000).optional().default(''),
+    category: z.string().trim().max(40).optional().default('other'),
+    status: z.string().trim().max(40).optional().default('discovery'),
+    objectives: z.string().trim().max(4000).optional().default(''),
+    scope: z.string().trim().max(4000).optional().default(''),
+    deliverables: z.string().trim().max(4000).optional().default(''),
+    budget: z.number().nonnegative().nullable().optional(),
+    currency: z.string().trim().max(10).optional().default('INR'),
+    timeline: z.string().trim().max(200).optional().default(''),
+    technologies: z.array(z.string().trim().max(60)).max(30).optional().default([]),
+  })
+  .refine((v) => Boolean(v.leadId) || (v.leadIds != null && v.leadIds.length > 0), {
+    message: 'At least one leadId is required.',
+  });
 
 export const updateProjectSchema = z.object({
+  leadIds: z.array(dcUuidSchema).min(1).max(50).optional(),
   name: z.string().trim().min(1).max(160).optional(),
   description: z.string().trim().max(4000).optional(),
   category: z.string().trim().max(40).optional(),
@@ -77,6 +83,13 @@ const PROJECT_SELECT = `
       photoUrl
     }
   }
+  projectLeads_on_project {
+    leadId
+    lead {
+      id
+      name
+    }
+  }
 `;
 
 function isAssignedToProject(project: ReturnType<typeof hydrateProjectDto>, uid: string): boolean {
@@ -110,7 +123,7 @@ export async function listProjects(
   let rows = (res.projects ?? []).map(hydrateProjectDto);
   const hasMore = rows.length > limit;
   if (hasMore) rows = rows.slice(0, limit);
-  if (opts.leadId) rows = rows.filter((p) => p.leadId === opts.leadId);
+  if (opts.leadId) rows = rows.filter((p) => p.leadId === opts.leadId || p.leadIds.includes(opts.leadId!));
   if (!canViewAll) rows = rows.filter((p) => isAssignedToProject(p, ctx.uid));
 
   return {
@@ -202,12 +215,19 @@ export async function createProject(
 ) {
   await requireOrgPermission(ctx, organizationId, 'projects.create');
 
-  const leadRes = await gqlRead<{ lead: { id: string; organizationId: string; name: string } | null }>(
-    `query CheckLeadForProj($id: UUID!) { lead(id: $id) { id organizationId name } }`,
-    { id: input.leadId },
+  const uniqueLeadIds = Array.from(
+    new Set([...(input.leadIds ?? []), ...(input.leadId ? [input.leadId] : [])]),
   );
-  if (!leadRes.lead || leadRes.lead.organizationId !== organizationId) {
-    throw new ApiError(404, 'NOT_FOUND', 'Lead not found in this organization.');
+  const primaryLeadId = input.leadId ?? uniqueLeadIds[0]!;
+
+  for (const id of uniqueLeadIds) {
+    const leadRes = await gqlRead<{ lead: { id: string; organizationId: string; name: string } | null }>(
+      `query CheckLeadForProj($id: UUID!) { lead(id: $id) { id organizationId name } }`,
+      { id },
+    );
+    if (!leadRes.lead || leadRes.lead.organizationId !== organizationId) {
+      throw new ApiError(404, 'NOT_FOUND', 'Lead not found in this organization.');
+    }
   }
 
   const inserted = await gqlWrite<{ project_insert: { id: string } }>(
@@ -251,7 +271,7 @@ export async function createProject(
     }`,
     {
       orgId: organizationId,
-      leadId: input.leadId,
+      leadId: primaryLeadId,
       name: input.name,
       description: input.description,
       category: input.category,
@@ -268,11 +288,20 @@ export async function createProject(
   );
 
   const projectId = inserted.project_insert.id;
+  await gqlWrite(
+    `mutation InsertProjLeads($rows: [ProjectLead_Data!]!) {
+      projectLead_insertMany(data: $rows)
+    }`,
+    {
+      rows: uniqueLeadIds.map((leadId) => ({ projectId, organizationId, leadId })),
+    },
+  );
+
   await recordActivity(organizationId, {
     action: 'project.created',
     entityType: 'project',
     entityId: projectId,
-    leadId: input.leadId,
+    leadId: primaryLeadId,
     projectId,
     actorUid: ctx.uid,
     summary: `${ctx.name} created project ${input.name}`,
@@ -308,6 +337,20 @@ export async function updateProject(
   }
 
   const vars: Record<string, unknown> = { id: projectId, updatedByUid: ctx.uid };
+  let uniqueLeadIds: string[] | undefined;
+  if (input.leadIds !== undefined) {
+    uniqueLeadIds = Array.from(new Set(input.leadIds));
+    for (const id of uniqueLeadIds) {
+      const leadRes = await gqlRead<{ lead: { id: string; organizationId: string } | null }>(
+        `query CheckLeadForProjUpdate($id: UUID!) { lead(id: $id) { id organizationId } }`,
+        { id },
+      );
+      if (!leadRes.lead || leadRes.lead.organizationId !== organizationId) {
+        throw new ApiError(404, 'NOT_FOUND', 'Lead not found in this organization.');
+      }
+    }
+    vars.leadId = uniqueLeadIds[0];
+  }
   if (input.name !== undefined) vars.name = input.name;
   if (input.description !== undefined) vars.description = input.description;
   if (input.category !== undefined) vars.category = input.category;
@@ -325,6 +368,7 @@ export async function updateProject(
   await gqlWrite(
     `mutation ServerUpdateProject(
       $id: UUID!
+      $leadId: UUID
       $name: String
       $description: String
       $category: String
@@ -343,6 +387,7 @@ export async function updateProject(
       project_update(
         id: $id
         data: {
+          leadId: $leadId
           name: $name
           description: $description
           category: $category
@@ -363,6 +408,22 @@ export async function updateProject(
     }`,
     vars,
   );
+
+  if (uniqueLeadIds !== undefined) {
+    await gqlWrite(
+      `mutation ReplaceProjLeadsTx(
+        $projectId: UUID!
+        $rows: [ProjectLead_Data!]!
+      ) @transaction {
+        projectLead_deleteMany(where: { projectId: { eq: $projectId } })
+        projectLead_insertMany(data: $rows)
+      }`,
+      {
+        projectId,
+        rows: uniqueLeadIds.map((leadId) => ({ projectId, organizationId, leadId })),
+      },
+    );
+  }
 
   if (input.assignedTeam !== undefined) {
     const uniqueTeam = Array.from(new Set(input.assignedTeam.filter(Boolean)));
@@ -437,6 +498,7 @@ export async function deleteProjectCascade(
 
   await gqlWrite(
     `mutation ServerCascadeDeleteProjectTx($projectId: UUID!) @transaction {
+      projectLead_deleteMany(where: { projectId: { eq: $projectId } })
       aiAnalysis_deleteMany(where: { projectId: { eq: $projectId } })
       project_delete(id: $projectId)
     }`,

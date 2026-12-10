@@ -58,6 +58,7 @@ class _LeadsViewState extends State<_LeadsView> {
   @override
   Widget build(BuildContext context) {
     final canCreate = context.select<OrganizationCubit, bool>((c) => c.state.permissions.can(AppPermission.leadsCreate));
+    final canUpdate = context.select<OrganizationCubit, bool>((c) => c.state.permissions.can(AppPermission.leadsUpdate));
     final canDelete = context.select<OrganizationCubit, bool>((c) => c.state.permissions.can(AppPermission.leadsDelete));
     return Scaffold(
       appBar: AppBar(
@@ -153,7 +154,11 @@ class _LeadsViewState extends State<_LeadsView> {
                           );
                         }
                         final lead = leads[i];
-                        final card = LeadCard(lead: lead);
+                        final card = LeadCard(
+                          lead: lead,
+                          onEdit: canUpdate ? () => context.push(AppRoutes.editLead(lead.id)) : null,
+                          onDelete: canDelete ? () => _confirmDeleteLead(context, lead) : null,
+                        );
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: canDelete

@@ -87,18 +87,21 @@ class _ProjectFormState extends State<_ProjectForm> {
   late final _technologies = TextEditingController(text: _initial.technologies.join(', '));
   late ProjectCategory _category = _initial.category;
   late ProjectStatus _status = _initial.status;
-  Stream<List<Lead>>? _leadsStream;
-  Lead? _selectedLead;
+  late final Stream<List<Lead>> _leadsStream;
+  late final Set<String> _selectedLeadIds;
+  List<Lead> _allLeads = const [];
 
   bool get _isEdit => widget.project != null;
 
   @override
   void initState() {
     super.initState();
-    if (widget.leadId == null) {
-      final orgId = context.read<OrganizationCubit>().state.orgId;
-      _leadsStream = context.read<LeadRepository>().watchLeads(orgId, const LeadFilter(), limit: 100);
-    }
+    final orgId = context.read<OrganizationCubit>().state.orgId;
+    _leadsStream = context.read<LeadRepository>().watchLeads(orgId, const LeadFilter(), limit: 100);
+    _selectedLeadIds = {
+      ..._initial.leadIds,
+      if (widget.leadId != null && widget.leadId!.isNotEmpty) widget.leadId!,
+    };
   }
 
   @override
@@ -109,13 +112,35 @@ class _ProjectFormState extends State<_ProjectForm> {
     super.dispose();
   }
 
+  Future<void> _pickLeads(List<Lead> leads) async {
+    final picked = await showModalBottomSheet<Set<String>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _MultiLeadPickerSheet(leads: leads, initialSelected: _selectedLeadIds),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _selectedLeadIds
+          ..clear()
+          ..addAll(picked);
+      });
+    }
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
+    final selectedIds = _selectedLeadIds.toList();
+    if (selectedIds.isEmpty) {
+      showSnack(context, 'Please select at least one lead for this project.', type: SnackType.warning);
+      return;
+    }
     final orgState = context.read<OrganizationCubit>().state;
     final repo = context.read<ProjectRepository>();
     final budgetText = _budget.text.trim().replaceAll(',', '');
     final input = ProjectInput(
       name: _name.text,
+      leadIds: selectedIds,
       description: _description.text,
       category: _category,
       status: _status,
@@ -127,18 +152,14 @@ class _ProjectFormState extends State<_ProjectForm> {
       timeline: _timeline.text,
       technologies: _technologies.text.split(','),
     );
-    final resolvedLeadId = widget.leadId ?? _selectedLead?.id;
-    final resolvedLeadName = widget.leadName ?? _selectedLead?.name ?? '';
-    if (resolvedLeadId == null) {
-      showSnack(context, 'Please select a lead for this project.', type: SnackType.warning);
-      return;
-    }
+    final primaryLeadId = selectedIds.first;
+    final primaryLeadName = _allLeads.where((l) => l.id == primaryLeadId).firstOrNull?.name ?? widget.leadName ?? '';
     String? newId;
     final ok = await runGuarded(context, () async {
       if (_isEdit) {
         await repo.updateProject(
           orgId: orgState.orgId,
-          leadId: resolvedLeadId,
+          leadId: primaryLeadId,
           projectId: widget.project!.id,
           uid: orgState.uid!,
           input: input,
@@ -146,8 +167,8 @@ class _ProjectFormState extends State<_ProjectForm> {
       } else {
         newId = await repo.createProject(
           orgId: orgState.orgId,
-          leadId: resolvedLeadId,
-          leadName: resolvedLeadName,
+          leadId: primaryLeadId,
+          leadName: primaryLeadName,
           uid: orgState.uid!,
           input: input,
         );
@@ -157,7 +178,7 @@ class _ProjectFormState extends State<_ProjectForm> {
     if (_isEdit) {
       context.pop();
     } else {
-      context.pushReplacement(AppRoutes.project(resolvedLeadId, newId!));
+      context.pushReplacement(AppRoutes.project(primaryLeadId, newId!));
     }
   }
 
@@ -173,62 +194,66 @@ class _ProjectFormState extends State<_ProjectForm> {
           child: ListView(
             padding: scrollPadding(context, const EdgeInsets.all(16)),
             children: [
-              if (widget.leadId != null)
-                NeoCard(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      Icon(Icons.person_outline, color: theme.colorScheme.primary),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+              NeoCard(
+                padding: const EdgeInsets.all(16),
+                child: StreamBuilder<List<Lead>>(
+                  stream: _leadsStream,
+                  builder: (context, snap) {
+                    final leads = snap.data ?? const <Lead>[];
+                    _allLeads = leads;
+                    final byId = {for (final l in leads) l.id: l};
+                    final fallbackNames = {
+                      if (widget.leadId != null && (widget.leadName ?? '').isNotEmpty) widget.leadId!: widget.leadName!,
+                      for (final ref in widget.project?.leads ?? const <ProjectLeadRef>[])
+                        if (ref.name.isNotEmpty) ref.id: ref.name,
+                    };
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           children: [
-                            Text('Lead', style: theme.textTheme.labelSmall),
-                            Text(widget.leadName ?? '', style: theme.textTheme.titleSmall),
+                            Icon(Icons.people_outline, color: theme.colorScheme.primary, size: 20),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text('Leads / Clients *', style: theme.textTheme.titleMedium)),
+                            TextButton.icon(
+                              onPressed: leads.isEmpty ? null : () => _pickLeads(leads),
+                              icon: const Icon(Icons.add, size: 18),
+                              label: Text(_selectedLeadIds.isEmpty ? 'Select leads' : 'Add / Edit'),
+                            ),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                NeoCard(
-                  padding: const EdgeInsets.all(16),
-                  child: StreamBuilder<List<Lead>>(
-                    stream: _leadsStream,
-                    builder: (context, snap) {
-                      final leads = snap.data ?? const <Lead>[];
-                      final current = _selectedLead != null && leads.any((l) => l.id == _selectedLead!.id)
-                          ? leads.firstWhere((l) => l.id == _selectedLead!.id)
-                          : null;
-                      return DropdownButtonFormField<Lead>(
-                        initialValue: current,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Lead / Client *',
-                          hintText: 'Select a lead',
-                          prefixIcon: Icon(Icons.person_outline),
-                        ),
-                        items: [
-                          for (final l in leads)
-                            DropdownMenuItem(
-                              value: l,
-                              child: Text(
-                                l.companyName.isNotEmpty && l.companyName != l.name
-                                    ? '${l.name} · ${l.companyName}'
-                                    : l.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                        if (_selectedLeadIds.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              leads.isEmpty ? 'No leads found. Create a lead first.' : 'Tap "Select leads" to link one or more leads.',
+                              style: theme.textTheme.bodySmall,
                             ),
+                          )
+                        else ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              for (final id in _selectedLeadIds)
+                                InputChip(
+                                  avatar: const Icon(Icons.person_outline, size: 16),
+                                  label: Text(
+                                    byId[id]?.name ?? fallbackNames[id] ?? 'Lead',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  onDeleted: () => setState(() => _selectedLeadIds.remove(id)),
+                                ),
+                            ],
+                          ),
                         ],
-                        onChanged: (v) => setState(() => _selectedLead = v),
-                        validator: (v) => v == null ? 'Please select a lead' : null,
-                      );
-                    },
-                  ),
+                      ],
+                    );
+                  },
                 ),
+              ),
               const SizedBox(height: 16),
               NeoCard(
                 padding: const EdgeInsets.all(16),
@@ -375,4 +400,81 @@ class _MoreDetails extends StatelessWidget {
           ),
         ),
       );
+}
+
+class _MultiLeadPickerSheet extends StatefulWidget {
+  const _MultiLeadPickerSheet({required this.leads, required this.initialSelected});
+  final List<Lead> leads;
+  final Set<String> initialSelected;
+
+  @override
+  State<_MultiLeadPickerSheet> createState() => _MultiLeadPickerSheetState();
+}
+
+class _MultiLeadPickerSheetState extends State<_MultiLeadPickerSheet> {
+  String _query = '';
+  late final Set<String> _selected = Set<String>.from(widget.initialSelected);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final filtered = widget.leads.where((l) => l.matches(_query)).toList();
+    return SizedBox(
+      height: MediaQuery.sizeOf(context).height * 0.72,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text('Select leads (${_selected.length})', style: theme.textTheme.titleLarge)),
+                    FilledButton(
+                      onPressed: () => Navigator.of(context).pop(_selected),
+                      child: const Text('Done'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search leads'),
+                  onChanged: (v) => setState(() => _query = v.trim()),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: filtered.isEmpty
+                ? const EmptyState(icon: Icons.person_search_outlined, title: 'No matching leads', compact: true)
+                : ListView.builder(
+                    padding: scrollPadding(context, const EdgeInsets.fromLTRB(12, 0, 12, 24)),
+                    itemCount: filtered.length,
+                    itemBuilder: (context, i) {
+                      final l = filtered[i];
+                      final checked = _selected.contains(l.id);
+                      return CheckboxListTile(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        secondary: NameAvatar(name: l.name, radius: 18),
+                        title: Text(l.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: l.companyName.isEmpty
+                            ? null
+                            : Text(l.companyName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        value: checked,
+                        onChanged: (v) => setState(() {
+                          if (v == true) {
+                            _selected.add(l.id);
+                          } else {
+                            _selected.remove(l.id);
+                          }
+                        }),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
 }
