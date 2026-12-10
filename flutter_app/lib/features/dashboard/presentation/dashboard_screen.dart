@@ -9,6 +9,7 @@ import '../../../app/theme/app_tokens.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/home_shell.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../authentication/presentation/session_cubit.dart';
 import '../../meetings/data/meeting_repository.dart';
@@ -67,6 +68,7 @@ class _DashboardView extends StatelessWidget {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
+        leading: const ShellMenuButton(),
         title: Row(
           children: [
             const AppLogo(size: 30),
@@ -248,29 +250,74 @@ class _Greeting extends StatelessWidget {
   }
 }
 
-/// Three key numbers.
-class _StatsRow extends StatelessWidget {
+/// Horizontal swipeable stat cards (mirrors whatsapp_crm's dashboard stat carousel).
+class _StatsRow extends StatefulWidget {
   const _StatsRow({required this.stats});
   final DashboardStats stats;
 
   @override
+  State<_StatsRow> createState() => _StatsRowState();
+}
+
+class _StatsRowState extends State<_StatsRow> {
+  late final PageController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = PageController(viewportFraction: 0.62);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final stats = widget.stats;
     final candidates = <(String, int?, IconData, Color, String)>[
       ('Open leads', stats.openLeads, Icons.trending_up_rounded, AppPalette.brand, AppRoutes.leads),
       ('Assigned to me', stats.myLeads, Icons.assignment_ind_outlined, AppPalette.brand, AppRoutes.leads),
       ('Active projects', stats.activeProjects, Icons.rocket_launch_outlined, AppPalette.indigo, AppRoutes.projects),
       ('Converted', stats.convertedLeads, Icons.verified_outlined, AppPalette.green, AppRoutes.leads),
-      ('Projects', stats.totalProjects, Icons.folder_outlined, AppPalette.indigo, AppRoutes.projects),
+      ('Total projects', stats.totalProjects, Icons.folder_outlined, AppPalette.indigo, AppRoutes.projects),
     ];
-    final tiles = candidates.where((t) => t.$2 != null).take(3).toList();
+    final tiles = candidates.where((t) => t.$2 != null).toList();
     if (tiles.isEmpty) return const SizedBox.shrink();
-    return Row(
-      children: [
-        for (var i = 0; i < tiles.length; i++) ...[
-          if (i > 0) const SizedBox(width: AppSpacing.sm),
-          Expanded(child: _StatTile(label: tiles[i].$1, value: tiles[i].$2!, icon: tiles[i].$3, color: tiles[i].$4, route: tiles[i].$5)),
-        ],
-      ],
+
+    return SizedBox(
+      height: 118,
+      child: PageView.builder(
+        controller: _controller,
+        padEnds: false,
+        itemCount: tiles.length,
+        itemBuilder: (context, index) {
+          final tile = tiles[index];
+          return AnimatedBuilder(
+            animation: _controller,
+            builder: (context, child) {
+              double scale = 1.0;
+              if (_controller.position.haveDimensions) {
+                final page = _controller.page ?? _controller.initialPage.toDouble();
+                scale = (1.0 - ((page - index).abs() * 0.05)).clamp(0.94, 1.0);
+              }
+              return Transform.scale(scale: scale, child: child);
+            },
+            child: Padding(
+              padding: EdgeInsets.only(right: index == tiles.length - 1 ? 0 : AppSpacing.sm),
+              child: _StatTile(
+                label: tile.$1,
+                value: tile.$2!,
+                icon: tile.$3,
+                color: tile.$4,
+                route: tile.$5,
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -291,15 +338,22 @@ class _StatTile extends StatelessWidget {
       child: InkWell(
         onTap: () => context.go(route),
         child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.sm + 2),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Row(
             children: [
-              IconBadge(icon: icon, color: color, size: 32),
-              const SizedBox(height: AppSpacing.sm),
-              Text('$value', style: theme.textTheme.headlineSmall),
-              const SizedBox(height: 2),
-              Text(label, style: theme.textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+              IconBadge(icon: icon, color: color, size: 40),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('$value', style: theme.textTheme.headlineSmall),
+                    const SizedBox(height: 2),
+                    Text(label, style: theme.textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

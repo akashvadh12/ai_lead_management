@@ -10,6 +10,7 @@ import '../../../app/theme/theme_cubit.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/home_shell.dart';
 import '../../authentication/data/auth_repository.dart';
 import '../../authentication/presentation/session_cubit.dart';
 import '../../organizations/presentation/organization_cubit.dart';
@@ -35,7 +36,10 @@ class ProfileScreen extends StatelessWidget {
         );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile')),
+      appBar: AppBar(
+        leading: const ShellMenuButton(),
+        title: const Text('Profile'),
+      ),
       body: ContentWidth(
         child: ListView(
           padding: scrollPadding(context, AppSpacing.pagePadding),
