@@ -1,5 +1,12 @@
+# SECURITY: every operation in this connector is @auth(level: NO_ACCESS).
+# Clients (web + Flutter) never call SQL Connect directly; they go through the
+# Next.js /api/v1 routes, which authorise the caller (org membership + RBAC)
+# and then use the Admin SDK. NO_ACCESS keeps these operations callable only by
+# trusted server code (Admin SDK / Cloud Functions), so a signed-in user cannot
+# read or write another tenant's rows by calling the connector directly.
+
 # User profile & preferences (no Hive / SharedPreferences needed)
-query GetMyProfile @auth(level: USER) {
+query GetMyProfile @auth(level: NO_ACCESS) {
   userProfile(key: { uid_expr: "auth.uid" }) {
     uid
     name
@@ -19,7 +26,7 @@ query GetMyProfile @auth(level: USER) {
   }
 }
 
-query ListMyMemberships @auth(level: USER) {
+query ListMyMemberships @auth(level: NO_ACCESS) {
   organizationMembers(where: { userUid: { eq_expr: "auth.uid" }, status: { eq: "active" } }) {
     organization {
       id
@@ -45,7 +52,7 @@ query ListMyMemberships @auth(level: USER) {
   }
 }
 
-query ListMyPendingInvitations @auth(level: USER) {
+query ListMyPendingInvitations @auth(level: NO_ACCESS) {
   invitations(
     where: {
       email: { eq_expr: "auth.token.email.lowerAscii()" }
@@ -64,7 +71,7 @@ query ListMyPendingInvitations @auth(level: USER) {
   }
 }
 
-query GetOrganization($id: UUID!) @auth(level: USER) {
+query GetOrganization($id: UUID!) @auth(level: NO_ACCESS) {
   _authMember: organizationMember(
     key: { organizationId: $id, userUid_expr: "auth.uid" }
   ) @redact @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
@@ -93,7 +100,7 @@ query GetOrganization($id: UUID!) @auth(level: USER) {
   }
 }
 
-query GetMyOrgMember($organizationId: UUID!) @auth(level: USER) {
+query GetMyOrgMember($organizationId: UUID!) @auth(level: NO_ACCESS) {
   organizationMember(key: { organizationId: $organizationId, userUid_expr: "auth.uid" }) {
     organizationId
     userUid
@@ -108,7 +115,7 @@ query GetMyOrgMember($organizationId: UUID!) @auth(level: USER) {
   }
 }
 
-query ListOrgMembers($organizationId: UUID!) @auth(level: USER) {
+query ListOrgMembers($organizationId: UUID!) @auth(level: NO_ACCESS) {
   _authMember: organizationMember(
     key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
   ) @redact @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
@@ -131,7 +138,7 @@ query ListOrgMembers($organizationId: UUID!) @auth(level: USER) {
   }
 }
 
-query ListOrgInvitations($organizationId: UUID!) @auth(level: USER) {
+query ListOrgInvitations($organizationId: UUID!) @auth(level: NO_ACCESS) {
   _authMember: organizationMember(
     key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
   ) @redact @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
@@ -154,7 +161,7 @@ query ListOrgInvitations($organizationId: UUID!) @auth(level: USER) {
   }
 }
 
-query ListLeads($organizationId: UUID!, $archived: Boolean!) @auth(level: USER) {
+query ListLeads($organizationId: UUID!, $archived: Boolean!) @auth(level: NO_ACCESS) {
   _authMember: organizationMember(
     key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
   ) @redact @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
@@ -189,7 +196,7 @@ query ListLeads($organizationId: UUID!, $archived: Boolean!) @auth(level: USER) 
   }
 }
 
-query GetLead($id: UUID!) @auth(level: USER) {
+query GetLead($id: UUID!) @auth(level: NO_ACCESS) {
   lead(id: $id) {
     organization @redact {
       organizationMembers_on_organization(
@@ -222,7 +229,7 @@ query GetLead($id: UUID!) @auth(level: USER) {
   }
 }
 
-query ListLeadNotes($leadId: UUID!) @auth(level: USER) {
+query ListLeadNotes($leadId: UUID!) @auth(level: NO_ACCESS) {
   _authLead: lead(id: $leadId) @redact @check(expr: "this != null", message: "Lead not found") {
     organization {
       organizationMembers_on_organization(
@@ -243,7 +250,7 @@ query ListLeadNotes($leadId: UUID!) @auth(level: USER) {
   }
 }
 
-query ListOrgProjects($organizationId: UUID!) @auth(level: USER) {
+query ListOrgProjects($organizationId: UUID!) @auth(level: NO_ACCESS) {
   _authMember: organizationMember(
     key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
   ) @redact @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
@@ -279,7 +286,7 @@ query ListOrgProjects($organizationId: UUID!) @auth(level: USER) {
   }
 }
 
-query ListLeadProjects($leadId: UUID!) @auth(level: USER) {
+query ListLeadProjects($leadId: UUID!) @auth(level: NO_ACCESS) {
   _authLead: lead(id: $leadId) @redact @check(expr: "this != null", message: "Lead not found") {
     organization {
       organizationMembers_on_organization(
@@ -315,7 +322,7 @@ query ListLeadProjects($leadId: UUID!) @auth(level: USER) {
   }
 }
 
-query GetProject($id: UUID!) @auth(level: USER) {
+query GetProject($id: UUID!) @auth(level: NO_ACCESS) {
   project(id: $id) {
     organization @redact {
       organizationMembers_on_organization(
@@ -349,7 +356,7 @@ query GetProject($id: UUID!) @auth(level: USER) {
   }
 }
 
-query ListProjectAnalyses($projectId: UUID!) @auth(level: USER) {
+query ListProjectAnalyses($projectId: UUID!) @auth(level: NO_ACCESS) {
   _authProject: project(id: $projectId) @redact @check(expr: "this != null", message: "Project not found") {
     organization {
       organizationMembers_on_organization(
@@ -379,7 +386,7 @@ query ListProjectAnalyses($projectId: UUID!) @auth(level: USER) {
   }
 }
 
-query ListOrgMeetings($organizationId: UUID!) @auth(level: USER) {
+query ListOrgMeetings($organizationId: UUID!) @auth(level: NO_ACCESS) {
   _authMember: organizationMember(
     key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
   ) @redact @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
@@ -422,7 +429,7 @@ query ListOrgMeetings($organizationId: UUID!) @auth(level: USER) {
   }
 }
 
-query GetMeeting($id: UUID!) @auth(level: USER) {
+query GetMeeting($id: UUID!) @auth(level: NO_ACCESS) {
   meeting(id: $id) {
     organization @redact {
       organizationMembers_on_organization(
@@ -463,7 +470,7 @@ query GetMeeting($id: UUID!) @auth(level: USER) {
   }
 }
 
-query ListActivityLogs($organizationId: UUID!) @auth(level: USER) {
+query ListActivityLogs($organizationId: UUID!) @auth(level: NO_ACCESS) {
   _authMember: organizationMember(
     key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
   ) @redact @check(expr: "this != null && this.status == 'active'", message: "Active organization membership required") {
@@ -707,5 +714,31 @@ query AdminFindMeetingJobByKey($meetingId: UUID!, $idempotencyKey: String!) @aut
     completedAt
     createdAt
     updatedAt
+  }
+}
+
+# Project plans (versioned)
+query ListProjectPlans($projectId: UUID!) @auth(level: NO_ACCESS) {
+  projectPlans(where: { projectId: { eq: $projectId } }, orderBy: [{ version: DESC }]) {
+    id organizationId projectId version title summary status provider model generatedBy
+    parentPlanId lastSentAt createdBy createdByName createdAt updatedAt
+  }
+}
+
+query GetProjectPlan($id: UUID!) @auth(level: NO_ACCESS) {
+  projectPlan(id: $id) {
+    id organizationId projectId version title summary status planJson sourceMeetingIdsJson
+    sourceAnalysisIdsJson instructions provider model generatedBy parentPlanId lastSentAt
+    createdBy createdByName createdAt updatedBy updatedAt
+  }
+}
+
+query ListMyNotifications($organizationId: UUID!, $recipientUid: String!) @auth(level: NO_ACCESS) {
+  notificationMessages(
+    where: { organizationId: { eq: $organizationId }, recipientUid: { eq: $recipientUid } }
+    orderBy: [{ createdAt: DESC }]
+    limit: 100
+  ) {
+    id projectId entityType entityId subject body channel deliveryStatus senderName readAt createdAt
   }
 }

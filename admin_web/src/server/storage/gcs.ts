@@ -80,3 +80,9 @@ export async function verifyUploadedObject(
 export async function deleteStorageObject(storagePath: string): Promise<void> {
   await getDefaultBucket().file(storagePath).delete({ ignoreNotFound: true });
 }
+
+export async function downloadStorageObject(storagePath: string): Promise<{ buffer: Buffer; contentType: string }> {
+  const file = getDefaultBucket().file(storagePath);
+  const [[buffer], [meta]] = await Promise.all([file.download(), file.getMetadata()]);
+  return { buffer, contentType: String(meta.contentType || '') };
+}

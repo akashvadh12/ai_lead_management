@@ -4,16 +4,16 @@ import type { HTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
 const badgeVariants = cva(
-  'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold tracking-tight border',
+  'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-tight border',
   {
     variants: {
       tone: {
         neutral:
           'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]',
         brand:
-          'border-[#6a2de0]/20 bg-[#eee6fd] text-[#4c1da8] dark:border-[#d9c7fa]/20 dark:bg-[#2a1d4d] dark:text-[#d9c7fa]',
+          'border-[#3b82f6]/20 bg-[#eff6ff] text-[#1d4ed8] dark:border-[#60a5fa]/20 dark:bg-[#172554] dark:text-[#bfdbfe]',
         magenta:
-          'border-[#bd2da6]/20 bg-[#f9e3f5] text-[#7a1469] dark:border-[#f0a0e3]/25 dark:bg-[#491840] dark:text-[#f5b4eb]',
+          'border-[#3b82f6]/20 bg-[#f9e3f5] text-[#7a1469] dark:border-[#f0a0e3]/25 dark:bg-[#491840] dark:text-[#f5b4eb]',
         success:
           'border-[#2e8b57]/20 bg-emerald-50 text-emerald-800 dark:border-emerald-400/20 dark:bg-emerald-950/60 dark:text-emerald-300',
         warning:

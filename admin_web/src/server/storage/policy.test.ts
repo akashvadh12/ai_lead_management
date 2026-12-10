@@ -32,3 +32,13 @@ test('assertValidRecordingUpload enforces MIME allowlist and 100 MB limit', () =
     ApiError,
   );
 });
+
+test('isOrgMeetingAudioPath blocks cross-tenant, cross-meeting and traversal paths', async () => {
+  const { isOrgMeetingAudioPath } = await import('./policy.ts');
+  assert.equal(isOrgMeetingAudioPath('organizations/o1/meetings/m1/a.webm', 'o1', 'm1'), true);
+  assert.equal(isOrgMeetingAudioPath('organizations/o2/meetings/m1/a.webm', 'o1', 'm1'), false);
+  assert.equal(isOrgMeetingAudioPath('organizations/o1/meetings/m2/a.webm', 'o1', 'm1'), false);
+  assert.equal(isOrgMeetingAudioPath('organizations/o1/meetings/m1/../x.webm', 'o1', 'm1'), false);
+  assert.equal(isOrgMeetingAudioPath('organizations/o1/meetings/m1/a.webm', 'o1'), true);
+  assert.equal(isOrgMeetingAudioPath('', 'o1', 'm1'), false);
+});

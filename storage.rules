@@ -1,28 +1,15 @@
 rules_version = '2';
 
-// Meeting audio recordings live under organizations/{orgId}/meetings/{meetingId}/{fileName}.
-// Direct client access avoids stale Firestore lookups and is restricted to validated audio uploads
-// during transition until all clients migrate to short-lived server-signed GCS URLs (/api/v1).
+// Meeting audio lives under organizations/{orgId}/meetings/{meetingId}/{fileName}.
+//
+// All clients (web admin + Flutter) upload and download through short-lived,
+// server-issued GCS signed URLs from /api/v1 (.../recording/upload-url,
+// .../recording/download-url). The API checks org membership and RBAC before
+// signing, and signed URLs bypass these rules. Direct Firebase Storage SDK
+// access is therefore denied for everyone, which closes the previous gap where
+// any signed-in user could read or overwrite another organization's audio.
 service firebase.storage {
   match /b/{bucket}/o {
-    function signedIn() {
-      return request.auth != null;
-    }
-
-    function isSuperadmin() {
-      return signedIn() && request.auth.token.get('superadmin', false) == true;
-    }
-
-    match /organizations/{orgId}/meetings/{meetingId}/{fileName} {
-      allow read: if signedIn() || isSuperadmin();
-      allow create, update: if isSuperadmin()
-        || (signedIn()
-            && request.resource != null
-            && request.resource.size <= 100 * 1024 * 1024
-            && request.resource.contentType.matches('(audio/.*|video/mp4|video/webm)'));
-      allow delete: if isSuperadmin();
-    }
-
     match /{allPaths=**} {
       allow read, write: if false;
     }

@@ -1,10 +1,17 @@
+# SECURITY: every operation in this connector is @auth(level: NO_ACCESS).
+# Clients (web + Flutter) never call SQL Connect directly; they go through the
+# Next.js /api/v1 routes, which authorise the caller (org membership + RBAC)
+# and then use the Admin SDK. NO_ACCESS keeps these operations callable only by
+# trusted server code (Admin SDK / Cloud Functions), so a signed-in user cannot
+# read or write another tenant's rows by calling the connector directly.
+
 # User profile & preferences (replaces Hive + SharedPreferences)
 mutation UpsertMyProfile(
   $name: String!
   $email: String!
   $phone: String!
   $photoUrl: String
-) @auth(level: USER) {
+) @auth(level: NO_ACCESS) {
   userProfile_upsert(
     data: {
       uid_expr: "auth.uid"
@@ -25,7 +32,7 @@ mutation UpdateMyPreferences(
   $aiTranscriptionModel: String
   $aiAnalysisModel: String
   $aiSpeechModel: String
-) @auth(level: USER) {
+) @auth(level: NO_ACCESS) {
   userProfile_update(
     key: { uid_expr: "auth.uid" }
     data: {
@@ -50,7 +57,7 @@ mutation UpdateOrganizationProfile(
   $phone: String!
   $address: String!
   $description: String!
-) @auth(level: USER) @transaction {
+) @auth(level: NO_ACCESS) @transaction {
   _auth: query @redact {
     organizationMember(
       key: { organizationId: $id, userUid_expr: "auth.uid" }
@@ -89,7 +96,7 @@ mutation CreateLead(
   $assignedToName: String
   $description: String!
   $tagsJson: String!
-) @auth(level: USER) @transaction {
+) @auth(level: NO_ACCESS) @transaction {
   _auth: query @redact {
     organizationMember(
       key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
@@ -136,7 +143,7 @@ mutation UpdateLead(
   $description: String
   $tagsJson: String
   $archived: Boolean
-) @auth(level: USER) @transaction {
+) @auth(level: NO_ACCESS) @transaction {
   _auth: query @redact {
     lead(id: $id) @check(expr: "this != null", message: "Lead not found") {
       organization {
@@ -176,7 +183,7 @@ mutation AddLeadNote(
   $leadId: UUID!
   $content: String!
   $authorName: String!
-) @auth(level: USER) @transaction {
+) @auth(level: NO_ACCESS) @transaction {
   _auth: query @redact {
     organizationMember(
       key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
@@ -198,7 +205,7 @@ mutation AddLeadNote(
   )
 }
 
-mutation DeleteLeadNote($id: UUID!) @auth(level: USER) @transaction {
+mutation DeleteLeadNote($id: UUID!) @auth(level: NO_ACCESS) @transaction {
   _auth: query @redact {
     leadNote(id: $id) @check(expr: "this != null", message: "Lead note not found") {
       organization {
@@ -229,7 +236,7 @@ mutation CreateProject(
   $currency: String!
   $timeline: String!
   $technologiesJson: String!
-) @auth(level: USER) @transaction {
+) @auth(level: NO_ACCESS) @transaction {
   _auth: query @redact {
     organizationMember(
       key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
@@ -281,7 +288,7 @@ mutation UpdateProject(
   $assignedTeamJson: String
   $overview: String
   $overviewVersion: Int
-) @auth(level: USER) @transaction {
+) @auth(level: NO_ACCESS) @transaction {
   _auth: query @redact {
     project(id: $id) @check(expr: "this != null", message: "Project not found") {
       organization {
@@ -330,7 +337,7 @@ mutation CreateAiAnalysis(
   $transcriptJson: String!
   $analysisJson: String!
   $createdByName: String!
-) @auth(level: USER) @transaction {
+) @auth(level: NO_ACCESS) @transaction {
   _auth: query @redact {
     organizationMember(
       key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
@@ -361,7 +368,7 @@ mutation CreateAiAnalysis(
   )
 }
 
-mutation DeleteAiAnalysis($id: UUID!) @auth(level: USER) @transaction {
+mutation DeleteAiAnalysis($id: UUID!) @auth(level: NO_ACCESS) @transaction {
   _auth: query @redact {
     aiAnalysis(id: $id) @check(expr: "this != null", message: "Analysis not found") {
       organization {
@@ -393,7 +400,7 @@ mutation CreateMeeting(
   $analysisModel: String
   $transcriptJson: String
   $createdByName: String!
-) @auth(level: USER) @transaction {
+) @auth(level: NO_ACCESS) @transaction {
   _auth: query @redact {
     organizationMember(
       key: { organizationId: $organizationId, userUid_expr: "auth.uid" }
@@ -445,7 +452,7 @@ mutation UpdateMeeting(
   $transcriptJson: String
   $transcriptsJson: String
   $analysisJson: String
-) @auth(level: USER) @transaction {
+) @auth(level: NO_ACCESS) @transaction {
   _auth: query @redact {
     meeting(id: $id) @check(expr: "this != null", message: "Meeting not found") {
       organization {
@@ -485,7 +492,7 @@ mutation UpdateMeeting(
   )
 }
 
-mutation DeleteMeeting($id: UUID!) @auth(level: USER) @transaction {
+mutation DeleteMeeting($id: UUID!) @auth(level: NO_ACCESS) @transaction {
   _auth: query @redact {
     meeting(id: $id) @check(expr: "this != null", message: "Meeting not found") {
       organization {
@@ -825,6 +832,85 @@ mutation AdminUpsertProjectMember(
       organizationId: $organizationId
       userUid: $userUid
       roleTag: $roleTag
+    }
+  )
+}
+
+# Project plans (versioned)
+mutation CreateProjectPlan(
+  $organizationId: UUID!
+  $projectId: UUID!
+  $version: Int!
+  $title: String!
+  $summary: String!
+  $planJson: String!
+  $sourceMeetingIdsJson: String!
+  $sourceAnalysisIdsJson: String!
+  $instructions: String!
+  $provider: String!
+  $model: String!
+  $generatedBy: String!
+  $parentPlanId: UUID
+  $createdBy: String!
+  $createdByName: String!
+) @auth(level: NO_ACCESS) {
+  projectPlan_insert(
+    data: {
+      organizationId: $organizationId
+      projectId: $projectId
+      version: $version
+      title: $title
+      summary: $summary
+      status: "draft"
+      planJson: $planJson
+      sourceMeetingIdsJson: $sourceMeetingIdsJson
+      sourceAnalysisIdsJson: $sourceAnalysisIdsJson
+      instructions: $instructions
+      provider: $provider
+      model: $model
+      generatedBy: $generatedBy
+      parentPlanId: $parentPlanId
+      createdBy: $createdBy
+      createdByName: $createdByName
+      updatedBy: $createdBy
+    }
+  )
+}
+
+mutation UpdateProjectPlanStatus($id: UUID!, $status: String!, $title: String, $updatedBy: String!) @auth(level: NO_ACCESS) {
+  projectPlan_update(id: $id, data: { status: $status, title: $title, updatedBy: $updatedBy, updatedAt_expr: "request.time" })
+}
+
+mutation CreateNotificationMessage(
+  $organizationId: UUID!
+  $recipientUid: String!
+  $recipientEmail: String!
+  $projectId: UUID
+  $entityType: String!
+  $entityId: String!
+  $subject: String!
+  $body: String!
+  $channel: String!
+  $deliveryStatus: String!
+  $errorMessage: String!
+  $senderUid: String!
+  $senderName: String!
+) @auth(level: NO_ACCESS) {
+  notificationMessage_insert(
+    data: {
+      organizationId: $organizationId
+      recipientUid: $recipientUid
+      recipientEmail: $recipientEmail
+      projectId: $projectId
+      entityType: $entityType
+      entityId: $entityId
+      subject: $subject
+      body: $body
+      channel: $channel
+      deliveryStatus: $deliveryStatus
+      errorMessage: $errorMessage
+      senderUid: $senderUid
+      senderName: $senderName
     }
   )
 }

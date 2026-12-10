@@ -6,6 +6,8 @@ import { decryptSecret, encryptSecret, maskSecret } from '../crypto/secrets.ts';
 import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { buildMaskedAiSettings } from '../ai/mask.ts';
+import { geminiKeyChain } from '../ai/gemini/client.ts';
+import { normalizeGeminiModel } from '../../lib/ai/gemini-models.ts';
 import {
   analyzeTranscriptServer,
   convertTranscriptLanguageServer,
@@ -138,8 +140,8 @@ export async function getAiSettingsMasked(ctx: AuthContext) {
   return buildMaskedAiSettings({
     provider: 'gemini',
     baseUrl: '',
-    transcriptionModel: res.userProfile?.aiTranscriptionModel || AI_PROVIDERS.gemini.transcriptionModel,
-    analysisModel: res.userProfile?.aiAnalysisModel || AI_PROVIDERS.gemini.defaultModel,
+    transcriptionModel: normalizeGeminiModel(res.userProfile?.aiTranscriptionModel || AI_PROVIDERS.gemini.transcriptionModel),
+    analysisModel: normalizeGeminiModel(res.userProfile?.aiAnalysisModel || AI_PROVIDERS.gemini.defaultModel),
     speechModel: '',
     decryptedKeys: decrypted,
   });
@@ -247,20 +249,21 @@ export async function resolveServerAiConfigForUser(
   overrides: { candidateApiKey?: string; model?: string } = {},
 ): Promise<ResolvedAiExecutionConfig> {
   const res = await loadProfileAndSecrets(uid);
-  let apiKey = overrides.candidateApiKey?.trim() || '';
-  if (!apiKey) {
+  let userKey = overrides.candidateApiKey?.trim() || '';
+  if (!userKey) {
     const secretRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
     if (secretRow) {
       try {
-        apiKey = decryptSecret(secretRow, uid);
+        userKey = decryptSecret(secretRow, uid);
       } catch {
         throw new ApiError(500, 'INTERNAL_ERROR', 'Failed to decrypt the stored Gemini key.');
       }
     }
   }
-  if (!apiKey) {
-    apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  }
+  // Gemini key chain (SkillMark-style): user key first, then every comma-separated
+  // GEMINI_API_KEY entry; calls fail over across keys on quota/key errors.
+  const geminiKeys = geminiKeyChain(userKey);
+  const apiKey = geminiKeys[0] ?? '';
   if (!apiKey) {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Configure a Gemini API key in AI settings first.');
   }
@@ -269,9 +272,11 @@ export async function resolveServerAiConfigForUser(
     provider: 'gemini',
     apiKey,
     baseUrl: '',
-    transcriptionModel: res.userProfile?.aiTranscriptionModel || AI_PROVIDERS.gemini.transcriptionModel,
-    analysisModel:
+    transcriptionModel: normalizeGeminiModel(res.userProfile?.aiTranscriptionModel || AI_PROVIDERS.gemini.transcriptionModel),
+    analysisModel: normalizeGeminiModel(
       overrides.model || res.userProfile?.aiAnalysisModel || AI_PROVIDERS.gemini.defaultModel,
+    ),
+    geminiKeys,
   };
 }
 

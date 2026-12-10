@@ -67,6 +67,12 @@ part 'admin_upsert_member_permission.dart';
 
 part 'admin_upsert_project_member.dart';
 
+part 'create_project_plan.dart';
+
+part 'update_project_plan_status.dart';
+
+part 'create_notification_message.dart';
+
 part 'get_my_profile.dart';
 
 part 'list_my_memberships.dart';
@@ -114,6 +120,12 @@ part 'admin_list_meetings_page.dart';
 part 'admin_get_meeting_job.dart';
 
 part 'admin_find_meeting_job_by_key.dart';
+
+part 'list_project_plans.dart';
+
+part 'get_project_plan.dart';
+
+part 'list_my_notifications.dart';
 
 
 
@@ -284,6 +296,21 @@ class DefaultConnector {
   }
   
   
+  CreateProjectPlanVariablesBuilder createProjectPlan ({required String organizationId, required String projectId, required int version, required String title, required String summary, required String planJson, required String sourceMeetingIdsJson, required String sourceAnalysisIdsJson, required String instructions, required String provider, required String model, required String generatedBy, required String createdBy, required String createdByName, }) {
+    return CreateProjectPlanVariablesBuilder(dataConnect, organizationId: organizationId,projectId: projectId,version: version,title: title,summary: summary,planJson: planJson,sourceMeetingIdsJson: sourceMeetingIdsJson,sourceAnalysisIdsJson: sourceAnalysisIdsJson,instructions: instructions,provider: provider,model: model,generatedBy: generatedBy,createdBy: createdBy,createdByName: createdByName,);
+  }
+  
+  
+  UpdateProjectPlanStatusVariablesBuilder updateProjectPlanStatus ({required String id, required String status, required String updatedBy, }) {
+    return UpdateProjectPlanStatusVariablesBuilder(dataConnect, id: id,status: status,updatedBy: updatedBy,);
+  }
+  
+  
+  CreateNotificationMessageVariablesBuilder createNotificationMessage ({required String organizationId, required String recipientUid, required String recipientEmail, required String entityType, required String entityId, required String subject, required String body, required String channel, required String deliveryStatus, required String errorMessage, required String senderUid, required String senderName, }) {
+    return CreateNotificationMessageVariablesBuilder(dataConnect, organizationId: organizationId,recipientUid: recipientUid,recipientEmail: recipientEmail,entityType: entityType,entityId: entityId,subject: subject,body: body,channel: channel,deliveryStatus: deliveryStatus,errorMessage: errorMessage,senderUid: senderUid,senderName: senderName,);
+  }
+  
+  
   GetMyProfileVariablesBuilder getMyProfile () {
     return GetMyProfileVariablesBuilder(dataConnect, );
   }
@@ -401,6 +428,21 @@ class DefaultConnector {
   
   AdminFindMeetingJobByKeyVariablesBuilder adminFindMeetingJobByKey ({required String meetingId, required String idempotencyKey, }) {
     return AdminFindMeetingJobByKeyVariablesBuilder(dataConnect, meetingId: meetingId,idempotencyKey: idempotencyKey,);
+  }
+  
+  
+  ListProjectPlansVariablesBuilder listProjectPlans ({required String projectId, }) {
+    return ListProjectPlansVariablesBuilder(dataConnect, projectId: projectId,);
+  }
+  
+  
+  GetProjectPlanVariablesBuilder getProjectPlan ({required String id, }) {
+    return GetProjectPlanVariablesBuilder(dataConnect, id: id,);
+  }
+  
+  
+  ListMyNotificationsVariablesBuilder listMyNotifications ({required String organizationId, required String recipientUid, }) {
+    return ListMyNotificationsVariablesBuilder(dataConnect, organizationId: organizationId,recipientUid: recipientUid,);
   }
   
 

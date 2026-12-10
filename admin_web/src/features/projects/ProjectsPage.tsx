@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Drawer, Modal } from '@/components/ui/modal';
+import { useRouter } from 'next/navigation';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
 import type { OrgMemberDoc } from '@/features/organizations/types';
@@ -90,6 +91,7 @@ function parseArr(raw: string): string[] {
 }
 
 export function ProjectsPage() {
+  const router = useRouter();
   const { user } = useAuth();
   const { activeOrgId, can } = useOrg();
   const { toast } = useToast();
@@ -348,9 +350,9 @@ export function ProjectsPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">Projects</h1>
+          <h1 className="text-[34px] leading-tight font-medium tracking-tight text-[var(--text-primary)]">Projects</h1>
           <p className="text-sm text-[var(--text-muted)]">
-            Client deliverables, team assignments, and versioned AI project overviews.
+            Every client project with its recorded sessions, transcripts, analyses and AI project plans.
           </p>
         </div>
         {can('projects.create') && (
@@ -389,17 +391,15 @@ export function ProjectsPage() {
                 <th className="py-2 pr-4">Status</th>
                 <th className="py-2 pr-4">Budget</th>
                 <th className="py-2 pr-4">Team</th>
-                <th className="py-2">Updated</th>
+                <th className="py-2 pr-4">Updated</th>
+                <th className="py-2 text-right">⋯</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
               {filtered.map((p) => (
                 <tr
                   key={p.id}
-                  onClick={() => {
-                    setSelected(p);
-                    setActiveTab('overview');
-                  }}
+                  onClick={() => router.push(`/projects/${p.id}`)}
                   className="cursor-pointer transition-colors hover:bg-[var(--bg-elevated)]/50"
                 >
                   <td className="py-3 pr-4 font-semibold text-[var(--text-primary)]">{p.name}</td>
@@ -414,12 +414,26 @@ export function ProjectsPage() {
                     {formatMoney(p.budget, p.currency)}
                   </td>
                   <td className="py-3 pr-4 text-xs text-[var(--text-muted)]">{p.assignedTeam.length} assigned</td>
-                  <td className="py-3 text-xs text-[var(--text-muted)]">{formatDate(p.updatedAt)}</td>
+                  <td className="py-3 pr-4 text-xs text-[var(--text-muted)]">{formatDate(p.updatedAt)}</td>
+                  <td className="py-3 text-right">
+                    <button
+                      type="button"
+                      aria-label="Quick view"
+                      className="cursor-pointer rounded-full px-2 py-1 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelected(p);
+                        setActiveTab('overview');
+                      }}
+                    >
+                      ⋯
+                    </button>
+                  </td>
                 </tr>
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-[var(--text-muted)]">
+                  <td colSpan={8} className="py-8 text-center text-[var(--text-muted)]">
                     No projects found.
                   </td>
                 </tr>
@@ -676,7 +690,7 @@ export function ProjectsPage() {
                         checked={assigned}
                         disabled={!can('projects.manage')}
                         onChange={() => void handleToggleTeamMember(m.userId)}
-                        className="h-4 w-4 accent-[#6a2de0]"
+                        className="h-4 w-4 accent-[#3b82f6]"
                       />
                     </label>
                   );

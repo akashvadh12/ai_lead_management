@@ -43,3 +43,18 @@ export function assertValidRecordingUpload(input: {
     }
   }
 }
+
+/**
+ * True when `storagePath` is a meeting audio object owned by this org (and meeting, when given).
+ * Guards server-side downloads against a tampered `audioStoragePath`.
+ */
+export function isOrgMeetingAudioPath(storagePath: string | null | undefined, organizationId: string, meetingId?: string): boolean {
+  if (!storagePath || !organizationId) return false;
+  if (storagePath.includes('..') || storagePath.includes('\\') || storagePath.startsWith('/')) return false;
+  const prefix = meetingId
+    ? `organizations/${organizationId}/meetings/${meetingId}/`
+    : `organizations/${organizationId}/meetings/`;
+  if (!storagePath.startsWith(prefix)) return false;
+  const rest = storagePath.slice(prefix.length);
+  return meetingId ? rest.length > 0 && !rest.includes('/') : /^[^/]+\/[^/]+$/.test(rest);
+}

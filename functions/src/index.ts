@@ -23,5 +23,5 @@ export {
   superadminManageUser,
   superadminListMeetings,
 } from "./superadmin";
-export { saveUserApiKey, getDecryptedApiKeys, deleteUserApiKey } from "./secrets";
+export { saveUserApiKey, getApiKeyStatus, getDecryptedApiKeys, deleteUserApiKey } from "./secrets";
 export { processMeetingJob } from "./workers/meeting_processor";

@@ -69,6 +69,11 @@ class _ProjectDetailsView extends StatelessWidget {
         appBar: AppBar(
           title: Text(project.name, overflow: TextOverflow.ellipsis),
           actions: [
+            IconButton(
+              tooltip: 'Project plans',
+              icon: const Icon(Icons.assignment_outlined),
+              onPressed: () => context.push(AppRoutes.projectPlans(project.leadId, project.id)),
+            ),
             if (p.can(AppPermission.leadsView))
               IconButton(
                 tooltip: 'Open lead',

@@ -149,7 +149,21 @@ export async function listOrgMeetings(
   const offset = Math.max(opts.offset ?? 0, 0);
 
   const res = await gqlRead<{ meetings: SqlMeeting[] }>(
-    `query ServerListMeetings($orgId: UUID!, $limit: Int!, $offset: Int!) {
+    opts.projectId
+      ? `query ServerListProjectMeetings($orgId: UUID!, $projectId: UUID!, $limit: Int!, $offset: Int!) {
+      meetings(
+        where: { organizationId: { eq: $orgId }, projectId: { eq: $projectId } }
+        orderBy: [{ createdAt: DESC }]
+        limit: $limit
+        offset: $offset
+      ) {
+        id organizationId leadId leadName projectId projectName title status source language
+        durationSeconds analysisId summary errorMessage provider transcriptionModel analysisModel
+        audioStoragePath audioFileName audioMimeType audioBytes transcriptJson transcriptsJson
+        analysisJson createdBy createdByName createdAt updatedBy updatedAt
+      }
+    }`
+      : `query ServerListMeetings($orgId: UUID!, $limit: Int!, $offset: Int!) {
       meetings(
         where: { organizationId: { eq: $orgId } }
         orderBy: [{ createdAt: DESC }]
@@ -162,13 +176,14 @@ export async function listOrgMeetings(
         analysisJson createdBy createdByName createdAt updatedBy updatedAt
       }
     }`,
-    { orgId: organizationId, limit: limit + 1, offset },
+    opts.projectId
+      ? { orgId: organizationId, projectId: opts.projectId, limit: limit + 1, offset }
+      : { orgId: organizationId, limit: limit + 1, offset },
   );
 
   let rows = res.meetings ?? [];
   const hasMore = rows.length > limit;
   if (hasMore) rows = rows.slice(0, limit);
-  if (opts.projectId) rows = rows.filter((m) => m.projectId === opts.projectId);
 
   return {
     items: rows.map(serializeMeeting),

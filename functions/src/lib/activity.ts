@@ -2,7 +2,7 @@ import { gqlWrite } from "./dataconnect";
 
 export interface ActivityEntry {
   action: string;
-  entityType: "organization" | "member" | "invitation" | "lead" | "project";
+  entityType: "organization" | "member" | "invitation" | "lead" | "project" | "meeting" | "analysis" | "plan";
   entityId?: string | null;
   leadId?: string | null;
   projectId?: string | null;

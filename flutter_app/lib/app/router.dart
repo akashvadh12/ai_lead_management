@@ -25,6 +25,8 @@ import '../features/organizations/presentation/create_organization_screen.dart';
 import '../features/organizations/presentation/organization_cubit.dart';
 import '../features/organizations/presentation/organization_select_screen.dart';
 import '../features/organizations/presentation/organization_settings_screen.dart';
+import '../features/plans/presentation/plan_detail_screen.dart';
+import '../features/plans/presentation/project_plans_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
 import '../features/projects/presentation/project_details_screen.dart';
 import '../features/projects/presentation/project_form_screen.dart';
@@ -155,6 +157,22 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
                         leadId: state.pathParameters['leadId']!,
                         projectId: state.pathParameters['projectId'],
                       ),
+                    ),
+                    GoRoute(
+                      path: 'plans',
+                      builder: (_, state) => ProjectPlansScreen(
+                        leadId: state.pathParameters['leadId']!,
+                        projectId: state.pathParameters['projectId']!,
+                      ),
+                      routes: [
+                        GoRoute(
+                          path: ':planId',
+                          builder: (_, state) => PlanDetailScreen(
+                            projectId: state.pathParameters['projectId']!,
+                            planId: state.pathParameters['planId']!,
+                          ),
+                        ),
+                      ],
                     ),
                     GoRoute(
                       path: 'ai/:analysisId',

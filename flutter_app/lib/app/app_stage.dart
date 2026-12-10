@@ -42,6 +42,9 @@ class AppRoutes {
         if (autostart) 'autostart': '1',
       }).toString();
   static String meeting(String meetingId) => '/meeting/$meetingId';
+  static String projectPlans(String leadId, String projectId) => '/projects/$leadId/$projectId/plans';
+  static String projectPlan(String leadId, String projectId, String planId) =>
+      '/projects/$leadId/$projectId/plans/$planId';
   static String aiAnalysis(String leadId, String projectId, String analysisId) =>
       '/projects/$leadId/$projectId/ai/$analysisId';
 

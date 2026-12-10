@@ -563,8 +563,50 @@ export interface CreateMeetingVariables {
   createdByName: string;
 }
 
+export interface CreateNotificationMessageData {
+  notificationMessage_insert: NotificationMessage_Key;
+}
+
+export interface CreateNotificationMessageVariables {
+  organizationId: UUIDString;
+  recipientUid: string;
+  recipientEmail: string;
+  projectId?: UUIDString | null;
+  entityType: string;
+  entityId: string;
+  subject: string;
+  body: string;
+  channel: string;
+  deliveryStatus: string;
+  errorMessage: string;
+  senderUid: string;
+  senderName: string;
+}
+
 export interface CreateProjectData {
   project_insert: Project_Key;
+}
+
+export interface CreateProjectPlanData {
+  projectPlan_insert: ProjectPlan_Key;
+}
+
+export interface CreateProjectPlanVariables {
+  organizationId: UUIDString;
+  projectId: UUIDString;
+  version: number;
+  title: string;
+  summary: string;
+  planJson: string;
+  sourceMeetingIdsJson: string;
+  sourceAnalysisIdsJson: string;
+  instructions: string;
+  provider: string;
+  model: string;
+  generatedBy: string;
+  parentPlanId?: UUIDString | null;
+  createdBy: string;
+  createdByName: string;
 }
 
 export interface CreateProjectVariables {
@@ -770,6 +812,36 @@ export interface GetProjectData {
   } & Project_Key;
 }
 
+export interface GetProjectPlanData {
+  projectPlan?: {
+    id: UUIDString;
+    organizationId: UUIDString;
+    projectId: UUIDString;
+    version: number;
+    title: string;
+    summary: string;
+    status: string;
+    planJson: string;
+    sourceMeetingIdsJson: string;
+    sourceAnalysisIdsJson: string;
+    instructions: string;
+    provider: string;
+    model: string;
+    generatedBy: string;
+    parentPlanId?: UUIDString | null;
+    lastSentAt?: TimestampString | null;
+    createdBy: string;
+    createdByName: string;
+    createdAt: TimestampString;
+    updatedBy: string;
+    updatedAt: TimestampString;
+  } & ProjectPlan_Key;
+}
+
+export interface GetProjectPlanVariables {
+  id: UUIDString;
+}
+
 export interface GetProjectVariables {
   id: UUIDString;
 }
@@ -913,6 +985,27 @@ export interface ListMyMembershipsData {
   })[];
 }
 
+export interface ListMyNotificationsData {
+  notificationMessages: ({
+    id: UUIDString;
+    projectId?: UUIDString | null;
+    entityType: string;
+    entityId: string;
+    subject: string;
+    body: string;
+    channel: string;
+    deliveryStatus: string;
+    senderName: string;
+    readAt?: TimestampString | null;
+    createdAt: TimestampString;
+  } & NotificationMessage_Key)[];
+}
+
+export interface ListMyNotificationsVariables {
+  organizationId: UUIDString;
+  recipientUid: string;
+}
+
 export interface ListMyPendingInvitationsData {
   invitations: ({
     id: string;
@@ -1038,8 +1131,8 @@ export interface ListProjectAnalysesData {
   aiAnalyses: ({
     id: UUIDString;
     organizationId: UUIDString;
-    leadId: UUIDString;
-    projectId: UUIDString;
+    leadId?: UUIDString | null;
+    projectId?: UUIDString | null;
     title: string;
     sourceType: string;
     sourceFileName: string;
@@ -1059,6 +1152,31 @@ export interface ListProjectAnalysesVariables {
   projectId: UUIDString;
 }
 
+export interface ListProjectPlansData {
+  projectPlans: ({
+    id: UUIDString;
+    organizationId: UUIDString;
+    projectId: UUIDString;
+    version: number;
+    title: string;
+    summary: string;
+    status: string;
+    provider: string;
+    model: string;
+    generatedBy: string;
+    parentPlanId?: UUIDString | null;
+    lastSentAt?: TimestampString | null;
+    createdBy: string;
+    createdByName: string;
+    createdAt: TimestampString;
+    updatedAt: TimestampString;
+  } & ProjectPlan_Key)[];
+}
+
+export interface ListProjectPlansVariables {
+  projectId: UUIDString;
+}
+
 export interface MeetingProcessingJob_Key {
   id: UUIDString;
   __typename?: 'MeetingProcessingJob_Key';
@@ -1067,6 +1185,11 @@ export interface MeetingProcessingJob_Key {
 export interface Meeting_Key {
   id: UUIDString;
   __typename?: 'Meeting_Key';
+}
+
+export interface NotificationMessage_Key {
+  id: UUIDString;
+  __typename?: 'NotificationMessage_Key';
 }
 
 export interface OrganizationMemberPermission_Key {
@@ -1103,6 +1226,11 @@ export interface ProjectMember_Key {
   projectId: UUIDString;
   userUid: string;
   __typename?: 'ProjectMember_Key';
+}
+
+export interface ProjectPlan_Key {
+  id: UUIDString;
+  __typename?: 'ProjectPlan_Key';
 }
 
 export interface Project_Key {
@@ -1189,6 +1317,17 @@ export interface UpdateOrganizationProfileVariables {
 
 export interface UpdateProjectData {
   project_update?: Project_Key | null;
+}
+
+export interface UpdateProjectPlanStatusData {
+  projectPlan_update?: ProjectPlan_Key | null;
+}
+
+export interface UpdateProjectPlanStatusVariables {
+  id: UUIDString;
+  status: string;
+  title?: string | null;
+  updatedBy: string;
 }
 
 export interface UpdateProjectVariables {
@@ -1615,6 +1754,42 @@ export const adminUpsertProjectMemberRef: AdminUpsertProjectMemberRef;
 export function adminUpsertProjectMember(vars: AdminUpsertProjectMemberVariables): MutationPromise<AdminUpsertProjectMemberData, AdminUpsertProjectMemberVariables>;
 export function adminUpsertProjectMember(dc: DataConnect, vars: AdminUpsertProjectMemberVariables): MutationPromise<AdminUpsertProjectMemberData, AdminUpsertProjectMemberVariables>;
 
+interface CreateProjectPlanRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: CreateProjectPlanVariables): MutationRef<CreateProjectPlanData, CreateProjectPlanVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: CreateProjectPlanVariables): MutationRef<CreateProjectPlanData, CreateProjectPlanVariables>;
+  operationName: string;
+}
+export const createProjectPlanRef: CreateProjectPlanRef;
+
+export function createProjectPlan(vars: CreateProjectPlanVariables): MutationPromise<CreateProjectPlanData, CreateProjectPlanVariables>;
+export function createProjectPlan(dc: DataConnect, vars: CreateProjectPlanVariables): MutationPromise<CreateProjectPlanData, CreateProjectPlanVariables>;
+
+interface UpdateProjectPlanStatusRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: UpdateProjectPlanStatusVariables): MutationRef<UpdateProjectPlanStatusData, UpdateProjectPlanStatusVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: UpdateProjectPlanStatusVariables): MutationRef<UpdateProjectPlanStatusData, UpdateProjectPlanStatusVariables>;
+  operationName: string;
+}
+export const updateProjectPlanStatusRef: UpdateProjectPlanStatusRef;
+
+export function updateProjectPlanStatus(vars: UpdateProjectPlanStatusVariables): MutationPromise<UpdateProjectPlanStatusData, UpdateProjectPlanStatusVariables>;
+export function updateProjectPlanStatus(dc: DataConnect, vars: UpdateProjectPlanStatusVariables): MutationPromise<UpdateProjectPlanStatusData, UpdateProjectPlanStatusVariables>;
+
+interface CreateNotificationMessageRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: CreateNotificationMessageVariables): MutationRef<CreateNotificationMessageData, CreateNotificationMessageVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: CreateNotificationMessageVariables): MutationRef<CreateNotificationMessageData, CreateNotificationMessageVariables>;
+  operationName: string;
+}
+export const createNotificationMessageRef: CreateNotificationMessageRef;
+
+export function createNotificationMessage(vars: CreateNotificationMessageVariables): MutationPromise<CreateNotificationMessageData, CreateNotificationMessageVariables>;
+export function createNotificationMessage(dc: DataConnect, vars: CreateNotificationMessageVariables): MutationPromise<CreateNotificationMessageData, CreateNotificationMessageVariables>;
+
 interface GetMyProfileRef {
   /* Allow users to create refs without passing in DataConnect */
   (): QueryRef<GetMyProfileData, undefined>;
@@ -1902,4 +2077,40 @@ export const adminFindMeetingJobByKeyRef: AdminFindMeetingJobByKeyRef;
 
 export function adminFindMeetingJobByKey(vars: AdminFindMeetingJobByKeyVariables, options?: ExecuteQueryOptions): QueryPromise<AdminFindMeetingJobByKeyData, AdminFindMeetingJobByKeyVariables>;
 export function adminFindMeetingJobByKey(dc: DataConnect, vars: AdminFindMeetingJobByKeyVariables, options?: ExecuteQueryOptions): QueryPromise<AdminFindMeetingJobByKeyData, AdminFindMeetingJobByKeyVariables>;
+
+interface ListProjectPlansRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: ListProjectPlansVariables): QueryRef<ListProjectPlansData, ListProjectPlansVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: ListProjectPlansVariables): QueryRef<ListProjectPlansData, ListProjectPlansVariables>;
+  operationName: string;
+}
+export const listProjectPlansRef: ListProjectPlansRef;
+
+export function listProjectPlans(vars: ListProjectPlansVariables, options?: ExecuteQueryOptions): QueryPromise<ListProjectPlansData, ListProjectPlansVariables>;
+export function listProjectPlans(dc: DataConnect, vars: ListProjectPlansVariables, options?: ExecuteQueryOptions): QueryPromise<ListProjectPlansData, ListProjectPlansVariables>;
+
+interface GetProjectPlanRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: GetProjectPlanVariables): QueryRef<GetProjectPlanData, GetProjectPlanVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: GetProjectPlanVariables): QueryRef<GetProjectPlanData, GetProjectPlanVariables>;
+  operationName: string;
+}
+export const getProjectPlanRef: GetProjectPlanRef;
+
+export function getProjectPlan(vars: GetProjectPlanVariables, options?: ExecuteQueryOptions): QueryPromise<GetProjectPlanData, GetProjectPlanVariables>;
+export function getProjectPlan(dc: DataConnect, vars: GetProjectPlanVariables, options?: ExecuteQueryOptions): QueryPromise<GetProjectPlanData, GetProjectPlanVariables>;
+
+interface ListMyNotificationsRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: ListMyNotificationsVariables): QueryRef<ListMyNotificationsData, ListMyNotificationsVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: ListMyNotificationsVariables): QueryRef<ListMyNotificationsData, ListMyNotificationsVariables>;
+  operationName: string;
+}
+export const listMyNotificationsRef: ListMyNotificationsRef;
+
+export function listMyNotifications(vars: ListMyNotificationsVariables, options?: ExecuteQueryOptions): QueryPromise<ListMyNotificationsData, ListMyNotificationsVariables>;
+export function listMyNotifications(dc: DataConnect, vars: ListMyNotificationsVariables, options?: ExecuteQueryOptions): QueryPromise<ListMyNotificationsData, ListMyNotificationsVariables>;
 

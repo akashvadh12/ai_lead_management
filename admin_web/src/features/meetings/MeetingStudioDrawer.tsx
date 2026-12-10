@@ -225,7 +225,7 @@ export function MeetingStudioDrawer({
     if (!win) return;
     win.document.write(`
       <html><head><title>${meeting.title}</title>
-      <style>body{font-family:system-ui,sans-serif;padding:32px;line-height:1.5;color:#1b1428}h1{color:#6a2de0}pre{white-space:pre-wrap;background:#f4f1fa;padding:16px;border-radius:8px}</style>
+      <style>body{font-family:system-ui,sans-serif;padding:32px;line-height:1.5;color:#1b1428}h1{color:#3b82f6}pre{white-space:pre-wrap;background:#f4f1fa;padding:16px;border-radius:8px}</style>
       </head><body>
       <h1>${meeting.title}</h1>
       <p><strong>Project:</strong> ${meeting.projectName || '—'} · <strong>Date:</strong> ${formatDate(meeting.createdAt)}</p>

@@ -16,6 +16,7 @@ import '../../features/meetings/data/meeting_processor.dart';
 import '../../features/meetings/data/meeting_repository.dart';
 import '../../features/meetings/data/meeting_storage_service.dart';
 import '../../features/organizations/data/organization_repository.dart';
+import '../../features/plans/data/plan_repository.dart';
 import '../../features/projects/data/project_repository.dart';
 import '../../features/team/data/team_repository.dart';
 import '../network/api_client.dart';
@@ -35,6 +36,7 @@ class AppDependencies {
     required this.meetings,
     required this.meetingAudio,
     required this.meetingStorage,
+    required this.plans,
     required this.api,
   });
 
@@ -68,6 +70,7 @@ class AppDependencies {
       meetings: MeetingRepository(api),
       meetingAudio: MeetingAudioStore(),
       meetingStorage: MeetingStorageService(api),
+      plans: PlanRepository(api),
     );
   }
 
@@ -85,9 +88,10 @@ class AppDependencies {
   final MeetingRepository meetings;
   final MeetingAudioStore meetingAudio;
   final MeetingStorageService meetingStorage;
+  final PlanRepository plans;
 
   MeetingProcessor get meetingProcessor =>
-      MeetingProcessor(ai: ai, meetings: meetings, analyses: aiAnalyses);
+      MeetingProcessor(ai: ai, meetings: meetings, analyses: aiAnalyses, storage: meetingStorage);
 
   Widget provide({required Widget child}) => MultiRepositoryProvider(
     providers: [
@@ -105,6 +109,7 @@ class AppDependencies {
       RepositoryProvider.value(value: meetings),
       RepositoryProvider.value(value: meetingAudio),
       RepositoryProvider.value(value: meetingStorage),
+      RepositoryProvider.value(value: plans),
       RepositoryProvider(create: (_) => meetingProcessor),
     ],
     child: child,

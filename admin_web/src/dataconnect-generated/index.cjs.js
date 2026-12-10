@@ -455,6 +455,48 @@ exports.adminUpsertProjectMember = function adminUpsertProjectMember(dcOrVars, v
 }
 ;
 
+const createProjectPlanRef = (dcOrVars, vars) => {
+  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
+  dcInstance._useGeneratedSdk();
+  return mutationRef(dcInstance, 'CreateProjectPlan', inputVars);
+}
+createProjectPlanRef.operationName = 'CreateProjectPlan';
+exports.createProjectPlanRef = createProjectPlanRef;
+
+exports.createProjectPlan = function createProjectPlan(dcOrVars, vars) {
+  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
+  return executeMutation(createProjectPlanRef(dcInstance, inputVars));
+}
+;
+
+const updateProjectPlanStatusRef = (dcOrVars, vars) => {
+  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
+  dcInstance._useGeneratedSdk();
+  return mutationRef(dcInstance, 'UpdateProjectPlanStatus', inputVars);
+}
+updateProjectPlanStatusRef.operationName = 'UpdateProjectPlanStatus';
+exports.updateProjectPlanStatusRef = updateProjectPlanStatusRef;
+
+exports.updateProjectPlanStatus = function updateProjectPlanStatus(dcOrVars, vars) {
+  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
+  return executeMutation(updateProjectPlanStatusRef(dcInstance, inputVars));
+}
+;
+
+const createNotificationMessageRef = (dcOrVars, vars) => {
+  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
+  dcInstance._useGeneratedSdk();
+  return mutationRef(dcInstance, 'CreateNotificationMessage', inputVars);
+}
+createNotificationMessageRef.operationName = 'CreateNotificationMessage';
+exports.createNotificationMessageRef = createNotificationMessageRef;
+
+exports.createNotificationMessage = function createNotificationMessage(dcOrVars, vars) {
+  const { dc: dcInstance, vars: inputVars } = validateArgs(connectorConfig, dcOrVars, vars, true);
+  return executeMutation(createNotificationMessageRef(dcInstance, inputVars));
+}
+;
+
 const getMyProfileRef = (dc) => {
   const { dc: dcInstance} = validateArgs(connectorConfig, dc, undefined);
   dcInstance._useGeneratedSdk();
@@ -812,5 +854,50 @@ exports.adminFindMeetingJobByKey = function adminFindMeetingJobByKey(dcOrVars, v
   
   const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrVars, varsOrOptions, options, true, true);
   return executeQuery(adminFindMeetingJobByKeyRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
+}
+;
+
+const listProjectPlansRef = (dcOrVars, vars) => {
+  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
+  dcInstance._useGeneratedSdk();
+  return queryRef(dcInstance, 'ListProjectPlans', inputVars);
+}
+listProjectPlansRef.operationName = 'ListProjectPlans';
+exports.listProjectPlansRef = listProjectPlansRef;
+
+exports.listProjectPlans = function listProjectPlans(dcOrVars, varsOrOptions, options) {
+  
+  const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrVars, varsOrOptions, options, true, true);
+  return executeQuery(listProjectPlansRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
+}
+;
+
+const getProjectPlanRef = (dcOrVars, vars) => {
+  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
+  dcInstance._useGeneratedSdk();
+  return queryRef(dcInstance, 'GetProjectPlan', inputVars);
+}
+getProjectPlanRef.operationName = 'GetProjectPlan';
+exports.getProjectPlanRef = getProjectPlanRef;
+
+exports.getProjectPlan = function getProjectPlan(dcOrVars, varsOrOptions, options) {
+  
+  const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrVars, varsOrOptions, options, true, true);
+  return executeQuery(getProjectPlanRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
+}
+;
+
+const listMyNotificationsRef = (dcOrVars, vars) => {
+  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
+  dcInstance._useGeneratedSdk();
+  return queryRef(dcInstance, 'ListMyNotifications', inputVars);
+}
+listMyNotificationsRef.operationName = 'ListMyNotifications';
+exports.listMyNotificationsRef = listMyNotificationsRef;
+
+exports.listMyNotifications = function listMyNotifications(dcOrVars, varsOrOptions, options) {
+  
+  const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrVars, varsOrOptions, options, true, true);
+  return executeQuery(listMyNotificationsRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
 }
 ;

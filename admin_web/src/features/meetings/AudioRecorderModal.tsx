@@ -439,7 +439,7 @@ export function AudioRecorderModal({
               type="checkbox"
               checked={runAiNow}
               onChange={(e) => setRunAiNow(e.target.checked)}
-              className="h-4 w-4 accent-[#6a2de0]"
+              className="h-4 w-4 accent-[#3b82f6]"
             />
             Transcribe &amp; analyze with BYOK AI right after upload
           </label>

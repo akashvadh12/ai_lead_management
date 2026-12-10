@@ -244,7 +244,16 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
 
   void _onState(BuildContext context, MeetingSessionState state) {
     if (state.phase == SessionPhase.saved && state.meetingId != null) {
-      showSnack(context, 'Audio saved on this device. Tap "Transcribe with Agent" when you are ready.');
+      if (state.error != null) {
+        showSnack(
+          context,
+          'Saved on this device, but the cloud upload failed (${describeError(state.error!)}). '
+          'It will be retried when you tap "Transcribe with Agent".',
+          isError: true,
+        );
+      } else {
+        showSnack(context, 'Audio saved and uploaded. Tap "Transcribe with Agent" when you are ready.');
+      }
       context.pushReplacement(AppRoutes.meeting(state.meetingId!));
     } else if (state.phase == SessionPhase.done && state.meetingId != null) {
       showSnack(context, 'Meeting analysed and saved');

@@ -21,8 +21,8 @@ class ListProjectAnalysesVariablesBuilder {
 class ListProjectAnalysesAiAnalyses {
   final String id;
   final String organizationId;
-  final String leadId;
-  final String projectId;
+  final String? leadId;
+  final String? projectId;
   final String title;
   final String sourceType;
   final String sourceFileName;
@@ -39,8 +39,8 @@ class ListProjectAnalysesAiAnalyses {
   
   id = nativeFromJson<String>(json['id']),
   organizationId = nativeFromJson<String>(json['organizationId']),
-  leadId = nativeFromJson<String>(json['leadId']),
-  projectId = nativeFromJson<String>(json['projectId']),
+  leadId = json['leadId'] == null ? null : nativeFromJson<String>(json['leadId']),
+  projectId = json['projectId'] == null ? null : nativeFromJson<String>(json['projectId']),
   title = nativeFromJson<String>(json['title']),
   sourceType = nativeFromJson<String>(json['sourceType']),
   sourceFileName = nativeFromJson<String>(json['sourceFileName']),
@@ -89,8 +89,12 @@ class ListProjectAnalysesAiAnalyses {
     Map<String, dynamic> json = {};
     json['id'] = nativeToJson<String>(id);
     json['organizationId'] = nativeToJson<String>(organizationId);
-    json['leadId'] = nativeToJson<String>(leadId);
-    json['projectId'] = nativeToJson<String>(projectId);
+    if (leadId != null) {
+      json['leadId'] = nativeToJson<String?>(leadId);
+    }
+    if (projectId != null) {
+      json['projectId'] = nativeToJson<String?>(projectId);
+    }
     json['title'] = nativeToJson<String>(title);
     json['sourceType'] = nativeToJson<String>(sourceType);
     json['sourceFileName'] = nativeToJson<String>(sourceFileName);
@@ -111,8 +115,8 @@ class ListProjectAnalysesAiAnalyses {
   ListProjectAnalysesAiAnalyses({
     required this.id,
     required this.organizationId,
-    required this.leadId,
-    required this.projectId,
+    this.leadId,
+    this.projectId,
     required this.title,
     required this.sourceType,
     required this.sourceFileName,

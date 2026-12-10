@@ -32,6 +32,9 @@ This README will guide you through the process of using the generated JavaScript
   - [*AdminListMeetingsPage*](#adminlistmeetingspage)
   - [*AdminGetMeetingJob*](#admingetmeetingjob)
   - [*AdminFindMeetingJobByKey*](#adminfindmeetingjobbykey)
+  - [*ListProjectPlans*](#listprojectplans)
+  - [*GetProjectPlan*](#getprojectplan)
+  - [*ListMyNotifications*](#listmynotifications)
 - [**Mutations**](#mutations)
   - [*UpsertMyProfile*](#upsertmyprofile)
   - [*UpdateMyPreferences*](#updatemypreferences)
@@ -65,6 +68,9 @@ This README will guide you through the process of using the generated JavaScript
   - [*AdminUpsertRolePermission*](#adminupsertrolepermission)
   - [*AdminUpsertMemberPermission*](#adminupsertmemberpermission)
   - [*AdminUpsertProjectMember*](#adminupsertprojectmember)
+  - [*CreateProjectPlan*](#createprojectplan)
+  - [*UpdateProjectPlanStatus*](#updateprojectplanstatus)
+  - [*CreateNotificationMessage*](#createnotificationmessage)
 
 # Accessing the connector
 A connector is a collection of Queries and Mutations. One SDK is generated for each connector - this SDK is generated for the connector `default`. You can find more information about connectors in the [Data Connect documentation](https://firebase.google.com/docs/data-connect#how-does).
@@ -1745,8 +1751,8 @@ export interface ListProjectAnalysesData {
   aiAnalyses: ({
     id: UUIDString;
     organizationId: UUIDString;
-    leadId: UUIDString;
-    projectId: UUIDString;
+    leadId?: UUIDString | null;
+    projectId?: UUIDString | null;
     title: string;
     sourceType: string;
     sourceFileName: string;
@@ -3205,6 +3211,387 @@ console.log(data.meetingProcessingJobs);
 executeQuery(ref).then((response) => {
   const data = response.data;
   console.log(data.meetingProcessingJobs);
+});
+```
+
+## ListProjectPlans
+You can execute the `ListProjectPlans` query using the following action shortcut function, or by calling `executeQuery()` after calling the following `QueryRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+listProjectPlans(vars: ListProjectPlansVariables, options?: ExecuteQueryOptions): QueryPromise<ListProjectPlansData, ListProjectPlansVariables>;
+
+interface ListProjectPlansRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: ListProjectPlansVariables): QueryRef<ListProjectPlansData, ListProjectPlansVariables>;
+}
+export const listProjectPlansRef: ListProjectPlansRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `QueryRef` function.
+```typescript
+listProjectPlans(dc: DataConnect, vars: ListProjectPlansVariables, options?: ExecuteQueryOptions): QueryPromise<ListProjectPlansData, ListProjectPlansVariables>;
+
+interface ListProjectPlansRef {
+  ...
+  (dc: DataConnect, vars: ListProjectPlansVariables): QueryRef<ListProjectPlansData, ListProjectPlansVariables>;
+}
+export const listProjectPlansRef: ListProjectPlansRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the listProjectPlansRef:
+```typescript
+const name = listProjectPlansRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `ListProjectPlans` query requires an argument of type `ListProjectPlansVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface ListProjectPlansVariables {
+  projectId: UUIDString;
+}
+```
+### Return Type
+Recall that executing the `ListProjectPlans` query returns a `QueryPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `ListProjectPlansData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface ListProjectPlansData {
+  projectPlans: ({
+    id: UUIDString;
+    organizationId: UUIDString;
+    projectId: UUIDString;
+    version: number;
+    title: string;
+    summary: string;
+    status: string;
+    provider: string;
+    model: string;
+    generatedBy: string;
+    parentPlanId?: UUIDString | null;
+    lastSentAt?: TimestampString | null;
+    createdBy: string;
+    createdByName: string;
+    createdAt: TimestampString;
+    updatedAt: TimestampString;
+  } & ProjectPlan_Key)[];
+}
+```
+### Using `ListProjectPlans`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, listProjectPlans, ListProjectPlansVariables } from '@resiliencesoft/dataconnect';
+
+// The `ListProjectPlans` query requires an argument of type `ListProjectPlansVariables`:
+const listProjectPlansVars: ListProjectPlansVariables = {
+  projectId: ..., 
+};
+
+// Call the `listProjectPlans()` function to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await listProjectPlans(listProjectPlansVars);
+// Variables can be defined inline as well.
+const { data } = await listProjectPlans({ projectId: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await listProjectPlans(dataConnect, listProjectPlansVars);
+
+console.log(data.projectPlans);
+
+// Or, you can use the `Promise` API.
+listProjectPlans(listProjectPlansVars).then((response) => {
+  const data = response.data;
+  console.log(data.projectPlans);
+});
+```
+
+### Using `ListProjectPlans`'s `QueryRef` function
+
+```typescript
+import { getDataConnect, executeQuery } from 'firebase/data-connect';
+import { connectorConfig, listProjectPlansRef, ListProjectPlansVariables } from '@resiliencesoft/dataconnect';
+
+// The `ListProjectPlans` query requires an argument of type `ListProjectPlansVariables`:
+const listProjectPlansVars: ListProjectPlansVariables = {
+  projectId: ..., 
+};
+
+// Call the `listProjectPlansRef()` function to get a reference to the query.
+const ref = listProjectPlansRef(listProjectPlansVars);
+// Variables can be defined inline as well.
+const ref = listProjectPlansRef({ projectId: ..., });
+
+// You can also pass in a `DataConnect` instance to the `QueryRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = listProjectPlansRef(dataConnect, listProjectPlansVars);
+
+// Call `executeQuery()` on the reference to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeQuery(ref);
+
+console.log(data.projectPlans);
+
+// Or, you can use the `Promise` API.
+executeQuery(ref).then((response) => {
+  const data = response.data;
+  console.log(data.projectPlans);
+});
+```
+
+## GetProjectPlan
+You can execute the `GetProjectPlan` query using the following action shortcut function, or by calling `executeQuery()` after calling the following `QueryRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+getProjectPlan(vars: GetProjectPlanVariables, options?: ExecuteQueryOptions): QueryPromise<GetProjectPlanData, GetProjectPlanVariables>;
+
+interface GetProjectPlanRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: GetProjectPlanVariables): QueryRef<GetProjectPlanData, GetProjectPlanVariables>;
+}
+export const getProjectPlanRef: GetProjectPlanRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `QueryRef` function.
+```typescript
+getProjectPlan(dc: DataConnect, vars: GetProjectPlanVariables, options?: ExecuteQueryOptions): QueryPromise<GetProjectPlanData, GetProjectPlanVariables>;
+
+interface GetProjectPlanRef {
+  ...
+  (dc: DataConnect, vars: GetProjectPlanVariables): QueryRef<GetProjectPlanData, GetProjectPlanVariables>;
+}
+export const getProjectPlanRef: GetProjectPlanRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the getProjectPlanRef:
+```typescript
+const name = getProjectPlanRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `GetProjectPlan` query requires an argument of type `GetProjectPlanVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface GetProjectPlanVariables {
+  id: UUIDString;
+}
+```
+### Return Type
+Recall that executing the `GetProjectPlan` query returns a `QueryPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `GetProjectPlanData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface GetProjectPlanData {
+  projectPlan?: {
+    id: UUIDString;
+    organizationId: UUIDString;
+    projectId: UUIDString;
+    version: number;
+    title: string;
+    summary: string;
+    status: string;
+    planJson: string;
+    sourceMeetingIdsJson: string;
+    sourceAnalysisIdsJson: string;
+    instructions: string;
+    provider: string;
+    model: string;
+    generatedBy: string;
+    parentPlanId?: UUIDString | null;
+    lastSentAt?: TimestampString | null;
+    createdBy: string;
+    createdByName: string;
+    createdAt: TimestampString;
+    updatedBy: string;
+    updatedAt: TimestampString;
+  } & ProjectPlan_Key;
+}
+```
+### Using `GetProjectPlan`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, getProjectPlan, GetProjectPlanVariables } from '@resiliencesoft/dataconnect';
+
+// The `GetProjectPlan` query requires an argument of type `GetProjectPlanVariables`:
+const getProjectPlanVars: GetProjectPlanVariables = {
+  id: ..., 
+};
+
+// Call the `getProjectPlan()` function to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await getProjectPlan(getProjectPlanVars);
+// Variables can be defined inline as well.
+const { data } = await getProjectPlan({ id: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await getProjectPlan(dataConnect, getProjectPlanVars);
+
+console.log(data.projectPlan);
+
+// Or, you can use the `Promise` API.
+getProjectPlan(getProjectPlanVars).then((response) => {
+  const data = response.data;
+  console.log(data.projectPlan);
+});
+```
+
+### Using `GetProjectPlan`'s `QueryRef` function
+
+```typescript
+import { getDataConnect, executeQuery } from 'firebase/data-connect';
+import { connectorConfig, getProjectPlanRef, GetProjectPlanVariables } from '@resiliencesoft/dataconnect';
+
+// The `GetProjectPlan` query requires an argument of type `GetProjectPlanVariables`:
+const getProjectPlanVars: GetProjectPlanVariables = {
+  id: ..., 
+};
+
+// Call the `getProjectPlanRef()` function to get a reference to the query.
+const ref = getProjectPlanRef(getProjectPlanVars);
+// Variables can be defined inline as well.
+const ref = getProjectPlanRef({ id: ..., });
+
+// You can also pass in a `DataConnect` instance to the `QueryRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = getProjectPlanRef(dataConnect, getProjectPlanVars);
+
+// Call `executeQuery()` on the reference to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeQuery(ref);
+
+console.log(data.projectPlan);
+
+// Or, you can use the `Promise` API.
+executeQuery(ref).then((response) => {
+  const data = response.data;
+  console.log(data.projectPlan);
+});
+```
+
+## ListMyNotifications
+You can execute the `ListMyNotifications` query using the following action shortcut function, or by calling `executeQuery()` after calling the following `QueryRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+listMyNotifications(vars: ListMyNotificationsVariables, options?: ExecuteQueryOptions): QueryPromise<ListMyNotificationsData, ListMyNotificationsVariables>;
+
+interface ListMyNotificationsRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: ListMyNotificationsVariables): QueryRef<ListMyNotificationsData, ListMyNotificationsVariables>;
+}
+export const listMyNotificationsRef: ListMyNotificationsRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `QueryRef` function.
+```typescript
+listMyNotifications(dc: DataConnect, vars: ListMyNotificationsVariables, options?: ExecuteQueryOptions): QueryPromise<ListMyNotificationsData, ListMyNotificationsVariables>;
+
+interface ListMyNotificationsRef {
+  ...
+  (dc: DataConnect, vars: ListMyNotificationsVariables): QueryRef<ListMyNotificationsData, ListMyNotificationsVariables>;
+}
+export const listMyNotificationsRef: ListMyNotificationsRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the listMyNotificationsRef:
+```typescript
+const name = listMyNotificationsRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `ListMyNotifications` query requires an argument of type `ListMyNotificationsVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface ListMyNotificationsVariables {
+  organizationId: UUIDString;
+  recipientUid: string;
+}
+```
+### Return Type
+Recall that executing the `ListMyNotifications` query returns a `QueryPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `ListMyNotificationsData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface ListMyNotificationsData {
+  notificationMessages: ({
+    id: UUIDString;
+    projectId?: UUIDString | null;
+    entityType: string;
+    entityId: string;
+    subject: string;
+    body: string;
+    channel: string;
+    deliveryStatus: string;
+    senderName: string;
+    readAt?: TimestampString | null;
+    createdAt: TimestampString;
+  } & NotificationMessage_Key)[];
+}
+```
+### Using `ListMyNotifications`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, listMyNotifications, ListMyNotificationsVariables } from '@resiliencesoft/dataconnect';
+
+// The `ListMyNotifications` query requires an argument of type `ListMyNotificationsVariables`:
+const listMyNotificationsVars: ListMyNotificationsVariables = {
+  organizationId: ..., 
+  recipientUid: ..., 
+};
+
+// Call the `listMyNotifications()` function to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await listMyNotifications(listMyNotificationsVars);
+// Variables can be defined inline as well.
+const { data } = await listMyNotifications({ organizationId: ..., recipientUid: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await listMyNotifications(dataConnect, listMyNotificationsVars);
+
+console.log(data.notificationMessages);
+
+// Or, you can use the `Promise` API.
+listMyNotifications(listMyNotificationsVars).then((response) => {
+  const data = response.data;
+  console.log(data.notificationMessages);
+});
+```
+
+### Using `ListMyNotifications`'s `QueryRef` function
+
+```typescript
+import { getDataConnect, executeQuery } from 'firebase/data-connect';
+import { connectorConfig, listMyNotificationsRef, ListMyNotificationsVariables } from '@resiliencesoft/dataconnect';
+
+// The `ListMyNotifications` query requires an argument of type `ListMyNotificationsVariables`:
+const listMyNotificationsVars: ListMyNotificationsVariables = {
+  organizationId: ..., 
+  recipientUid: ..., 
+};
+
+// Call the `listMyNotificationsRef()` function to get a reference to the query.
+const ref = listMyNotificationsRef(listMyNotificationsVars);
+// Variables can be defined inline as well.
+const ref = listMyNotificationsRef({ organizationId: ..., recipientUid: ..., });
+
+// You can also pass in a `DataConnect` instance to the `QueryRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = listMyNotificationsRef(dataConnect, listMyNotificationsVars);
+
+// Call `executeQuery()` on the reference to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeQuery(ref);
+
+console.log(data.notificationMessages);
+
+// Or, you can use the `Promise` API.
+executeQuery(ref).then((response) => {
+  const data = response.data;
+  console.log(data.notificationMessages);
 });
 ```
 
@@ -7335,6 +7722,420 @@ console.log(data.projectMember_upsert);
 executeMutation(ref).then((response) => {
   const data = response.data;
   console.log(data.projectMember_upsert);
+});
+```
+
+## CreateProjectPlan
+You can execute the `CreateProjectPlan` mutation using the following action shortcut function, or by calling `executeMutation()` after calling the following `MutationRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+createProjectPlan(vars: CreateProjectPlanVariables): MutationPromise<CreateProjectPlanData, CreateProjectPlanVariables>;
+
+interface CreateProjectPlanRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: CreateProjectPlanVariables): MutationRef<CreateProjectPlanData, CreateProjectPlanVariables>;
+}
+export const createProjectPlanRef: CreateProjectPlanRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `MutationRef` function.
+```typescript
+createProjectPlan(dc: DataConnect, vars: CreateProjectPlanVariables): MutationPromise<CreateProjectPlanData, CreateProjectPlanVariables>;
+
+interface CreateProjectPlanRef {
+  ...
+  (dc: DataConnect, vars: CreateProjectPlanVariables): MutationRef<CreateProjectPlanData, CreateProjectPlanVariables>;
+}
+export const createProjectPlanRef: CreateProjectPlanRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the createProjectPlanRef:
+```typescript
+const name = createProjectPlanRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `CreateProjectPlan` mutation requires an argument of type `CreateProjectPlanVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface CreateProjectPlanVariables {
+  organizationId: UUIDString;
+  projectId: UUIDString;
+  version: number;
+  title: string;
+  summary: string;
+  planJson: string;
+  sourceMeetingIdsJson: string;
+  sourceAnalysisIdsJson: string;
+  instructions: string;
+  provider: string;
+  model: string;
+  generatedBy: string;
+  parentPlanId?: UUIDString | null;
+  createdBy: string;
+  createdByName: string;
+}
+```
+### Return Type
+Recall that executing the `CreateProjectPlan` mutation returns a `MutationPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `CreateProjectPlanData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface CreateProjectPlanData {
+  projectPlan_insert: ProjectPlan_Key;
+}
+```
+### Using `CreateProjectPlan`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, createProjectPlan, CreateProjectPlanVariables } from '@resiliencesoft/dataconnect';
+
+// The `CreateProjectPlan` mutation requires an argument of type `CreateProjectPlanVariables`:
+const createProjectPlanVars: CreateProjectPlanVariables = {
+  organizationId: ..., 
+  projectId: ..., 
+  version: ..., 
+  title: ..., 
+  summary: ..., 
+  planJson: ..., 
+  sourceMeetingIdsJson: ..., 
+  sourceAnalysisIdsJson: ..., 
+  instructions: ..., 
+  provider: ..., 
+  model: ..., 
+  generatedBy: ..., 
+  parentPlanId: ..., // optional
+  createdBy: ..., 
+  createdByName: ..., 
+};
+
+// Call the `createProjectPlan()` function to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await createProjectPlan(createProjectPlanVars);
+// Variables can be defined inline as well.
+const { data } = await createProjectPlan({ organizationId: ..., projectId: ..., version: ..., title: ..., summary: ..., planJson: ..., sourceMeetingIdsJson: ..., sourceAnalysisIdsJson: ..., instructions: ..., provider: ..., model: ..., generatedBy: ..., parentPlanId: ..., createdBy: ..., createdByName: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await createProjectPlan(dataConnect, createProjectPlanVars);
+
+console.log(data.projectPlan_insert);
+
+// Or, you can use the `Promise` API.
+createProjectPlan(createProjectPlanVars).then((response) => {
+  const data = response.data;
+  console.log(data.projectPlan_insert);
+});
+```
+
+### Using `CreateProjectPlan`'s `MutationRef` function
+
+```typescript
+import { getDataConnect, executeMutation } from 'firebase/data-connect';
+import { connectorConfig, createProjectPlanRef, CreateProjectPlanVariables } from '@resiliencesoft/dataconnect';
+
+// The `CreateProjectPlan` mutation requires an argument of type `CreateProjectPlanVariables`:
+const createProjectPlanVars: CreateProjectPlanVariables = {
+  organizationId: ..., 
+  projectId: ..., 
+  version: ..., 
+  title: ..., 
+  summary: ..., 
+  planJson: ..., 
+  sourceMeetingIdsJson: ..., 
+  sourceAnalysisIdsJson: ..., 
+  instructions: ..., 
+  provider: ..., 
+  model: ..., 
+  generatedBy: ..., 
+  parentPlanId: ..., // optional
+  createdBy: ..., 
+  createdByName: ..., 
+};
+
+// Call the `createProjectPlanRef()` function to get a reference to the mutation.
+const ref = createProjectPlanRef(createProjectPlanVars);
+// Variables can be defined inline as well.
+const ref = createProjectPlanRef({ organizationId: ..., projectId: ..., version: ..., title: ..., summary: ..., planJson: ..., sourceMeetingIdsJson: ..., sourceAnalysisIdsJson: ..., instructions: ..., provider: ..., model: ..., generatedBy: ..., parentPlanId: ..., createdBy: ..., createdByName: ..., });
+
+// You can also pass in a `DataConnect` instance to the `MutationRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = createProjectPlanRef(dataConnect, createProjectPlanVars);
+
+// Call `executeMutation()` on the reference to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeMutation(ref);
+
+console.log(data.projectPlan_insert);
+
+// Or, you can use the `Promise` API.
+executeMutation(ref).then((response) => {
+  const data = response.data;
+  console.log(data.projectPlan_insert);
+});
+```
+
+## UpdateProjectPlanStatus
+You can execute the `UpdateProjectPlanStatus` mutation using the following action shortcut function, or by calling `executeMutation()` after calling the following `MutationRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+updateProjectPlanStatus(vars: UpdateProjectPlanStatusVariables): MutationPromise<UpdateProjectPlanStatusData, UpdateProjectPlanStatusVariables>;
+
+interface UpdateProjectPlanStatusRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: UpdateProjectPlanStatusVariables): MutationRef<UpdateProjectPlanStatusData, UpdateProjectPlanStatusVariables>;
+}
+export const updateProjectPlanStatusRef: UpdateProjectPlanStatusRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `MutationRef` function.
+```typescript
+updateProjectPlanStatus(dc: DataConnect, vars: UpdateProjectPlanStatusVariables): MutationPromise<UpdateProjectPlanStatusData, UpdateProjectPlanStatusVariables>;
+
+interface UpdateProjectPlanStatusRef {
+  ...
+  (dc: DataConnect, vars: UpdateProjectPlanStatusVariables): MutationRef<UpdateProjectPlanStatusData, UpdateProjectPlanStatusVariables>;
+}
+export const updateProjectPlanStatusRef: UpdateProjectPlanStatusRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the updateProjectPlanStatusRef:
+```typescript
+const name = updateProjectPlanStatusRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `UpdateProjectPlanStatus` mutation requires an argument of type `UpdateProjectPlanStatusVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface UpdateProjectPlanStatusVariables {
+  id: UUIDString;
+  status: string;
+  title?: string | null;
+  updatedBy: string;
+}
+```
+### Return Type
+Recall that executing the `UpdateProjectPlanStatus` mutation returns a `MutationPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `UpdateProjectPlanStatusData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface UpdateProjectPlanStatusData {
+  projectPlan_update?: ProjectPlan_Key | null;
+}
+```
+### Using `UpdateProjectPlanStatus`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, updateProjectPlanStatus, UpdateProjectPlanStatusVariables } from '@resiliencesoft/dataconnect';
+
+// The `UpdateProjectPlanStatus` mutation requires an argument of type `UpdateProjectPlanStatusVariables`:
+const updateProjectPlanStatusVars: UpdateProjectPlanStatusVariables = {
+  id: ..., 
+  status: ..., 
+  title: ..., // optional
+  updatedBy: ..., 
+};
+
+// Call the `updateProjectPlanStatus()` function to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await updateProjectPlanStatus(updateProjectPlanStatusVars);
+// Variables can be defined inline as well.
+const { data } = await updateProjectPlanStatus({ id: ..., status: ..., title: ..., updatedBy: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await updateProjectPlanStatus(dataConnect, updateProjectPlanStatusVars);
+
+console.log(data.projectPlan_update);
+
+// Or, you can use the `Promise` API.
+updateProjectPlanStatus(updateProjectPlanStatusVars).then((response) => {
+  const data = response.data;
+  console.log(data.projectPlan_update);
+});
+```
+
+### Using `UpdateProjectPlanStatus`'s `MutationRef` function
+
+```typescript
+import { getDataConnect, executeMutation } from 'firebase/data-connect';
+import { connectorConfig, updateProjectPlanStatusRef, UpdateProjectPlanStatusVariables } from '@resiliencesoft/dataconnect';
+
+// The `UpdateProjectPlanStatus` mutation requires an argument of type `UpdateProjectPlanStatusVariables`:
+const updateProjectPlanStatusVars: UpdateProjectPlanStatusVariables = {
+  id: ..., 
+  status: ..., 
+  title: ..., // optional
+  updatedBy: ..., 
+};
+
+// Call the `updateProjectPlanStatusRef()` function to get a reference to the mutation.
+const ref = updateProjectPlanStatusRef(updateProjectPlanStatusVars);
+// Variables can be defined inline as well.
+const ref = updateProjectPlanStatusRef({ id: ..., status: ..., title: ..., updatedBy: ..., });
+
+// You can also pass in a `DataConnect` instance to the `MutationRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = updateProjectPlanStatusRef(dataConnect, updateProjectPlanStatusVars);
+
+// Call `executeMutation()` on the reference to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeMutation(ref);
+
+console.log(data.projectPlan_update);
+
+// Or, you can use the `Promise` API.
+executeMutation(ref).then((response) => {
+  const data = response.data;
+  console.log(data.projectPlan_update);
+});
+```
+
+## CreateNotificationMessage
+You can execute the `CreateNotificationMessage` mutation using the following action shortcut function, or by calling `executeMutation()` after calling the following `MutationRef` function, both of which are defined in [dataconnect-generated/index.d.ts](./index.d.ts):
+```typescript
+createNotificationMessage(vars: CreateNotificationMessageVariables): MutationPromise<CreateNotificationMessageData, CreateNotificationMessageVariables>;
+
+interface CreateNotificationMessageRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: CreateNotificationMessageVariables): MutationRef<CreateNotificationMessageData, CreateNotificationMessageVariables>;
+}
+export const createNotificationMessageRef: CreateNotificationMessageRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `MutationRef` function.
+```typescript
+createNotificationMessage(dc: DataConnect, vars: CreateNotificationMessageVariables): MutationPromise<CreateNotificationMessageData, CreateNotificationMessageVariables>;
+
+interface CreateNotificationMessageRef {
+  ...
+  (dc: DataConnect, vars: CreateNotificationMessageVariables): MutationRef<CreateNotificationMessageData, CreateNotificationMessageVariables>;
+}
+export const createNotificationMessageRef: CreateNotificationMessageRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the createNotificationMessageRef:
+```typescript
+const name = createNotificationMessageRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `CreateNotificationMessage` mutation requires an argument of type `CreateNotificationMessageVariables`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface CreateNotificationMessageVariables {
+  organizationId: UUIDString;
+  recipientUid: string;
+  recipientEmail: string;
+  projectId?: UUIDString | null;
+  entityType: string;
+  entityId: string;
+  subject: string;
+  body: string;
+  channel: string;
+  deliveryStatus: string;
+  errorMessage: string;
+  senderUid: string;
+  senderName: string;
+}
+```
+### Return Type
+Recall that executing the `CreateNotificationMessage` mutation returns a `MutationPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `CreateNotificationMessageData`, which is defined in [dataconnect-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface CreateNotificationMessageData {
+  notificationMessage_insert: NotificationMessage_Key;
+}
+```
+### Using `CreateNotificationMessage`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, createNotificationMessage, CreateNotificationMessageVariables } from '@resiliencesoft/dataconnect';
+
+// The `CreateNotificationMessage` mutation requires an argument of type `CreateNotificationMessageVariables`:
+const createNotificationMessageVars: CreateNotificationMessageVariables = {
+  organizationId: ..., 
+  recipientUid: ..., 
+  recipientEmail: ..., 
+  projectId: ..., // optional
+  entityType: ..., 
+  entityId: ..., 
+  subject: ..., 
+  body: ..., 
+  channel: ..., 
+  deliveryStatus: ..., 
+  errorMessage: ..., 
+  senderUid: ..., 
+  senderName: ..., 
+};
+
+// Call the `createNotificationMessage()` function to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await createNotificationMessage(createNotificationMessageVars);
+// Variables can be defined inline as well.
+const { data } = await createNotificationMessage({ organizationId: ..., recipientUid: ..., recipientEmail: ..., projectId: ..., entityType: ..., entityId: ..., subject: ..., body: ..., channel: ..., deliveryStatus: ..., errorMessage: ..., senderUid: ..., senderName: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await createNotificationMessage(dataConnect, createNotificationMessageVars);
+
+console.log(data.notificationMessage_insert);
+
+// Or, you can use the `Promise` API.
+createNotificationMessage(createNotificationMessageVars).then((response) => {
+  const data = response.data;
+  console.log(data.notificationMessage_insert);
+});
+```
+
+### Using `CreateNotificationMessage`'s `MutationRef` function
+
+```typescript
+import { getDataConnect, executeMutation } from 'firebase/data-connect';
+import { connectorConfig, createNotificationMessageRef, CreateNotificationMessageVariables } from '@resiliencesoft/dataconnect';
+
+// The `CreateNotificationMessage` mutation requires an argument of type `CreateNotificationMessageVariables`:
+const createNotificationMessageVars: CreateNotificationMessageVariables = {
+  organizationId: ..., 
+  recipientUid: ..., 
+  recipientEmail: ..., 
+  projectId: ..., // optional
+  entityType: ..., 
+  entityId: ..., 
+  subject: ..., 
+  body: ..., 
+  channel: ..., 
+  deliveryStatus: ..., 
+  errorMessage: ..., 
+  senderUid: ..., 
+  senderName: ..., 
+};
+
+// Call the `createNotificationMessageRef()` function to get a reference to the mutation.
+const ref = createNotificationMessageRef(createNotificationMessageVars);
+// Variables can be defined inline as well.
+const ref = createNotificationMessageRef({ organizationId: ..., recipientUid: ..., recipientEmail: ..., projectId: ..., entityType: ..., entityId: ..., subject: ..., body: ..., channel: ..., deliveryStatus: ..., errorMessage: ..., senderUid: ..., senderName: ..., });
+
+// You can also pass in a `DataConnect` instance to the `MutationRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = createNotificationMessageRef(dataConnect, createNotificationMessageVars);
+
+// Call `executeMutation()` on the reference to execute the mutation.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeMutation(ref);
+
+console.log(data.notificationMessage_insert);
+
+// Or, you can use the `Promise` API.
+executeMutation(ref).then((response) => {
+  const data = response.data;
+  console.log(data.notificationMessage_insert);
 });
 ```
 

@@ -5,7 +5,16 @@ import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 
 export interface ActivityEntryInput {
   action: string;
-  entityType: 'organization' | 'member' | 'invitation' | 'lead' | 'project' | 'meeting' | 'analysis' | 'role';
+  entityType:
+    | 'organization'
+    | 'member'
+    | 'invitation'
+    | 'lead'
+    | 'project'
+    | 'meeting'
+    | 'role'
+    | 'analysis'
+    | 'plan';
   entityId?: string | null;
   leadId?: string | null;
   projectId?: string | null;

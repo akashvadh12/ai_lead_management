@@ -49,8 +49,8 @@ export function LoginPage() {
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-[var(--bg-ground)] p-4">
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-40 -right-32 h-96 w-96 rounded-full bg-[#6a2de0]/15 blur-3xl" />
-        <div className="absolute -bottom-40 -left-32 h-96 w-96 rounded-full bg-[#bd2da6]/15 blur-3xl" />
+        <div className="absolute -top-40 -right-32 h-96 w-96 rounded-full bg-[#3b82f6]/15 blur-3xl" />
+        <div className="absolute -bottom-40 -left-32 h-96 w-96 rounded-full bg-[#3b82f6]/15 blur-3xl" />
       </div>
 
       <button

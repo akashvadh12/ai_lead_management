@@ -8,15 +8,49 @@ import '../../ai_analysis/domain/meeting_analysis.dart';
 import '../../ai_analysis/domain/transcript.dart';
 import '../domain/meeting.dart';
 import 'meeting_repository.dart';
+import 'meeting_storage_service.dart';
 
 /// Enqueues server-side meeting processing (`/process`) and polls job status.
 /// Text-only runs attach the transcript first, then reuse the same worker path.
 class MeetingProcessor {
-  MeetingProcessor({required this.ai, required this.meetings, required this.analyses});
+  MeetingProcessor({required this.ai, required this.meetings, required this.analyses, this.storage});
 
   final AiService ai;
   final MeetingRepository meetings;
   final AiAnalysisRepository analyses;
+  final MeetingStorageService? storage;
+
+  /// Makes sure the meeting's audio is in cloud storage before any server-side
+  /// processing (the worker and `/transcribe` only read the stored object).
+  Future<void> ensureAudioUploaded({
+    required String orgId,
+    required String meetingId,
+    required String uid,
+    required AudioInput audio,
+  }) async {
+    final current = await meetings.getMeeting(orgId, meetingId);
+    if ((current.audioStoragePath ?? '').isNotEmpty) return;
+    final store = storage;
+    if (store == null) {
+      throw const AppException('Cloud storage is not available, so the audio cannot be processed.');
+    }
+    final uploaded = await store.uploadBytes(
+      orgId: orgId,
+      meetingId: meetingId,
+      bytes: audio.bytes,
+      fileName: audio.fileName,
+      mimeType: audio.mimeType,
+    );
+    await meetings.saveAudioMetadata(
+      orgId: orgId,
+      meetingId: meetingId,
+      uid: uid,
+      storagePath: uploaded.storagePath,
+      fileName: uploaded.fileName,
+      mimeType: uploaded.mimeType,
+      bytes: uploaded.bytes,
+    );
+  }
 
   Future<void> process({
     required String orgId,
@@ -35,6 +69,7 @@ class MeetingProcessor {
       onProgress?.call(AiProgress.preparing);
       if (audio != null) {
         onProgress?.call(AiProgress.uploading);
+        await ensureAudioUploaded(orgId: orgId, meetingId: meetingId, uid: uid, audio: audio);
       } else if (transcript != null && !transcript.isEmpty) {
         await meetings.saveTranscripts(
           orgId: orgId,
@@ -77,12 +112,27 @@ class MeetingProcessor {
     void Function(MeetingLanguage language)? onLanguage,
   }) async {
     try {
-      onProgress?.call(AiProgress.processing);
-      for (final language in languages) {
-        onLanguage?.call(language);
-      }
-      await meetings.markProcessing(orgId: orgId, meetingId: meetingId, uid: uid);
-      await _enqueueAndWait(orgId: orgId, meetingId: meetingId, onProgress: onProgress);
+      onProgress?.call(AiProgress.uploading);
+      await ensureAudioUploaded(orgId: orgId, meetingId: meetingId, uid: uid, audio: audio);
+
+      // First requested language is the primary transcript; the rest are
+      // produced server-side as translations of it.
+      final requested = languages.isEmpty ? const [MeetingLanguage.auto] : languages;
+      final primary = requested.first;
+      final extras = requested
+          .skip(1)
+          .where((l) => l != MeetingLanguage.auto && l != primary)
+          .map((l) => l.key)
+          .toList();
+      onLanguage?.call(primary);
+      onProgress?.call(AiProgress.transcribing);
+      await meetings.transcribe(
+        orgId: orgId,
+        meetingId: meetingId,
+        language: primary.key,
+        languages: extras,
+        analyze: existingAnalysis == null,
+      );
       onProgress?.call(AiProgress.saving);
       SqlSyncBus.instance.notify('meetings');
       SqlSyncBus.instance.notify('analyses');

@@ -275,4 +275,49 @@ class MeetingRepository {
     required String jobId,
   }) =>
       _api.get('/organizations/$orgId/meetings/$meetingId/jobs/$jobId');
+
+  /// Server-side transcription of the uploaded audio (Gemini), optionally
+  /// translated into [languages] and followed by the analysis.
+  Future<Meeting> transcribe({
+    required String orgId,
+    required String meetingId,
+    String? language,
+    List<String> languages = const [],
+    bool analyze = false,
+  }) async {
+    final data = await _api.post('/organizations/$orgId/meetings/$meetingId/transcribe', {
+      if (language != null) 'language': language,
+      'languages': languages,
+      'analyze': analyze,
+    });
+    SqlSyncBus.instance.notify('meetings');
+    if (analyze) SqlSyncBus.instance.notify('analyses');
+    return _fromMap(data);
+  }
+
+  /// (Re)generates the analysis from the saved transcript.
+  Future<Meeting> analyze({required String orgId, required String meetingId, String? language}) async {
+    final data = await _api.post('/organizations/$orgId/meetings/$meetingId/analyze', {
+      if (language != null) 'language': language,
+    });
+    SqlSyncBus.instance.notify('meetings');
+    SqlSyncBus.instance.notify('analyses');
+    return _fromMap(data);
+  }
+
+  /// Sends the meeting analysis to members (in-app inbox + email when configured).
+  /// Returns the number of recipients.
+  Future<int> sendAnalysis({
+    required String orgId,
+    required String meetingId,
+    List<String>? recipientUids,
+    String message = '',
+  }) async {
+    final data = await _api.post('/organizations/$orgId/meetings/$meetingId/send', {
+      if (recipientUids != null) 'recipientUids': recipientUids,
+      'message': message,
+    });
+    final r = data['recipients'];
+    return r is List ? r.length : 0;
+  }
 }

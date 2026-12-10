@@ -1,13 +1,16 @@
 'use client';
 
-import { Mic, Plus, Volume2 } from 'lucide-react';
+import { Mic, Plus, Volume2, Wand2 } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { Badge } from '@/components/ui/badge';
+import { StatusDot } from '@/components/briefly/ui';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
+import { Drawer } from '@/components/ui/modal';
+import { SessionPanel } from '@/features/briefly/SessionPanel';
+import type { SessionRecord } from '@/lib/briefly/api';
 import { useAuth } from '@/features/auth/useAuth';
 import { useOrg } from '@/features/organizations/useOrg';
 import { apiGet } from '@/lib/api/client';
@@ -27,6 +30,7 @@ export function MeetingsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selected, setSelected] = useState<MeetingDetailModel | null>(null);
+  const [studio, setStudio] = useState<MeetingDetailModel | null>(null);
   const [captureOpen, setCaptureOpen] = useState(() => searchParams?.get('capture') === '1');
 
   const canViewAll = can('meetings.view') && can('projects.view');
@@ -39,7 +43,7 @@ export function MeetingsPage() {
       );
       const next = (res.items ?? []).filter((m) => canViewAll || m.createdBy === user.uid);
       setMeetings(next);
-      const urlId = searchParams?.get('id');
+      const urlId = searchParams?.get('id') ?? searchParams?.get('session');
       setSelected((prev) => {
         const targetId = prev?.id ?? urlId;
         return targetId ? (next.find((m) => m.id === targetId) ?? null) : null;
@@ -76,9 +80,9 @@ export function MeetingsPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">Meetings &amp; AI Studio</h1>
+          <h1 className="text-[34px] leading-tight font-medium tracking-tight text-[var(--text-primary)]">Sessions</h1>
           <p className="text-sm text-[var(--text-muted)]">
-            Browser recording, Firebase Storage audio sync, multi-language transcripts, and BYOK insights.
+            Every recorded meeting: play audio, generate transcripts and analyses, and send them to the team.
           </p>
         </div>
         {can('meetings.record') && (
@@ -138,9 +142,9 @@ export function MeetingsPage() {
                   <td className="py-3 pr-4 text-[var(--text-muted)]">{m.source}</td>
                   <td className="py-3 pr-4">
                     {m.audioStoragePath ? (
-                      <Badge tone="info">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
                         <Volume2 className="h-3 w-3" /> Cloud
-                      </Badge>
+                      </span>
                     ) : (
                       <span className="text-xs text-[var(--text-muted)]">—</span>
                     )}
@@ -149,19 +153,7 @@ export function MeetingsPage() {
                     {formatDuration(m.durationSeconds)}
                   </td>
                   <td className="py-3 pr-4">
-                    <Badge
-                      tone={
-                        m.status === 'completed'
-                          ? 'success'
-                          : m.status === 'failed'
-                            ? 'danger'
-                            : m.status === 'processing'
-                              ? 'warning'
-                              : 'brand'
-                      }
-                    >
-                      {m.status}
-                    </Badge>
+                    <StatusDot status={m.status} />
                   </td>
                   <td className="py-3 text-xs text-[var(--text-muted)]">{formatDate(m.createdAt)}</td>
                 </tr>
@@ -179,15 +171,39 @@ export function MeetingsPage() {
       </Card>
 
       <AudioRecorderModal open={captureOpen} onClose={closeModal} />
-      <MeetingStudioDrawer
-        meeting={selected}
+      <Drawer
+        open={Boolean(selected)}
         onClose={() => {
           setSelected(null);
-          if (searchParams?.get('id')) {
+          if (searchParams?.get('id') || searchParams?.get('session')) {
             router.replace(pathname);
           }
         }}
-      />
+        title={selected?.projectName ? `Session · ${selected.projectName}` : 'Session'}
+        widthClass="max-w-3xl"
+        headerActions={
+          selected ? (
+            <Button size="sm" variant="outline" onClick={() => setStudio(selected)}>
+              <Wand2 className="h-3.5 w-3.5" /> Studio
+            </Button>
+          ) : null
+        }
+      >
+        {selected && activeOrgId && (
+          <SessionPanel
+            key={selected.id}
+            orgId={activeOrgId}
+            session={selected as unknown as SessionRecord}
+            teamUids={[]}
+            onChanged={(next) => {
+              const model = next as unknown as MeetingDetailModel;
+              setMeetings((ms) => ms.map((m) => (m.id === model.id ? model : m)));
+              setSelected(model);
+            }}
+          />
+        )}
+      </Drawer>
+      <MeetingStudioDrawer meeting={studio} onClose={() => setStudio(null)} onChanged={() => void load()} />
     </div>
   );
 }

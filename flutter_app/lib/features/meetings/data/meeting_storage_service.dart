@@ -37,9 +37,27 @@ class MeetingStorageService {
     String? mimeType,
     int? durationSeconds,
   }) async {
+    return uploadBytes(
+      orgId: orgId,
+      meetingId: meetingId,
+      bytes: await file.readAsBytes(),
+      fileName: fileName,
+      mimeType: mimeType,
+      durationSeconds: durationSeconds,
+    );
+  }
+
+  /// Uploads in-memory audio bytes (signed URL PUT + confirm).
+  Future<UploadedAudio> uploadBytes({
+    required String orgId,
+    required String meetingId,
+    required List<int> bytes,
+    required String fileName,
+    String? mimeType,
+    int? durationSeconds,
+  }) async {
     final safeName = fileName.trim().isEmpty ? 'recording.m4a' : fileName.trim();
     final resolvedMime = mimeType ?? AiService.audioMimeType(safeName) ?? 'audio/mp4';
-    final bytes = await file.readAsBytes();
     final issued = await _api.post('/organizations/$orgId/meetings/$meetingId/recording/upload-url', {
       'fileName': safeName,
       'mimeType': resolvedMime,

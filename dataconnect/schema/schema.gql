@@ -9,8 +9,8 @@ type UserProfile @table(key: "uid") {
   activeOrganizationId: String
   aiProvider: String! @default(value: "gemini")
   aiBaseUrl: String! @default(value: "")
-  aiTranscriptionModel: String! @default(value: "gemini-2.5-flash")
-  aiAnalysisModel: String! @default(value: "gemini-2.5-flash")
+  aiTranscriptionModel: String! @default(value: "gemini-3.6-flash")
+  aiAnalysisModel: String! @default(value: "gemini-3.6-flash")
   aiSpeechModel: String! @default(value: "")
   createdAt: Timestamp! @default(expr: "request.time")
   updatedAt: Timestamp! @default(expr: "request.time")
@@ -178,8 +178,10 @@ type Meeting @table(key: "id") {
 type AiAnalysis @table(key: "id") {
   id: UUID! @default(expr: "uuidV4()")
   organization: Organization!
-  lead: Lead!
-  project: Project!
+  # Optional so a meeting's analysis is saved even when it is not linked to a lead/project yet.
+  lead: Lead
+  project: Project
+  meetingId: UUID
   title: String!
   sourceType: String!
   sourceFileName: String! @default(value: "")
@@ -246,4 +248,52 @@ type MeetingProcessingJob @table(key: "id") {
   completedAt: Timestamp
   createdAt: Timestamp! @default(expr: "request.time")
   updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# Versioned, structured project plan generated from a project's meeting analyses.
+# Every AI generation and every content edit inserts a new row (version + 1);
+# status changes (draft -> final -> sent) update the row in place.
+type ProjectPlan @table(key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  organization: Organization!
+  project: Project!
+  version: Int!
+  title: String!
+  summary: String! @default(value: "")
+  status: String! @default(value: "draft")
+  planJson: String!
+  sourceMeetingIdsJson: String! @default(value: "[]")
+  sourceAnalysisIdsJson: String! @default(value: "[]")
+  instructions: String! @default(value: "")
+  provider: String! @default(value: "gemini")
+  model: String! @default(value: "")
+  generatedBy: String! @default(value: "ai")
+  parentPlanId: UUID
+  lastSentAt: Timestamp
+  createdBy: String!
+  createdByName: String! @default(value: "")
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedBy: String!
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+# In-app inbox entry created whenever a plan or analysis is sent to a member.
+# Email delivery (when an email provider is configured) is recorded on the same row.
+type NotificationMessage @table(key: "id") {
+  id: UUID! @default(expr: "uuidV4()")
+  organization: Organization!
+  recipientUid: String!
+  recipientEmail: String! @default(value: "")
+  projectId: UUID
+  entityType: String!
+  entityId: String!
+  subject: String!
+  body: String!
+  channel: String! @default(value: "in_app")
+  deliveryStatus: String! @default(value: "delivered")
+  errorMessage: String! @default(value: "")
+  senderUid: String!
+  senderName: String! @default(value: "")
+  readAt: Timestamp
+  createdAt: Timestamp! @default(expr: "request.time")
 }

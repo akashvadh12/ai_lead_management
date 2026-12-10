@@ -292,6 +292,27 @@ class _MeetingViewState extends State<_MeetingView> {
     await runGuarded(context, () => repo.rename(orgId: who.orgId, meetingId: m.id, uid: who.uid, title: title));
   }
 
+  /// Sends this meeting's analysis to the project team (in-app inbox + email when configured).
+  Future<void> _sendAnalysis() async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Send analysis?',
+      message: m.link.projectName.isNotEmpty
+          ? 'The analysis is sent to the members assigned to ${m.link.projectName}.'
+          : 'The analysis is sent to the members of your organisation.',
+      confirmLabel: 'Send',
+    );
+    if (!ok || !mounted) return;
+    final who = _who();
+    final repo = context.read<MeetingRepository>();
+    try {
+      final n = await repo.sendAnalysis(orgId: who.orgId, meetingId: m.id);
+      if (mounted) showSnack(context, 'Sent to $n member(s)');
+    } catch (e) {
+      if (mounted) showSnack(context, describeError(e), isError: true);
+    }
+  }
+
   Future<void> _delete() async {
     final ok = await confirmDialog(
       context,
@@ -343,6 +364,12 @@ class _MeetingViewState extends State<_MeetingView> {
               await Clipboard.setData(ClipboardData(text: shown.toPromptText()));
               if (context.mounted) showSnack(context, 'Transcript copied');
             },
+          ),
+        if (m.analysis != null)
+          IconButton(
+            tooltip: 'Send analysis to team',
+            icon: const Icon(Icons.send_outlined),
+            onPressed: _sendAnalysis,
           ),
         if (ready)
           IconButton(

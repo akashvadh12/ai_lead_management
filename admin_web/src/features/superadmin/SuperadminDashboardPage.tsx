@@ -86,14 +86,14 @@ export function SuperadminDashboardPage() {
       value: counts ? `${counts.organizations} (${counts.activeOrganizations} active)` : '—',
       icon: Building2,
       to: '/superadmin/organizations',
-      tone: 'text-[#6a2de0] bg-[#6a2de0]/12',
+      tone: 'text-[#3b82f6] bg-[#3b82f6]/12',
     },
     {
       label: 'Platform Users',
       value: counts ? counts.users : '—',
       icon: Users,
       to: '/superadmin/users',
-      tone: 'text-[#bd2da6] bg-[#bd2da6]/12',
+      tone: 'text-[#3b82f6] bg-[#3b82f6]/12',
     },
     {
       label: 'Total Leads',

@@ -61,9 +61,12 @@ export const saveUserApiKey = onCall(async (request) => {
 });
 
 /**
- * Decrypts all stored BYOK API keys belonging to the authenticated caller.
+ * Reports which BYOK keys the caller has stored, masked only. Plaintext keys
+ * never leave the server: AI calls are made server-side (Next.js /api/v1 and
+ * the processMeetingJob worker), so clients have no reason to read them back.
+ * Kept under the old export name so existing deployments keep resolving.
  */
-export const getDecryptedApiKeys = onCall(async (request) => {
+export const getApiKeyStatus = onCall(async (request) => {
   const caller = requireAuth(request);
   const res = await gqlRead<{
     userSecretKeys: Array<{
@@ -88,20 +91,20 @@ export const getDecryptedApiKeys = onCall(async (request) => {
     { uid: caller.uid },
   );
 
-  const keys: Record<string, string> = {};
   const masked: Record<string, string> = {};
   for (const row of res.userSecretKeys ?? []) {
     if (row.provider !== "gemini") continue;
     try {
-      const plain = decryptSecret(row, caller.uid);
-      keys[row.provider] = plain;
-      masked[row.provider] = maskKey(plain);
+      masked[row.provider] = maskKey(decryptSecret(row, caller.uid));
     } catch {
       // Skip corrupted/unreadable record rather than failing whole profile load
     }
   }
-  return { keys, masked };
+  return { configured: Object.keys(masked), masked };
 });
+
+/** @deprecated Returns masked keys only (never plaintext). Use getApiKeyStatus. */
+export const getDecryptedApiKeys = getApiKeyStatus;
 
 export const deleteUserApiKey = onCall(async (request) => {
   const caller = requireAuth(request);

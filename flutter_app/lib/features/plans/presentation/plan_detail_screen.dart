@@ -1,0 +1,197 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../core/errors/app_exception.dart';
+import '../../../core/permissions/app_permissions.dart';
+import '../../../core/state/view_state.dart';
+import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/state_views.dart';
+import '../../organizations/presentation/organization_cubit.dart';
+import '../data/plan_repository.dart';
+import '../domain/project_plan.dart';
+import 'plan_cubits.dart';
+
+/// One plan version: timeline, phases with tasks, risks; mark final and send to members.
+class PlanDetailScreen extends StatelessWidget {
+  const PlanDetailScreen({super.key, required this.projectId, required this.planId});
+  final String projectId;
+  final String planId;
+
+  @override
+  Widget build(BuildContext context) {
+    final orgId = context.read<OrganizationCubit>().state.orgId;
+    return BlocProvider(
+      create: (c) => PlanDetailCubit(c.read<PlanRepository>(), orgId: orgId, projectId: projectId, planId: planId),
+      child: BlocBuilder<PlanDetailCubit, ViewState<ProjectPlan>>(
+        builder: (context, state) {
+          final perms = context.watch<OrganizationCubit>().state.permissions;
+          final canEdit = perms.can(AppPermission.projectsUpdate);
+          final canSend = canEdit || perms.can(AppPermission.projectsShare);
+          final plan = state.dataOrNull;
+          return Scaffold(
+            appBar: AppBar(
+              title: Text(plan == null ? 'Plan' : 'Plan v${plan.version}'),
+              actions: [
+                if (plan != null && canEdit && plan.status == 'draft')
+                  IconButton(
+                    tooltip: 'Mark final',
+                    icon: const Icon(Icons.check_circle_outline),
+                    onPressed: () => runGuarded(
+                      context,
+                      () => context.read<PlanDetailCubit>().markFinal(),
+                      successMessage: 'Plan marked final',
+                    ),
+                  ),
+                if (plan != null && canSend)
+                  IconButton(
+                    tooltip: 'Send to members',
+                    icon: const Icon(Icons.send_outlined),
+                    onPressed: () => _send(context),
+                  ),
+              ],
+            ),
+            body: ViewStateView<ProjectPlan>(
+              state: state,
+              onRetry: context.read<PlanDetailCubit>().load,
+              data: (p) => _PlanBody(plan: p),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _send(BuildContext context) async {
+    final message = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Send plan to project team'),
+        content: TextField(
+          controller: message,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: 'Message (optional)', border: OutlineInputBorder()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Send')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      final n = await context.read<PlanDetailCubit>().send(message: message.text);
+      if (context.mounted) showSnack(context, 'Sent to $n member(s)');
+    } catch (e) {
+      if (context.mounted) showSnack(context, describeError(e), isError: true);
+    }
+  }
+}
+
+class _PlanBody extends StatelessWidget {
+  const _PlanBody({required this.plan});
+  final ProjectPlan plan;
+
+  Color _priority(BuildContext context, String p) => switch (p) {
+        'high' => Colors.red,
+        'low' => Colors.green,
+        _ => Colors.orange,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(plan.title, style: theme.textTheme.titleLarge),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          StatusChip(label: plan.status),
+          StatusChip(label: '${plan.phases.length} phases'),
+          StatusChip(label: '${plan.taskCount} tasks'),
+          StatusChip(label: '${plan.estimateHours.round()} h'),
+          if (plan.startDate.isNotEmpty || plan.endDate.isNotEmpty)
+            StatusChip(label: '${plan.startDate.isEmpty ? 'TBD' : plan.startDate} → ${plan.endDate.isEmpty ? 'TBD' : plan.endDate}'),
+        ]),
+        const SizedBox(height: 12),
+        if (plan.summary.isNotEmpty) Text(plan.summary),
+        if (plan.objectives.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          SectionCard(
+            title: 'Objectives',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [for (final o in plan.objectives) Text('• $o')],
+            ),
+          ),
+        ],
+        for (final (i, phase) in plan.phases.indexed) ...[
+          const SizedBox(height: 12),
+          SectionCard(
+            title: '${i + 1}. ${phase.name}',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (phase.startDate.isNotEmpty || phase.durationWeeks != null)
+                  Text(
+                    [
+                      if (phase.startDate.isNotEmpty) '${phase.startDate} → ${phase.endDate}',
+                      if (phase.durationWeeks != null) '${phase.durationWeeks} weeks',
+                    ].join(' · '),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                if (phase.description.isNotEmpty) Text(phase.description),
+                for (final t in phase.tasks)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    leading: Icon(Icons.flag, size: 18, color: _priority(context, t.priority)),
+                    title: Text(t.title),
+                    subtitle: Text([
+                      if (t.owner.isNotEmpty) t.owner,
+                      if (t.estimateHours != null) '${t.estimateHours}h',
+                      if (t.dueDate.isNotEmpty) 'due ${t.dueDate}',
+                      t.status.replaceAll('_', ' '),
+                    ].join(' · ')),
+                  ),
+                if (phase.milestones.isNotEmpty)
+                  Wrap(spacing: 6, runSpacing: 6, children: [for (final m in phase.milestones) Chip(label: Text('◆ $m'))]),
+              ],
+            ),
+          ),
+        ],
+        if (plan.risks.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          SectionCard(
+            title: 'Risks',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final r in plan.risks)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    leading: Icon(Icons.warning_amber_rounded, color: _priority(context, r.impact)),
+                    title: Text(r.risk),
+                    subtitle: r.mitigation.isEmpty ? null : Text('Mitigation: ${r.mitigation}'),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        if (plan.openQuestions.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          SectionCard(
+            title: 'Open questions',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [for (final q in plan.openQuestions) Text('• $q')],
+            ),
+          ),
+        ],
+        const SizedBox(height: 32),
+      ],
+    );
+  }
+}

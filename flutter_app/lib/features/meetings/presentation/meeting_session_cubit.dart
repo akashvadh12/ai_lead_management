@@ -178,8 +178,14 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
         status: MeetingStatus.recorded,
       );
       await audioStore.remember(id, path, durationSeconds: seconds);
-      unawaited(_syncAudioToStorage(meetingId: id, file: File(path), fileName: path.split('/').last));
-      emit(state.copyWith(phase: SessionPhase.saved, meetingId: id));
+      emit(state.copyWith(progress: AiProgress.uploading, meetingId: id));
+      final uploadError = await _syncAudioToStorage(
+        meetingId: id,
+        file: File(path),
+        fileName: path.split('/').last,
+        durationSeconds: seconds,
+      );
+      if (!isClosed) emit(state.copyWith(phase: SessionPhase.saved, meetingId: id, error: uploadError));
     } catch (e) {
       if (!isClosed) emit(state.copyWith(phase: SessionPhase.failed, error: e));
     }
@@ -205,13 +211,14 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
         status: MeetingStatus.recorded,
       );
       await audioStore.remember(id, path);
-      unawaited(_syncAudioToStorage(
+      emit(state.copyWith(progress: AiProgress.uploading, meetingId: id));
+      final uploadError = await _syncAudioToStorage(
         meetingId: id,
         file: File(path),
         fileName: audio.fileName,
         mimeType: audio.mimeType,
-      ));
-      emit(state.copyWith(phase: SessionPhase.saved, meetingId: id));
+      );
+      if (!isClosed) emit(state.copyWith(phase: SessionPhase.saved, meetingId: id, error: uploadError));
     } catch (e) {
       if (!isClosed) emit(state.copyWith(phase: SessionPhase.failed, error: e));
     }
@@ -246,14 +253,19 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
     }
   }
 
-  Future<void> _syncAudioToStorage({
+  /// Uploads the local recording to cloud storage and records its metadata.
+  /// Awaited so the meeting never reaches processing without its audio.
+  /// Returns the upload error (the audio stays on the device and the upload is
+  /// retried by "Transcribe with Agent"), or null on success.
+  Future<Object?> _syncAudioToStorage({
     required String meetingId,
     required File file,
     required String fileName,
     String? mimeType,
+    int? durationSeconds,
   }) async {
     final storage = storageService;
-    if (storage == null) return;
+    if (storage == null) return null;
     try {
       final uploaded = await storage.uploadFile(
         orgId: context.orgId,
@@ -261,6 +273,7 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
         file: file,
         fileName: fileName,
         mimeType: mimeType,
+        durationSeconds: durationSeconds,
       );
       await repository.saveAudioMetadata(
         orgId: context.orgId,
@@ -271,8 +284,10 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
         mimeType: uploaded.mimeType,
         bytes: uploaded.bytes,
       );
+      return null;
     } catch (e) {
-      debugPrint('audio storage sync skipped: $e');
+      debugPrint('audio storage upload failed: $e');
+      return e;
     }
   }
 

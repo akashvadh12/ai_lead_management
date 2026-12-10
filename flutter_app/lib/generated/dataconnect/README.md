@@ -1196,6 +1196,158 @@ ref.execute();
 ref.subscribe(...);
 ```
 
+
+### ListProjectPlans
+#### Required Arguments
+```dart
+String projectId = ...;
+DefaultConnector.instance.listProjectPlans(
+  projectId: projectId,
+).execute();
+```
+
+
+
+#### Return Type
+`execute()` returns a `QueryResult<ListProjectPlansData, ListProjectPlansVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+/// Result of a query request. Created to hold extra variables in the future.
+class QueryResult<Data, Variables> extends OperationResult<Data, Variables> {
+  QueryResult(super.dataConnect, super.data, super.ref);
+}
+
+final result = await DefaultConnector.instance.listProjectPlans(
+  projectId: projectId,
+);
+ListProjectPlansData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+String projectId = ...;
+
+final ref = DefaultConnector.instance.listProjectPlans(
+  projectId: projectId,
+).ref();
+ref.execute();
+
+ref.subscribe(...);
+```
+
+
+### GetProjectPlan
+#### Required Arguments
+```dart
+String id = ...;
+DefaultConnector.instance.getProjectPlan(
+  id: id,
+).execute();
+```
+
+
+
+#### Return Type
+`execute()` returns a `QueryResult<GetProjectPlanData, GetProjectPlanVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+/// Result of a query request. Created to hold extra variables in the future.
+class QueryResult<Data, Variables> extends OperationResult<Data, Variables> {
+  QueryResult(super.dataConnect, super.data, super.ref);
+}
+
+final result = await DefaultConnector.instance.getProjectPlan(
+  id: id,
+);
+GetProjectPlanData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+String id = ...;
+
+final ref = DefaultConnector.instance.getProjectPlan(
+  id: id,
+).ref();
+ref.execute();
+
+ref.subscribe(...);
+```
+
+
+### ListMyNotifications
+#### Required Arguments
+```dart
+String organizationId = ...;
+String recipientUid = ...;
+DefaultConnector.instance.listMyNotifications(
+  organizationId: organizationId,
+  recipientUid: recipientUid,
+).execute();
+```
+
+
+
+#### Return Type
+`execute()` returns a `QueryResult<ListMyNotificationsData, ListMyNotificationsVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+/// Result of a query request. Created to hold extra variables in the future.
+class QueryResult<Data, Variables> extends OperationResult<Data, Variables> {
+  QueryResult(super.dataConnect, super.data, super.ref);
+}
+
+final result = await DefaultConnector.instance.listMyNotifications(
+  organizationId: organizationId,
+  recipientUid: recipientUid,
+);
+ListMyNotificationsData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+String organizationId = ...;
+String recipientUid = ...;
+
+final ref = DefaultConnector.instance.listMyNotifications(
+  organizationId: organizationId,
+  recipientUid: recipientUid,
+).ref();
+ref.execute();
+
+ref.subscribe(...);
+```
+
 ## Mutations
 
 ### UpsertMyProfile
@@ -3763,6 +3915,342 @@ final ref = DefaultConnector.instance.adminUpsertProjectMember(
   organizationId: organizationId,
   userUid: userUid,
   roleTag: roleTag,
+).ref();
+ref.execute();
+```
+
+
+### CreateProjectPlan
+#### Required Arguments
+```dart
+String organizationId = ...;
+String projectId = ...;
+int version = ...;
+String title = ...;
+String summary = ...;
+String planJson = ...;
+String sourceMeetingIdsJson = ...;
+String sourceAnalysisIdsJson = ...;
+String instructions = ...;
+String provider = ...;
+String model = ...;
+String generatedBy = ...;
+String createdBy = ...;
+String createdByName = ...;
+DefaultConnector.instance.createProjectPlan(
+  organizationId: organizationId,
+  projectId: projectId,
+  version: version,
+  title: title,
+  summary: summary,
+  planJson: planJson,
+  sourceMeetingIdsJson: sourceMeetingIdsJson,
+  sourceAnalysisIdsJson: sourceAnalysisIdsJson,
+  instructions: instructions,
+  provider: provider,
+  model: model,
+  generatedBy: generatedBy,
+  createdBy: createdBy,
+  createdByName: createdByName,
+).execute();
+```
+
+#### Optional Arguments
+We return a builder for each query. For CreateProjectPlan, we created `CreateProjectPlanBuilder`. For queries and mutations with optional parameters, we return a builder class.
+The builder pattern allows Data Connect to distinguish between fields that haven't been set and fields that have been set to null. A field can be set by calling its respective setter method like below:
+```dart
+class CreateProjectPlanVariablesBuilder {
+  ...
+   CreateProjectPlanVariablesBuilder parentPlanId(String? t) {
+   _parentPlanId.value = t;
+   return this;
+  }
+
+  ...
+}
+DefaultConnector.instance.createProjectPlan(
+  organizationId: organizationId,
+  projectId: projectId,
+  version: version,
+  title: title,
+  summary: summary,
+  planJson: planJson,
+  sourceMeetingIdsJson: sourceMeetingIdsJson,
+  sourceAnalysisIdsJson: sourceAnalysisIdsJson,
+  instructions: instructions,
+  provider: provider,
+  model: model,
+  generatedBy: generatedBy,
+  createdBy: createdBy,
+  createdByName: createdByName,
+)
+.parentPlanId(parentPlanId)
+.execute();
+```
+
+#### Return Type
+`execute()` returns a `OperationResult<CreateProjectPlanData, CreateProjectPlanVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+final result = await DefaultConnector.instance.createProjectPlan(
+  organizationId: organizationId,
+  projectId: projectId,
+  version: version,
+  title: title,
+  summary: summary,
+  planJson: planJson,
+  sourceMeetingIdsJson: sourceMeetingIdsJson,
+  sourceAnalysisIdsJson: sourceAnalysisIdsJson,
+  instructions: instructions,
+  provider: provider,
+  model: model,
+  generatedBy: generatedBy,
+  createdBy: createdBy,
+  createdByName: createdByName,
+);
+CreateProjectPlanData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+String organizationId = ...;
+String projectId = ...;
+int version = ...;
+String title = ...;
+String summary = ...;
+String planJson = ...;
+String sourceMeetingIdsJson = ...;
+String sourceAnalysisIdsJson = ...;
+String instructions = ...;
+String provider = ...;
+String model = ...;
+String generatedBy = ...;
+String createdBy = ...;
+String createdByName = ...;
+
+final ref = DefaultConnector.instance.createProjectPlan(
+  organizationId: organizationId,
+  projectId: projectId,
+  version: version,
+  title: title,
+  summary: summary,
+  planJson: planJson,
+  sourceMeetingIdsJson: sourceMeetingIdsJson,
+  sourceAnalysisIdsJson: sourceAnalysisIdsJson,
+  instructions: instructions,
+  provider: provider,
+  model: model,
+  generatedBy: generatedBy,
+  createdBy: createdBy,
+  createdByName: createdByName,
+).ref();
+ref.execute();
+```
+
+
+### UpdateProjectPlanStatus
+#### Required Arguments
+```dart
+String id = ...;
+String status = ...;
+String updatedBy = ...;
+DefaultConnector.instance.updateProjectPlanStatus(
+  id: id,
+  status: status,
+  updatedBy: updatedBy,
+).execute();
+```
+
+#### Optional Arguments
+We return a builder for each query. For UpdateProjectPlanStatus, we created `UpdateProjectPlanStatusBuilder`. For queries and mutations with optional parameters, we return a builder class.
+The builder pattern allows Data Connect to distinguish between fields that haven't been set and fields that have been set to null. A field can be set by calling its respective setter method like below:
+```dart
+class UpdateProjectPlanStatusVariablesBuilder {
+  ...
+   UpdateProjectPlanStatusVariablesBuilder title(String? t) {
+   _title.value = t;
+   return this;
+  }
+
+  ...
+}
+DefaultConnector.instance.updateProjectPlanStatus(
+  id: id,
+  status: status,
+  updatedBy: updatedBy,
+)
+.title(title)
+.execute();
+```
+
+#### Return Type
+`execute()` returns a `OperationResult<UpdateProjectPlanStatusData, UpdateProjectPlanStatusVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+final result = await DefaultConnector.instance.updateProjectPlanStatus(
+  id: id,
+  status: status,
+  updatedBy: updatedBy,
+);
+UpdateProjectPlanStatusData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+String id = ...;
+String status = ...;
+String updatedBy = ...;
+
+final ref = DefaultConnector.instance.updateProjectPlanStatus(
+  id: id,
+  status: status,
+  updatedBy: updatedBy,
+).ref();
+ref.execute();
+```
+
+
+### CreateNotificationMessage
+#### Required Arguments
+```dart
+String organizationId = ...;
+String recipientUid = ...;
+String recipientEmail = ...;
+String entityType = ...;
+String entityId = ...;
+String subject = ...;
+String body = ...;
+String channel = ...;
+String deliveryStatus = ...;
+String errorMessage = ...;
+String senderUid = ...;
+String senderName = ...;
+DefaultConnector.instance.createNotificationMessage(
+  organizationId: organizationId,
+  recipientUid: recipientUid,
+  recipientEmail: recipientEmail,
+  entityType: entityType,
+  entityId: entityId,
+  subject: subject,
+  body: body,
+  channel: channel,
+  deliveryStatus: deliveryStatus,
+  errorMessage: errorMessage,
+  senderUid: senderUid,
+  senderName: senderName,
+).execute();
+```
+
+#### Optional Arguments
+We return a builder for each query. For CreateNotificationMessage, we created `CreateNotificationMessageBuilder`. For queries and mutations with optional parameters, we return a builder class.
+The builder pattern allows Data Connect to distinguish between fields that haven't been set and fields that have been set to null. A field can be set by calling its respective setter method like below:
+```dart
+class CreateNotificationMessageVariablesBuilder {
+  ...
+   CreateNotificationMessageVariablesBuilder projectId(String? t) {
+   _projectId.value = t;
+   return this;
+  }
+
+  ...
+}
+DefaultConnector.instance.createNotificationMessage(
+  organizationId: organizationId,
+  recipientUid: recipientUid,
+  recipientEmail: recipientEmail,
+  entityType: entityType,
+  entityId: entityId,
+  subject: subject,
+  body: body,
+  channel: channel,
+  deliveryStatus: deliveryStatus,
+  errorMessage: errorMessage,
+  senderUid: senderUid,
+  senderName: senderName,
+)
+.projectId(projectId)
+.execute();
+```
+
+#### Return Type
+`execute()` returns a `OperationResult<CreateNotificationMessageData, CreateNotificationMessageVariables>`
+```dart
+/// Result of an Operation Request (query/mutation).
+class OperationResult<Data, Variables> {
+  OperationResult(this.dataConnect, this.data, this.ref);
+  Data data;
+  OperationRef<Data, Variables> ref;
+  FirebaseDataConnect dataConnect;
+}
+
+final result = await DefaultConnector.instance.createNotificationMessage(
+  organizationId: organizationId,
+  recipientUid: recipientUid,
+  recipientEmail: recipientEmail,
+  entityType: entityType,
+  entityId: entityId,
+  subject: subject,
+  body: body,
+  channel: channel,
+  deliveryStatus: deliveryStatus,
+  errorMessage: errorMessage,
+  senderUid: senderUid,
+  senderName: senderName,
+);
+CreateNotificationMessageData data = result.data;
+final ref = result.ref;
+```
+
+#### Getting the Ref
+Each builder returns an `execute` function, which is a helper function that creates a `Ref` object, and executes the underlying operation.
+An example of how to use the `Ref` object is shown below:
+```dart
+String organizationId = ...;
+String recipientUid = ...;
+String recipientEmail = ...;
+String entityType = ...;
+String entityId = ...;
+String subject = ...;
+String body = ...;
+String channel = ...;
+String deliveryStatus = ...;
+String errorMessage = ...;
+String senderUid = ...;
+String senderName = ...;
+
+final ref = DefaultConnector.instance.createNotificationMessage(
+  organizationId: organizationId,
+  recipientUid: recipientUid,
+  recipientEmail: recipientEmail,
+  entityType: entityType,
+  entityId: entityId,
+  subject: subject,
+  body: body,
+  channel: channel,
+  deliveryStatus: deliveryStatus,
+  errorMessage: errorMessage,
+  senderUid: senderUid,
+  senderName: senderName,
 ).ref();
 ref.execute();
 ```
