@@ -28,6 +28,7 @@ export const GEMINI_FALLBACK_MODELS = ['gemini-3.6-flash', 'gemini-3.8-flash', '
 
 /** Deprecated id → the replacement Google documents for it. */
 const RETIRED_GEMINI_MODELS: Record<string, string> = {
+  'gemini-3.5-transcribe': 'gemini-3.6-flash',
   'gemini-3.5-flash': 'gemini-3.6-flash',
   'gemini-3.7-flash': 'gemini-3.8-flash',
   'gemini-2.5-flash': 'gemini-3.5-flash-lite',
@@ -165,6 +166,21 @@ export function isModelRejection(err: unknown): boolean {
   if (status === 404 || status === 410) return true;
   if (status !== 400) return false;
   return /\bmodel\b|models\/|not (found|supported)|unsupported|is not available|unknown name|invalid argument|INVALID_ARGUMENT|no body/i.test(
+    text,
+  );
+}
+
+/**
+ * Transient server-side model overload (e.g. 503 UNAVAILABLE / high demand):
+ * worth failing over to the next model in the chain on the same key.
+ */
+export function isTransientModelOverload(err: unknown): boolean {
+  const e = err as { status?: number; code?: number; message?: string; error?: { status?: string; message?: string } } | null;
+  if (!e) return false;
+  const status = e.status ?? e.code;
+  if (status === 500 || status === 502 || status === 503 || status === 504) return true;
+  const text = `${e.error?.status ?? ''} ${e.error?.message ?? ''} ${e.message ?? ''}`;
+  return /\b(UNAVAILABLE|OVERLOADED|DEADLINE_EXCEEDED|INTERNAL)\b|high demand|temporarily unavailable|try again later/i.test(
     text,
   );
 }

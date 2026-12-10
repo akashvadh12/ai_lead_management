@@ -509,8 +509,9 @@ export function LeadsPage() {
         <form onSubmit={handleSaveLead} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Lead Name *</label>
+              <label htmlFor="lead-name" className="text-xs font-medium text-[var(--text-muted)]">Lead Name *</label>
               <Input
+                id="lead-name"
                 required
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -518,32 +519,33 @@ export function LeadsPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Company</label>
+              <label htmlFor="lead-company" className="text-xs font-medium text-[var(--text-muted)]">Company</label>
               <Input
+                id="lead-company"
                 value={form.companyName}
                 onChange={(e) => setForm({ ...form, companyName: e.target.value })}
                 placeholder="Acme Pvt Ltd"
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Contact Person</label>
-              <Input value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} />
+              <label htmlFor="lead-contact-person" className="text-xs font-medium text-[var(--text-muted)]">Contact Person</label>
+              <Input id="lead-contact-person" value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Email</label>
-              <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              <label htmlFor="lead-email" className="text-xs font-medium text-[var(--text-muted)]">Email</label>
+              <Input id="lead-email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Phone</label>
-              <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              <label htmlFor="lead-phone" className="text-xs font-medium text-[var(--text-muted)]">Phone</label>
+              <Input id="lead-phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">WhatsApp</label>
-              <Input value={form.whatsapp} onChange={(e) => setForm({ ...form, whatsapp: e.target.value })} />
+              <label htmlFor="lead-whatsapp" className="text-xs font-medium text-[var(--text-muted)]">WhatsApp</label>
+              <Input id="lead-whatsapp" value={form.whatsapp} onChange={(e) => setForm({ ...form, whatsapp: e.target.value })} />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Source</label>
-              <Select value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
+              <label htmlFor="lead-source" className="text-xs font-medium text-[var(--text-muted)]">Source</label>
+              <Select id="lead-source" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
                 {LEAD_SOURCES.map((s) => (
                   <option key={s} value={s}>
                     {s.replace('_', ' ')}
@@ -552,8 +554,8 @@ export function LeadsPage() {
               </Select>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Status</label>
-              <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+              <label htmlFor="lead-status" className="text-xs font-medium text-[var(--text-muted)]">Status</label>
+              <Select id="lead-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                 {LEAD_STATUSES.map((s) => (
                   <option key={s} value={s}>
                     {s}
@@ -562,8 +564,8 @@ export function LeadsPage() {
               </Select>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Priority</label>
-              <Select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
+              <label htmlFor="lead-priority" className="text-xs font-medium text-[var(--text-muted)]">Priority</label>
+              <Select id="lead-priority" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
                 {LEAD_PRIORITIES.map((p) => (
                   <option key={p} value={p}>
                     {p}
@@ -573,8 +575,8 @@ export function LeadsPage() {
             </div>
             {can('leads.assign') && (
               <div className="space-y-1">
-                <label className="text-xs font-medium text-[var(--text-muted)]">Assign To</label>
-                <Select value={form.assignedTo} onChange={(e) => setForm({ ...form, assignedTo: e.target.value })}>
+                <label htmlFor="lead-assigned-to" className="text-xs font-medium text-[var(--text-muted)]">Assign To</label>
+                <Select id="lead-assigned-to" value={form.assignedTo} onChange={(e) => setForm({ ...form, assignedTo: e.target.value })}>
                   <option value="">Unassigned</option>
                   {members.map((m) => (
                     <option key={m.userId} value={m.userId}>
@@ -587,16 +589,18 @@ export function LeadsPage() {
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-muted)]">Tags (comma separated)</label>
+            <label htmlFor="lead-tags" className="text-xs font-medium text-[var(--text-muted)]">Tags (comma separated)</label>
             <Input
+              id="lead-tags"
               value={form.tags}
               onChange={(e) => setForm({ ...form, tags: e.target.value })}
               placeholder="mobile-app, healthcare, urgent"
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-muted)]">Description</label>
+            <label htmlFor="lead-description" className="text-xs font-medium text-[var(--text-muted)]">Description</label>
             <Textarea
+              id="lead-description"
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               placeholder="Client requirements and context…"

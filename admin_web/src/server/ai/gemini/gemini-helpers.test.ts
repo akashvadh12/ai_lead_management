@@ -68,3 +68,20 @@ test('generateAcrossModelsWithThinkingFallback advances model chain on 404 model
   assert.deepEqual(triedModels, ['gemini-retired-x', 'gemini-3.5-flash-lite']);
   assert.equal(res.model, 'gemini-3.5-flash-lite');
 });
+
+test('generateAcrossModelsWithThinkingFallback advances model chain on 503 high-demand overload', async () => {
+  const triedModels: string[] = [];
+  const res = await generateAcrossModelsWithThinkingFallback({
+    models: ['gemini-3.8-flash', 'gemini-3.6-flash'],
+    thinkingLevel: 'low',
+    invoke: async (model) => {
+      triedModels.push(model);
+      if (model === 'gemini-3.8-flash') {
+        throw Object.assign(new Error('This model is currently experiencing high demand. UNAVAILABLE'), { status: 503 });
+      }
+      return { text: '{"summary":"ok"}' };
+    },
+  });
+  assert.deepEqual(triedModels, ['gemini-3.8-flash', 'gemini-3.6-flash']);
+  assert.equal(res.model, 'gemini-3.6-flash');
+});

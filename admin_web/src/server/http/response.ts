@@ -48,6 +48,14 @@ export function fail(
 
 export function errorToResponse(err: unknown, requestId: string): NextResponse {
   if (err instanceof ApiError) {
+    if (err.status >= 500) {
+      console.error('API route error', {
+        requestId,
+        status: err.status,
+        code: err.code,
+        message: err.message,
+      });
+    }
     return fail(err.status, err.code, err.message, { requestId, details: err.details });
   }
   if (err instanceof ZodError) {

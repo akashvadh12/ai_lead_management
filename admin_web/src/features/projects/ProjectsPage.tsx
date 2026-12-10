@@ -335,7 +335,7 @@ export function ProjectsPage() {
           <div className="grid gap-3 sm:grid-cols-2">
             {!editing && (
               <div className="space-y-1 sm:col-span-2">
-                <label className="text-xs font-medium text-[var(--text-muted)]">Client / Lead *</label>
+                <label htmlFor="project-lead" className="text-xs font-medium text-[var(--text-muted)]">Client / Lead *</label>
                 {leads.length === 0 ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-50/70 px-3 py-2.5 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
                     <span>Create an active client/lead before adding a project.</span>
@@ -350,7 +350,7 @@ export function ProjectsPage() {
                     )}
                   </div>
                 ) : (
-                  <Select required value={form.leadId} onChange={(e) => setForm({ ...form, leadId: e.target.value })}>
+                  <Select id="project-lead" required value={form.leadId} onChange={(e) => setForm({ ...form, leadId: e.target.value })}>
                     <option value="">Select client…</option>
                     {leads.map((l) => (
                       <option key={l.id} value={l.id}>
@@ -362,8 +362,9 @@ export function ProjectsPage() {
               </div>
             )}
             <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Project Name *</label>
+              <label htmlFor="project-name" className="text-xs font-medium text-[var(--text-muted)]">Project Name *</label>
               <Input
+                id="project-name"
                 required
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -371,8 +372,8 @@ export function ProjectsPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Category</label>
-              <Select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+              <label htmlFor="project-category" className="text-xs font-medium text-[var(--text-muted)]">Category</label>
+              <Select id="project-category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
                 {PROJECT_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {c.replace('_', ' ')}
@@ -381,8 +382,8 @@ export function ProjectsPage() {
               </Select>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Status</label>
-              <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+              <label htmlFor="project-status" className="text-xs font-medium text-[var(--text-muted)]">Status</label>
+              <Select id="project-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                 {PROJECT_STATUSES.map((s) => (
                   <option key={s} value={s}>
                     {s.replace('_', ' ')}
@@ -391,8 +392,9 @@ export function ProjectsPage() {
               </Select>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Budget</label>
+              <label htmlFor="project-budget" className="text-xs font-medium text-[var(--text-muted)]">Budget</label>
               <Input
+                id="project-budget"
                 type="number"
                 min="0"
                 value={form.budget}
@@ -401,8 +403,9 @@ export function ProjectsPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Timeline</label>
+              <label htmlFor="project-timeline" className="text-xs font-medium text-[var(--text-muted)]">Timeline</label>
               <Input
+                id="project-timeline"
                 value={form.timeline}
                 onChange={(e) => setForm({ ...form, timeline: e.target.value })}
                 placeholder="8 weeks"
@@ -411,20 +414,21 @@ export function ProjectsPage() {
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-muted)]">Technologies (comma separated)</label>
+            <label htmlFor="project-technologies" className="text-xs font-medium text-[var(--text-muted)]">Technologies (comma separated)</label>
             <Input
+              id="project-technologies"
               value={form.technologies}
               onChange={(e) => setForm({ ...form, technologies: e.target.value })}
               placeholder="React, Flutter, Firebase"
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-muted)]">Description</label>
-            <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            <label htmlFor="project-description" className="text-xs font-medium text-[var(--text-muted)]">Description</label>
+            <Textarea id="project-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-muted)]">Scope &amp; Deliverables</label>
-            <Textarea value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })} />
+            <label htmlFor="project-scope" className="text-xs font-medium text-[var(--text-muted)]">Scope &amp; Deliverables</label>
+            <Textarea id="project-scope" value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })} />
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

@@ -2,6 +2,7 @@ import {
   buildGeminiThinkingConfig,
   isModelRejection,
   isThinkingConfigRejection,
+  isTransientModelOverload,
   type GeminiThinkingLevel,
 } from '../../../lib/ai/gemini-models.ts';
 
@@ -48,11 +49,11 @@ export async function generateAcrossModelsWithThinkingFallback(opts: {
           return { ...retryRes, model };
         } catch (retryErr) {
           lastError = retryErr;
-          if (isModelRejection(retryErr)) continue;
+          if (isModelRejection(retryErr) || isTransientModelOverload(retryErr)) continue;
           throw retryErr;
         }
       }
-      if (isModelRejection(err)) continue;
+      if (isModelRejection(err) || isTransientModelOverload(err)) continue;
       throw err;
     }
   }
