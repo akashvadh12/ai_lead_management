@@ -9,6 +9,7 @@ export interface DashboardData {
   stats: {
     projects: { total: number; thisMonth: number; trendPct: number };
     activeProjects: number;
+    activeLeads?: number;
     sessions: { total: number; thisMonth: number; trendPct: number };
     transcripts: { total: number; thisMonth: number; trendPct: number };
     analyses: { total: number; thisMonth: number; trendPct: number };
@@ -17,6 +18,14 @@ export interface DashboardData {
   };
   series: Array<{ month: string; sessions: number; analyses: number; plans: number }>;
   statusCounts: Record<string, number>;
+  leadPipeline?: Record<string, number>;
+  followUpLeads?: Array<{
+    id: string;
+    name: string;
+    status: string;
+    priority: string;
+    lastContactedAt: string;
+  }>;
   recentSessions: Array<{
     id: string;
     title: string;

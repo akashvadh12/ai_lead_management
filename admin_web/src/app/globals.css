@@ -110,16 +110,25 @@ body {
 /* Rounded admin canvas inspired by the supplied dashboard reference. */
 .admin-frame {
   --admin-canvas: #f7f7f6;
-  min-height: 100dvh;
+  height: 100dvh;
+  min-height: 0;
   gap: 18px;
   padding: 14px;
   border: 2px solid #090909;
   border-radius: 0;
   background: var(--admin-canvas);
+  overflow: hidden;
+}
+
+body:has(.admin-frame) {
+  overflow: hidden;
 }
 
 .admin-rail {
+  position: sticky;
+  top: 0;
   align-self: stretch;
+  min-height: 0;
   margin: 16px 0;
   border: 0;
   border-radius: 24px;
@@ -149,13 +158,26 @@ body {
 
 .admin-workspace {
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   border-radius: 24px;
   background: var(--admin-canvas);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .admin-workspace > header {
+  position: sticky;
+  top: 0;
+  flex-shrink: 0;
   border: 0;
   background: var(--admin-canvas);
+}
+
+.admin-workspace > main {
+  min-height: 0;
 }
 
 .dark .admin-frame {

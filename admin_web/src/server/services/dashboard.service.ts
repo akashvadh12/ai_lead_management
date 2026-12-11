@@ -8,6 +8,7 @@ import { buildDashboard, type DashboardMeetingRow } from '../../lib/dashboard/ag
 export async function getDashboard(ctx: AuthContext, organizationId: string) {
   const member = await requireOrgMembership(ctx, organizationId);
   const canViewMeetings = member.permissions.includes('meetings.view');
+  const canViewLeads = member.permissions.includes('leads.view');
   const res = await gqlRead<{
     projects: Array<{
       id: string;
@@ -65,6 +66,28 @@ export async function getDashboard(ctx: AuthContext, organizationId: string) {
     { orgId: organizationId },
   );
 
+  const leadRes = canViewLeads
+    ? await gqlRead<{
+        leads: Array<{
+          id: string;
+          name: string;
+          status: string;
+          priority: string;
+          archived: boolean;
+          lastContactedAt: string | null;
+          createdAt: string;
+          updatedAt: string;
+        }>;
+      }>(
+        `query ServerDashboardLeads($orgId: UUID!) {
+          leads(where: { organizationId: { eq: $orgId }, archived: { eq: false } }, limit: 1000) {
+            id name status priority archived lastContactedAt createdAt updatedAt
+          }
+        }`,
+        { orgId: organizationId },
+      )
+    : { leads: [] };
+
   const hydratedMeetings: DashboardMeetingRow[] = (res.meetings ?? []).map((m) => {
     const primaryTx =
       m.meetingTranscripts_on_meeting?.find((t) => t.isPrimary) ??
@@ -98,6 +121,7 @@ export async function getDashboard(ctx: AuthContext, organizationId: string) {
     meetings,
     plans: res.projectPlans ?? [],
     analyses: res.aiAnalyses ?? [],
+    leads: leadRes.leads ?? [],
     now: new Date(),
   });
 }
