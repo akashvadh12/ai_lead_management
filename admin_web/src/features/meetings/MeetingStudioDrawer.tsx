@@ -24,6 +24,7 @@ import { formatDate, formatDuration } from '@/lib/formatters';
 import { printMeetingPdf } from '@/lib/pdf/actions';
 import { DOC_LANGUAGES, type DocLanguage } from '@/lib/pdf/labels';
 import { isRealtimeConnected, notifySql, subscribeSql } from '@/lib/sqlSync';
+import { LongMeetingProgress } from './LongMeetingProgress';
 
 export interface MeetingDetailModel {
   id: string;
@@ -216,6 +217,11 @@ export function MeetingStudioDrawer({
         if (!mountedRef.current) return;
         setLiveOverride({ key: propKey, model: next });
         notifySql('meetings', 'analyses');
+        if (next.status === 'transcribing' || next.status === 'analyzing') {
+          toast('Long recording: processing it in parts. Results appear as each part finishes.', 'info');
+          onChanged?.();
+          return;
+        }
         toast(
           next.pendingLanguages?.length
             ? 'Report ready! Remaining languages are generating in background.'
@@ -428,6 +434,16 @@ export function MeetingStudioDrawer({
               {activeMeeting.errorMessage}
             </div>
           )}
+
+          <LongMeetingProgress
+            orgId={activeMeeting.organizationId}
+            meetingId={activeMeeting.id}
+            status={activeMeeting.status}
+            onFinished={() => {
+              notifySql('meetings', 'analyses');
+              onChanged?.();
+            }}
+          />
 
           {audioUrl && (
             <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-4">

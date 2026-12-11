@@ -25,6 +25,7 @@ import { useAuth } from '@/features/auth/useAuth';
 import { useOrg } from '@/features/organizations/useOrg';
 import { apiDelete } from '@/lib/api/client';
 import { brieflyApi, type SessionRecord } from '@/lib/briefly/api';
+import { LongMeetingProgress } from '@/features/meetings/LongMeetingProgress';
 import { formatDate, formatDuration } from '@/lib/formatters';
 import { printMeetingPdf } from '@/lib/pdf/actions';
 import { DOC_LANGUAGES, type DocLanguage } from '@/lib/pdf/labels';
@@ -153,7 +154,8 @@ export function SessionPanel({
     let attempts = 0;
     const timer = window.setInterval(() => {
       if (isRealtimeConnected()) return;
-      if (++attempts > 25) {
+      // Long meetings can take a while: keep polling for the whole job (up to ~2 h).
+      if (++attempts > 720) {
         window.clearInterval(timer);
         return;
       }
@@ -206,6 +208,10 @@ export function SessionPanel({
             : await brieflyApi.analyze(orgId, session.id);
       onChanged(next);
       setTab(next.analysis ? 'analysis' : 'transcript');
+      if (kind !== 'analyze' && (next.status === 'transcribing' || next.status === 'analyzing')) {
+        toast('Long recording: processing it in parts. Results appear below as each part finishes.', 'info');
+        return;
+      }
       const bgCount = next.pendingLanguages?.length ?? 0;
       toast(
         kind === 'analyze'
@@ -440,6 +446,13 @@ export function SessionPanel({
           {session.errorMessage}
         </div>
       ) : null}
+
+      <LongMeetingProgress
+        orgId={orgId}
+        meetingId={session.id}
+        status={session.status}
+        onFinished={() => void brieflyApi.session(orgId, session.id).then((s) => onChangedRef.current(s)).catch(() => undefined)}
+      />
 
       <SlidingTabs
         ariaLabel="Session views"

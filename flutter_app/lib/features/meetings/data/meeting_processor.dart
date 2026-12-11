@@ -183,6 +183,9 @@ class MeetingProcessor {
     const pollEvery = Duration(seconds: 3);
     const timeout = Duration(minutes: 10);
     final started = DateTime.now();
+    // Long recordings run as a chunked job with live progress on the meeting
+    // screen, so don't block (or time out) here.
+    if (await _isLongJobActive(orgId, meetingId)) return meetings.getMeeting(orgId, meetingId);
     while (true) {
       if (DateTime.now().difference(started) > timeout) {
         throw const AppException('Transcription timed out. Please check the meeting status and try again.');
@@ -234,6 +237,22 @@ class MeetingProcessor {
       }
       onProgress?.call(AiProgress.analyzing);
       await Future<void>.delayed(pollEvery);
+      // A long recording keeps the job open until every part is done; let the
+      // meeting screen show its part-by-part progress instead of waiting here.
+      if (DateTime.now().difference(started) > const Duration(seconds: 20) &&
+          await _isLongJobActive(orgId, meetingId)) {
+        return;
+      }
+    }
+  }
+
+  Future<bool> _isLongJobActive(String orgId, String meetingId) async {
+    try {
+      final p = await meetings.getProgress(orgId: orgId, meetingId: meetingId);
+      final job = p['job'];
+      return job is Map && job['active'] == true;
+    } catch (_) {
+      return false;
     }
   }
 

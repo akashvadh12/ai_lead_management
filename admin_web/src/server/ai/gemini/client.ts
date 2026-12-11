@@ -82,6 +82,8 @@ export interface GeminiGenerateOptions {
   thinkingLevel?: GeminiThinkingLevel;
   thinkingBudget?: number;
   signal?: AbortSignal;
+  /** Per-attempt timeout (default: 15s when a fallback model exists, else 90s). */
+  attemptTimeoutMs?: number;
 }
 
 export interface GeminiGenerateResult {
@@ -223,7 +225,7 @@ export async function geminiGenerate(opts: GeminiGenerateOptions): Promise<Gemin
           // When another fallback model is available, cap each attempt at 15s
           // so an overloaded model (e.g. 503 stall) fails over fast instead of
           // burning 30-60s of the user's request budget.
-          const attemptTimeoutMs = hasFallback ? 15_000 : 90_000;
+          const attemptTimeoutMs = opts.attemptTimeoutMs ?? (hasFallback ? 15_000 : 90_000);
           const timeoutSignal = AbortSignal.timeout(attemptTimeoutMs);
           const signal = opts.signal ? AbortSignal.any([opts.signal, timeoutSignal]) : timeoutSignal;
           const out = await client.models.generateContent({

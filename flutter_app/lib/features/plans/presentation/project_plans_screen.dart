@@ -156,7 +156,7 @@ class _ProjectPlansScreenState extends State<ProjectPlansScreen> {
     instructions.dispose();
     if (go != true || !context.mounted) return;
     final repo = context.read<PlanRepository>();
-    showSnack(context, 'Generating plan… this can take up to a minute', type: SnackType.info);
+    showSnack(context, 'Starting the plan… sections appear as they are written', type: SnackType.info);
     try {
       final created = await repo.generate(
         orgId,
@@ -166,7 +166,12 @@ class _ProjectPlansScreenState extends State<ProjectPlansScreen> {
         language: language,
       );
       if (context.mounted) {
-        showSnack(context, 'Plan v${created.version} generated');
+        showSnack(
+          context,
+          created.summary.isEmpty && created.phases.isEmpty
+              ? 'Plan v${created.version} started'
+              : 'Plan v${created.version} generated',
+        );
         context.push(AppRoutes.projectPlan(widget.leadId, widget.projectId, created.id));
       }
     } catch (e) {

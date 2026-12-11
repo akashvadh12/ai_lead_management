@@ -53,6 +53,14 @@ class PlanRepository {
     return ProjectPlan.fromMap(data);
   }
 
+  /// Section-by-section progress of a plan being generated; `job` is null for finished or older plans.
+  Future<Map<String, dynamic>> getProgress(String orgId, String projectId, String planId) =>
+      _api.get('${_base(orgId, projectId)}/$planId/progress');
+
+  /// Redoes only the failed sections of a plan being generated.
+  Future<Map<String, dynamic>> retryProgress(String orgId, String projectId, String planId) =>
+      _api.post('${_base(orgId, projectId)}/$planId/progress/retry', {});
+
   Future<ProjectPlan> setStatus(String orgId, String projectId, String planId, String status) async {
     final data = await _api.patch('${_base(orgId, projectId)}/$planId', {'status': status});
     SqlSyncBus.instance.notify('plans');

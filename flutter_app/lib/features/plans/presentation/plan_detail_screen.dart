@@ -12,6 +12,7 @@ import '../../organizations/presentation/organization_cubit.dart';
 import '../data/plan_repository.dart';
 import '../domain/project_plan.dart';
 import '../export/plan_export_screen.dart';
+import 'widgets/plan_progress_card.dart';
 
 /// One plan version rendered via StreamBuilder so edits or delivery sync live.
 class PlanDetailScreen extends StatefulWidget {
@@ -87,7 +88,10 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
               if (plan == null) {
                 return const LoadingView();
               }
-              return _PlanBody(plan: plan);
+              return _PlanBody(
+                plan: plan,
+                progress: PlanProgressCard(orgId: orgId, projectId: widget.projectId, planId: widget.planId),
+              );
             },
           ),
         );
@@ -125,8 +129,9 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
 }
 
 class _PlanBody extends StatelessWidget {
-  const _PlanBody({required this.plan});
+  const _PlanBody({required this.plan, required this.progress});
   final ProjectPlan plan;
+  final Widget progress;
 
   Color _priority(BuildContext context, String p) => switch (p) {
         'high' => AppPalette.danger,
@@ -141,6 +146,7 @@ class _PlanBody extends StatelessWidget {
       child: ListView(
         padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 16, 16, 32)),
         children: [
+        progress,
         Text(plan.title, style: theme.textTheme.titleLarge),
         const SizedBox(height: 6),
         Wrap(spacing: 8, runSpacing: 6, children: [

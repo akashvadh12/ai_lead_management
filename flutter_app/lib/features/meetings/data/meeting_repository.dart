@@ -305,6 +305,14 @@ class MeetingRepository {
         if (idempotencyKey != null) 'idempotencyKey': idempotencyKey,
       });
 
+  /// Live progress of a long (chunked) meeting job; `job` is null for short meetings.
+  Future<Map<String, dynamic>> getProgress({required String orgId, required String meetingId}) =>
+      _api.get('/organizations/$orgId/meetings/$meetingId/progress');
+
+  /// Redoes only the failed parts of a long meeting job.
+  Future<Map<String, dynamic>> retryProgress({required String orgId, required String meetingId}) =>
+      _api.post('/organizations/$orgId/meetings/$meetingId/progress/retry', {});
+
   Future<Map<String, dynamic>> getJob({
     required String orgId,
     required String meetingId,
