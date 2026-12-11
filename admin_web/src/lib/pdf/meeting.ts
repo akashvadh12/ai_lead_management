@@ -21,6 +21,8 @@ export interface MeetingPdfAnalysis {
   risks?: unknown;
   dependencies?: unknown;
   scopeChanges?: unknown;
+  /** Stable list item ids (lib/ai/item-ids.ts). */
+  itemIds?: Partial<Record<string, string[]>>;
 }
 
 function strings(v: unknown): string[] {

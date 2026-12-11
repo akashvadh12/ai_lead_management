@@ -34,8 +34,8 @@ export function RolePermissionsPage() {
   const { toast } = useToast();
 
   const [selectedRole, setSelectedRole] = useState<OrgRoleKey>('manager');
-  const [draftPerms, setDraftPerms] = useState<Set<AppPermission>>(new Set());
-  const [baseline, setBaseline] = useState<Set<AppPermission>>(new Set());
+  const [draftOverride, setDraftOverride] = useState<{ orgId: string; role: OrgRoleKey; permissions: Set<AppPermission> } | null>(null);
+  const [savedBaseline, setSavedBaseline] = useState<{ orgId: string; role: OrgRoleKey; permissions: Set<AppPermission> } | null>(null);
   const [pendingRole, setPendingRole] = useState<OrgRoleKey | null>(null);
   const [saving, setSaving] = useState(false);
   const [permissionQuery, setPermissionQuery] = useState('');
@@ -51,6 +51,22 @@ export function RolePermissionsPage() {
   const roleMemberCounts = can('members.view') && roleMemberCountsResult?.orgId === activeOrgId ? roleMemberCountsResult.counts : null;
   const lastRoleChange = can('activity.view') && roleChangeResult?.orgId === activeOrgId && roleChangeResult.role === selectedRole ? roleChangeResult.change : null;
   const activeRoleTemplate = roleTemplate === selectedRole ? ROLE_KEYS.find((role) => role !== selectedRole) ?? 'sales' : roleTemplate;
+  const roleDefaultPermissions = useMemo(() => {
+    if (selectedRole === 'owner') return new Set<AppPermission>(ALL_PERMISSIONS);
+    const custom = organization?.rolePermissions?.[selectedRole];
+    const source = Array.isArray(custom)
+      ? custom.filter((permission): permission is AppPermission => (ALL_PERMISSIONS as readonly string[]).includes(permission))
+      : [...DEFAULT_ROLE_PERMISSIONS[selectedRole]];
+    return new Set(source);
+  }, [organization, selectedRole]);
+  const roleKey = activeOrgId ?? '';
+  const baseline = savedBaseline?.orgId === roleKey && savedBaseline.role === selectedRole ? savedBaseline.permissions : roleDefaultPermissions;
+  const draftPerms = draftOverride?.orgId === roleKey && draftOverride.role === selectedRole ? draftOverride.permissions : baseline;
+
+  function updateDraftPermissions(update: Set<AppPermission> | ((current: Set<AppPermission>) => Set<AppPermission>)) {
+    const permissions = typeof update === 'function' ? update(draftPerms) : update;
+    setDraftOverride({ orgId: roleKey, role: selectedRole, permissions });
+  }
 
   useEffect(() => {
     let current = true;
@@ -78,23 +94,6 @@ export function RolePermissionsPage() {
     }).catch(() => { if (current) setRoleChangeResult({ orgId: activeOrgId, role: selectedRole, change: null }); });
     return () => { current = false; };
   }, [activeOrgId, can, selectedRole]);
-
-  useEffect(() => {
-    if (selectedRole === 'owner') {
-      const all = new Set(ALL_PERMISSIONS);
-      setDraftPerms(all);
-      setBaseline(all);
-      return;
-    }
-    const custom = organization?.rolePermissions?.[selectedRole];
-    const source = Array.isArray(custom)
-      ? (custom.filter((p): p is AppPermission =>
-          (ALL_PERMISSIONS as readonly string[]).includes(p),
-        ) as AppPermission[])
-      : [...DEFAULT_ROLE_PERMISSIONS[selectedRole]];
-    setDraftPerms(new Set(source));
-    setBaseline(new Set(source));
-  }, [organization, selectedRole]);
 
   const isDirty = useMemo(() => {
     if (draftPerms.size !== baseline.size) return true;
@@ -134,12 +133,12 @@ export function RolePermissionsPage() {
   function requestRole(role: OrgRoleKey) {
     if (role === selectedRole) return;
     if (isDirty) setPendingRole(role);
-    else setSelectedRole(role);
+    else { setDraftOverride(null); setSelectedRole(role); }
   }
 
   function togglePerm(key: AppPermission) {
     if (!canEditRole) return;
-    setDraftPerms((prev) => {
+    updateDraftPermissions((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -149,7 +148,7 @@ export function RolePermissionsPage() {
 
   function applyPermissionGroup(keys: readonly AppPermission[], enabled: boolean) {
     if (!canEditRole) return;
-    setDraftPerms((current) => {
+    updateDraftPermissions((current) => {
       const next = new Set(current);
       for (const key of keys) {
         if (enabled) next.add(key);
@@ -163,7 +162,7 @@ export function RolePermissionsPage() {
     const source = activeRoleTemplate === 'owner'
       ? ALL_PERMISSIONS
       : organization?.rolePermissions?.[activeRoleTemplate] ?? DEFAULT_ROLE_PERMISSIONS[activeRoleTemplate];
-    setDraftPerms(new Set(source.filter((permission): permission is AppPermission => (ALL_PERMISSIONS as readonly string[]).includes(permission))));
+    updateDraftPermissions(new Set(source.filter((permission): permission is AppPermission => (ALL_PERMISSIONS as readonly string[]).includes(permission))));
     setConfirmUseTemplate(false);
     toast(`${ROLE_LABELS[activeRoleTemplate]} permissions copied into this draft`, 'info');
   }
@@ -176,7 +175,7 @@ export function RolePermissionsPage() {
       await apiPatch(`/organizations/${activeOrgId}/roles/${selectedRole}`, {
         permissions: ordered,
       });
-      setBaseline(new Set(draftPerms));
+      setSavedBaseline({ orgId: roleKey, role: selectedRole, permissions: new Set(draftPerms) });
       notifySql('organizations', 'team');
       toast(`Saved ${ROLE_LABELS[selectedRole]} permissions`, 'success');
     } catch (err) {
@@ -199,7 +198,7 @@ export function RolePermissionsPage() {
         <div className="flex items-center gap-2">
           {isDirty && <Badge tone="warning">Unsaved changes</Badge>}
           {canEditRole && <>
-            <Button size="sm" variant="outline" onClick={() => setDraftPerms(new Set(DEFAULT_ROLE_PERMISSIONS[selectedRole]))} disabled={!isDirty}>
+            <Button size="sm" variant="outline" onClick={() => updateDraftPermissions(new Set(DEFAULT_ROLE_PERMISSIONS[selectedRole]))} disabled={!isDirty}>
               <RotateCcw className="h-3.5 w-3.5" />Reset role
             </Button>
             <Button size="sm" onClick={() => void handleSave()} disabled={saving || !isDirty}>
@@ -333,7 +332,7 @@ export function RolePermissionsPage() {
             </div>
           </CardHeader>
           <CardContent>
-            {lastRoleChange ? <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/25 p-3.5">
+            {!can('activity.view') ? <p className="rounded-xl border border-dashed border-[var(--border-strong)] px-3.5 py-5 text-center text-xs text-[var(--text-muted)]">Activity history permission is required to view role changes.</p> : lastRoleChange ? <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/25 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-semibold text-[var(--text-primary)]">{lastRoleChange.actorName}</span><span className="text-[10px] text-[var(--text-muted)]">{lastRoleChange.createdAt ? formatDate(lastRoleChange.createdAt) : 'Date unavailable'}</span></div>
               <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">{lastRoleChange.summary}</p>
             </div> : <p className="rounded-xl border border-dashed border-[var(--border-strong)] px-3.5 py-5 text-center text-xs text-[var(--text-muted)]">No saved permission changes found for this role.</p>}
@@ -348,7 +347,7 @@ export function RolePermissionsPage() {
         description={`You have unsaved changes to ${ROLE_LABELS[selectedRole]} permissions. Switching roles will discard them.`}
         confirmLabel="Discard changes"
         onConfirm={() => {
-          if (pendingRole) setSelectedRole(pendingRole);
+          if (pendingRole) { setDraftOverride(null); setSelectedRole(pendingRole); }
           setPendingRole(null);
         }}
       />

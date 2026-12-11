@@ -98,4 +98,6 @@ export interface MeetingAnalysisData {
   risks?: string[];
   dependencies?: string[];
   scopeChanges?: string[];
+  /** Stable ids of the list items, aligned with each list (see lib/ai/item-ids.ts). */
+  itemIds?: Partial<Record<string, string[]>>;
 }

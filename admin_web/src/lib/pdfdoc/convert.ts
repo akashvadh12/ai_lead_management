@@ -2,9 +2,10 @@
  * Converters from today's PDF content (lib/pdf/meeting.ts, lib/pdf/plan.ts) into page
  * documents, with client/team filtering and stable AI keys (pure).
  *
- * Keys come from an English, untranslated build of the same sections, so they do not change
- * with the document language or with the position of an item in its list:
- * `meeting.requirements:<hash of the English item text>`.
+ * Item keys use the analysis' stable item ids (lib/ai/item-ids.ts) when present:
+ * `meeting.requirements:req_1a2b3c4d`, so a reworded item keeps its key. Older analyses fall
+ * back to a hash of the English, untranslated item text, which does not change with the
+ * document language or the item's position: `meeting.requirements:<hash>`.
  */
 
 import type { PdfSection } from '../pdf/document.ts';
@@ -14,7 +15,7 @@ import { buildMeetingPdfSections, type MeetingPdfAnalysis, type MeetingPdfInput 
 import { buildPlanPdfSections } from '../pdf/plan.ts';
 import { translatorFrom, type Tr } from '../pdf/translate.ts';
 import type { ProjectPlanData } from '../plans/types.ts';
-import { layoutPageDoc, type ContentBlock, type ContentSection, type LayoutOptions } from './layout.ts';
+import { layoutPageDoc, type ContentBlock, type ContentSection, type DocContent, type LayoutOptions } from './layout.ts';
 import type { DocAudience, DocScopeKind, PageDoc } from './types.ts';
 import { hashText, normalizeForKey } from './units.ts';
 
@@ -43,6 +44,8 @@ export function sectionsToContent(
   display: ReadonlyArray<PdfSection>,
   keySections: ReadonlyArray<PdfSection>,
   nonAi: ReadonlyArray<string> = [],
+  /** Stable item ids per section id, aligned with the section's items. */
+  itemIds: Readonly<Record<string, string[]>> = {},
 ): ContentSection[] {
   const keyById = new Map(keySections.map((s) => [s.id, parseSectionText(s.text)]));
   return display.map((section) => {
@@ -50,6 +53,8 @@ export function sectionsToContent(
     const blocks = parseSectionText(section.text);
     const source = keyById.get(section.id);
     const aligned = source && source.length === blocks.length;
+    const ids = itemIds[section.id];
+    const useIds = !!ids && ids.length === blocks.length && ids.every(Boolean);
     const seen = new Map<string, number>();
     const ai = !nonAi.includes(section.id);
     return {
@@ -59,7 +64,7 @@ export function sectionsToContent(
       transcript: section.id === 'transcript',
       blocks: blocks.map((b, i) => {
         if (!ai) return b;
-        let itemKey = aligned ? `${key}:${hashText(normalizeForKey(source[i]!.text))}` : `${key}:i${i}`;
+        let itemKey = useIds ? `${key}:${ids[i]}` : aligned ? `${key}:${hashText(normalizeForKey(source[i]!.text))}` : `${key}:i${i}`;
         const n = (seen.get(itemKey) ?? 0) + 1;
         seen.set(itemKey, n);
         if (n > 1) itemKey = `${itemKey}~${n}`;
@@ -73,16 +78,57 @@ export function sectionsToContent(
 export function clientMeetingAnalysis(a: MeetingPdfAnalysis | null | undefined): MeetingPdfAnalysis {
   const src = a ?? {};
   const reqs = Array.isArray(src.requirements) ? src.requirements : [];
+  const reqIds = src.itemIds?.requirements;
+  const kept = reqs
+    .map((r, i) => ({ r, id: reqIds?.[i] ?? '' }))
+    .filter(({ r }) => r && typeof r === 'object' && String((r as Record<string, unknown>).status ?? '') === 'confirmed');
   return {
     ...src,
-    requirements: reqs
-      .filter((r) => r && typeof r === 'object' && String((r as Record<string, unknown>).status ?? '') === 'confirmed')
-      .map((r) => {
-        const { status: _s, priority: _p, ...rest } = r as Record<string, unknown>;
-        return rest;
-      }),
+    requirements: kept.map(({ r }) => {
+      const { status: _s, priority: _p, ...rest } = r as Record<string, unknown>;
+      return rest;
+    }),
+    ...(src.itemIds ? { itemIds: { ...src.itemIds, requirements: kept.map((k) => k.id) } } : {}),
     budget: null,
   };
+}
+
+/** Analysis list behind each meeting section that has one item per list entry. */
+const SECTION_LISTS: Record<string, string> = {
+  keyPoints: 'keyPoints',
+  objectives: 'clientObjectives',
+  decisions: 'decisions',
+  requirements: 'requirements',
+  tech: 'technologyStack',
+  integrations: 'integrations',
+  design: 'designPreferences',
+  deliverables: 'deliverables',
+  actions: 'actionItems',
+  questions: 'pendingQuestions',
+  risks: 'risks',
+  dependencies: 'dependencies',
+  scope: 'scopeChanges',
+};
+
+/**
+ * Stable item ids per meeting section id, aligned with the section's bullets as
+ * buildMeetingPdfSections writes them (empty strings are skipped like the builder does).
+ */
+export function meetingSectionItemIds(analysis: MeetingPdfAnalysis | null | undefined, audience: DocAudience): Record<string, string[]> {
+  const a = audience === 'client' ? clientMeetingAnalysis(analysis) : (analysis ?? {});
+  const ids = a.itemIds;
+  if (!ids) return {};
+  const out: Record<string, string[]> = {};
+  for (const [sectionId, field] of Object.entries(SECTION_LISTS)) {
+    const list = (a as Record<string, unknown>)[field];
+    const fieldIds = ids[field];
+    if (!Array.isArray(list) || !fieldIds) continue;
+    out[sectionId] = list.flatMap((item, i) => {
+      if (typeof item === 'string') return item.trim() ? [fieldIds[i] ?? ''] : [];
+      return item && typeof item === 'object' ? [fieldIds[i] ?? ''] : [];
+    });
+  }
+  return out;
 }
 
 /** Meeting sections for one audience (client mirrors Flutter's ExportVersion.client). */
@@ -118,20 +164,26 @@ export interface MeetingDocInput {
   now?: string;
 }
 
-export function meetingPageDoc(input: MeetingDocInput, opts: LayoutOptions = {}): PageDoc {
+/** The generated content of a meeting document (also what AI sync compares against). */
+export function meetingDocContent(input: MeetingDocInput): DocContent {
   const labels = pdfLabels(input.language);
   const scope = input.scope ?? 'meeting';
   const display = buildMeetingAudienceSections(input.content, labels, input.language, input.audience, translatorFrom(input.translations));
   const keys = buildMeetingAudienceSections(input.content, pdfLabels('en'), 'en', input.audience, translatorFrom(null));
   const footerLabel = input.audience === 'client' ? labels.preparedForClient : labels.internalTeam;
+  return {
+    brand: input.brand,
+    title: input.title,
+    subtitle: input.subtitle,
+    footer: `${footerLabel} · ${input.brand}`,
+    sections: sectionsToContent(scope, display, keys, ['transcript'], meetingSectionItemIds(input.content.analysis, input.audience)),
+  };
+}
+
+export function meetingPageDoc(input: MeetingDocInput, opts: LayoutOptions = {}): PageDoc {
+  const scope = input.scope ?? 'meeting';
   return layoutPageDoc(
-    {
-      brand: input.brand,
-      title: input.title,
-      subtitle: input.subtitle,
-      footer: `${footerLabel} · ${input.brand}`,
-      sections: sectionsToContent(scope, display, keys, ['transcript']),
-    },
+    meetingDocContent(input),
     {
       id: input.id,
       fileTitle: pdfFileName(input.title, `${input.audience}_${input.language}`).replace(/\.pdf$/, ''),
@@ -312,28 +364,35 @@ export function projectContentSections(input: ProjectDocInput): ContentSection[]
   const display = buildProjectPdfContent(input, labels, input.language, input.audience, translatorFrom(input.translations));
   const keys = buildProjectPdfContent(input, pdfLabels('en'), 'en', input.audience, translatorFrom(null));
   const keyParts = new Map(keys.parts.map((p) => [p.meetingId, p.sections]));
+  const analyses = new Map(input.meetings.map((m) => [m.meetingId, m.content.analysis]));
   return [
     ...sectionsToContent('project', display.overview, keys.overview),
     ...display.parts.flatMap((part) => [
       { key: `project.m.${part.meetingId}`, title: part.title, blocks: [], ai: false, part: { subtitle: part.subtitle } } satisfies ContentSection,
-      ...sectionsToContent(`project.m.${part.meetingId}`, part.sections, keyParts.get(part.meetingId) ?? [], ['transcript']),
+      ...sectionsToContent(`project.m.${part.meetingId}`, part.sections, keyParts.get(part.meetingId) ?? [], ['transcript'], meetingSectionItemIds(analyses.get(part.meetingId), input.audience)),
     ]),
   ];
 }
 
+/** The generated content of a project document (also what AI sync compares against). */
+export function projectDocContent(input: ProjectDocInput): DocContent {
+  const labels = pdfLabels(input.language);
+  const sections = projectContentSections(input);
+  const parts = sections.filter((s) => s.part).length;
+  const footerLabel = input.audience === 'client' ? labels.preparedForClient : labels.internalTeam;
+  return {
+    brand: input.brand,
+    title: input.projectName,
+    subtitle: [labels.projectReport, input.overview.clientName?.trim(), `${parts} ${labels.meetings.toLowerCase()}`].filter(Boolean).join(' · '),
+    footer: `${footerLabel} · ${input.brand}`,
+    sections,
+  };
+}
+
 export function projectPageDoc(input: ProjectDocInput, opts: LayoutOptions = {}): PageDoc {
   const labels = pdfLabels(input.language);
-  const meetingsWithContent = projectContentSections(input);
-  const parts = meetingsWithContent.filter((s) => s.part).length;
-  const footerLabel = input.audience === 'client' ? labels.preparedForClient : labels.internalTeam;
   return layoutPageDoc(
-    {
-      brand: input.brand,
-      title: input.projectName,
-      subtitle: [labels.projectReport, input.overview.clientName?.trim(), `${parts} ${labels.meetings.toLowerCase()}`].filter(Boolean).join(' · '),
-      footer: `${footerLabel} · ${input.brand}`,
-      sections: meetingsWithContent,
-    },
+    projectDocContent(input),
     {
       id: input.id,
       fileTitle: pdfFileName(`${input.projectName} ${labels.projectReport}`, `${input.audience}_${input.language}`).replace(/\.pdf$/, ''),

@@ -50,13 +50,6 @@ export const aiBindingSchema = z.object({
   baseText: z.string().optional(),
 });
 
-/** A newer AI version waiting for the user to accept it (the user had edited this content). */
-export const pendingAiSchema = z.object({
-  text: z.string(),
-  hash: z.string().min(1).max(64),
-  /** ISO time the update arrived. */
-  at: z.string(),
-});
 
 export const textBlockSchema = z.object({
   id,
@@ -67,6 +60,19 @@ export const textBlockSchema = z.object({
   runs: z.array(textRunSchema),
   /** Item-level AI binding (one bullet / requirement / action item). */
   ai: aiBindingSchema.optional(),
+});
+
+/** A newer AI version waiting for the user to accept it (the user had edited this content). */
+export const pendingAiSchema = z.object({
+  text: z.string(),
+  /** Content hash of the new AI text (see `contentHash`); becomes the merge base on accept/dismiss. */
+  hash: z.string().min(1).max(64),
+  /** ISO time the update arrived. */
+  at: z.string(),
+  /** The new AI content as blocks (with item bindings), applied on accept. */
+  blocks: z.array(textBlockSchema).optional(),
+  /** What triggered the update, e.g. the meeting id that was processed. */
+  source: z.string().max(200).optional(),
 });
 
 export const textStyleSchema = z.object({
@@ -105,6 +111,11 @@ const elementBase = {
   /** Locked elements are never moved by layout nor changed by AI sync. */
   locked: z.boolean().optional(),
   pendingAi: pendingAiSchema.optional(),
+  /**
+   * Generated layout group: the section or part key a heading, rule or body belongs to (e.g.
+   * `meeting.decisions`, `project.m.<meetingId>`). AI sync uses it to find and insert sections.
+   */
+  group: z.string().max(200).optional(),
 };
 
 export const textElementSchema = z.object({
@@ -209,12 +220,18 @@ export const pageDocSchema = z.object({
   language: docLanguageSchema,
   theme: docThemeSchema,
   pages: z.array(pageSchema).min(1),
+  /** AI section keys the user deleted; AI sync never brings them back. */
+  deletedKeys: z.array(z.string().max(200)).max(2000).optional(),
   meta: z
     .object({
       createdAt: z.string().optional(),
       updatedAt: z.string().optional(),
       /** Which generator produced the AI content, e.g. `meeting@1`. */
       generator: z.string().optional(),
+      /** Translations of generated text by hash of the source text, reused by AI sync. */
+      translationMemory: z.record(z.string(), z.string()).optional(),
+      /** ISO time of the last AI sync that changed this document. */
+      syncedAt: z.string().optional(),
     })
     .optional(),
 });
