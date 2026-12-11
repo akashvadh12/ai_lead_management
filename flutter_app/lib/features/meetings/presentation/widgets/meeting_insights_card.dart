@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../app/theme/app_palette.dart';
 import '../../../../core/utils/firestore_utils.dart';
+import '../../../../shared/widgets/ai_stage_stepper.dart';
 import '../../../../shared/widgets/common.dart';
 import '../../data/meeting_repository.dart';
 
@@ -250,6 +251,20 @@ class _MeetingGapsQaCardState extends State<MeetingGapsQaCard> {
                 ],
               ],
             ),
+            if (_generating) ...[
+              const SizedBox(height: 10),
+              AiStageStepper(stage: {
+                'active': true,
+                'headline': 'Scanning transcript for gaps & improvements',
+                'detail': 'Drafting client follow-up questions',
+                'nextUp': 'Save to meeting & PDF',
+                'stages': [
+                  {'id': 'read', 'label': 'Read', 'status': 'done'},
+                  {'id': 'discover_gaps', 'label': 'Gaps & Ideas', 'status': 'running'},
+                  {'id': 'save', 'label': 'Save', 'status': 'pending'},
+                ],
+              }),
+            ],
             if (!hasContent) ...[
               const SizedBox(height: 12),
               Text(

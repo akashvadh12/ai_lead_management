@@ -10,6 +10,7 @@ import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
 import { z } from 'zod';
 import type { ProjectPlanData } from '../../../lib/plans/types.ts';
 import { invokeLangChainJson } from './model-runner.ts';
+import { startAiTrace } from './langfuse.ts';
 import { advanceStage, completeStageRun } from './stage-tracker.ts';
 
 const PlanReviewPatchSchema = z.object({
@@ -86,6 +87,11 @@ async function defaultVerifyPlan(
 export async function runPlanVerifyLangGraph(
   deps: PlanVerifyDeps,
 ): Promise<{ plan: ProjectPlanData; verified: boolean }> {
+  const trace = startAiTrace({
+    name: 'plan.langgraph.verify',
+    entityId: deps.planId,
+    pipeline: 'plan',
+  });
   const graph = new StateGraph(PlanReviewState)
     .addNode('verify_and_refine', async (state) => {
       advanceStage({
@@ -96,6 +102,8 @@ export async function runPlanVerifyLangGraph(
         detail: 'Cross-checking objectives, scope & risks against project brief and meetings',
         nextUp: 'Save verified project plan',
         model: deps.model,
+        traceId: trace.traceId,
+        traceUrl: trace.traceUrl,
       });
       try {
         const refined = deps.verifyPlan
@@ -141,6 +149,8 @@ export async function runPlanVerifyLangGraph(
     detail: 'All sections drafted and saved',
     model: deps.model,
   });
+  trace.span({ name: 'plan.verify.completed', output: { verified: finalState.verified } });
+  await trace.flush();
 
   return { plan: finalState.plan, verified: finalState.verified };
 }

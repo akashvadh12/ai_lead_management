@@ -21,6 +21,40 @@ export interface PdfDocumentRow {
   createdAt: string;
   updatedByUid: string | null;
   updatedAt: string;
+  /** draft | pending_approval | approved (client documents when the organisation requires approval). */
+  approvalStatus?: string | null;
+  approvalRequestedByUid?: string | null;
+  approvedByUid?: string | null;
+  approvedAt?: string | null;
+  /** Approval holds only for this revision: any later save needs a new approval. */
+  approvedRevision?: number | null;
+}
+
+export interface PdfApprovalPatch {
+  approvalStatus: 'draft' | 'pending_approval' | 'approved';
+  approvalRequestedByUid?: string | null;
+  approvedByUid: string | null;
+  approvedAt: string | null;
+  approvedRevision: number | null;
+}
+
+/** Read-only client link to a document. Only the SHA-256 of the token is stored. */
+export interface PdfShareLinkRow {
+  id: string;
+  organizationId: string;
+  documentId: string;
+  tokenHash: string;
+  /** First characters of the token, to tell links apart in the list. */
+  tokenPrefix: string;
+  label: string | null;
+  recipientEmail: string | null;
+  createdByUid: string | null;
+  createdAt: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  viewCount: number;
+  firstViewedAt: string | null;
+  lastViewedAt: string | null;
 }
 
 export interface PdfRevisionRow {
@@ -105,4 +139,12 @@ export interface DocumentStore {
   deleteTemplate(id: string): Promise<void>;
   getBranding(organizationId: string): Promise<PdfBrandingRow | null>;
   setBranding(organizationId: string, branding: unknown, uid: string): Promise<void>;
+  setApproval(id: string, patch: PdfApprovalPatch): Promise<void>;
+  insertShareLink(row: Omit<PdfShareLinkRow, 'id' | 'createdAt' | 'viewCount' | 'firstViewedAt' | 'lastViewedAt' | 'revokedAt'>): Promise<PdfShareLinkRow>;
+  listShareLinks(documentId: string): Promise<PdfShareLinkRow[]>;
+  getShareLinkByHash(tokenHash: string): Promise<PdfShareLinkRow | null>;
+  getShareLink(id: string): Promise<PdfShareLinkRow | null>;
+  revokeShareLink(id: string, at: string): Promise<void>;
+  /** Counts a view: viewCount + 1, firstViewedAt (once) and lastViewedAt. */
+  recordShareView(id: string, at: string): Promise<void>;
 }

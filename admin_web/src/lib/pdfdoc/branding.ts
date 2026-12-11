@@ -45,6 +45,8 @@ export const orgBrandingSchema = z.object({
   /** Cover bars, highlights and table headers. */
   accent: color.optional(),
   fontFamily: z.enum(docFontIds),
+  /** Client documents must be approved before they are shared or emailed (default off). */
+  requireClientApproval: z.boolean().optional(),
 });
 
 export type OrgBranding = z.infer<typeof orgBrandingSchema>;

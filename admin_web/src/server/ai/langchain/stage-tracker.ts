@@ -26,8 +26,12 @@ export interface AiPipelineStageState {
   detail: string;
   /** What the AI will do next once this step finishes. */
   nextUp: string;
+  /** Optional concise reasoning/thinking cue shown inline. */
+  thinking?: string;
   stages: AiStageStep[];
   model?: string;
+  traceId?: string;
+  traceUrl?: string;
   error?: string;
   startedAt: string;
   updatedAt: string;
@@ -76,6 +80,9 @@ export function startStageRun(opts: {
   headline: string;
   detail?: string;
   nextUp?: string;
+  thinking?: string;
+  traceId?: string;
+  traceUrl?: string;
   firstStageId?: string;
   now?: string;
 }): AiPipelineStageState {
@@ -95,6 +102,9 @@ export function startStageRun(opts: {
     headline: opts.headline,
     detail: opts.detail ?? '',
     nextUp: opts.nextUp ?? '',
+    thinking: opts.thinking,
+    traceId: opts.traceId,
+    traceUrl: opts.traceUrl,
     stages,
     startedAt: now,
     updatedAt: now,
@@ -112,7 +122,10 @@ export function advanceStage(opts: {
   headline: string;
   detail?: string;
   nextUp?: string;
+  thinking?: string;
   model?: string;
+  traceId?: string;
+  traceUrl?: string;
   skippedStageIds?: string[];
   now?: string;
 }): AiPipelineStageState {
@@ -140,8 +153,11 @@ export function advanceStage(opts: {
     headline: opts.headline,
     detail: opts.detail ?? '',
     nextUp: opts.nextUp ?? '',
+    thinking: opts.thinking,
     stages,
     model: opts.model ?? existing?.model,
+    traceId: opts.traceId ?? existing?.traceId,
+    traceUrl: opts.traceUrl ?? existing?.traceUrl,
     startedAt: existing?.startedAt ?? now,
     updatedAt: now,
   };

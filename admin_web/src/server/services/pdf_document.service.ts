@@ -19,8 +19,11 @@ import {
   updateTemplateSchema,
 } from '../documents/core.ts';
 import { rewriteRequestSchema } from '../../lib/pdfdoc/rewrite.ts';
+import { approvalActionSchema, createShareLinkSchema, createSharingCore, emailDocumentSchema } from '../documents/sharing.ts';
+import type { PdfDocumentRow } from '../documents/store.ts';
 import { buildOrgRootPath } from '../storage/policy.ts';
 
+export { approvalActionSchema, createShareLinkSchema, emailDocumentSchema };
 export { assetUploadSchema, createDocumentSchema, createTemplateSchema, findDocumentSchema, labelRevisionSchema, rewriteRequestSchema, saveDocumentSchema, updateTemplateSchema };
 
 type StoreGlobal = typeof globalThis & { __brieflyPdfDocStore?: DocumentStore };
@@ -41,6 +44,7 @@ function store(): DocumentStore {
 }
 
 const core = () => createDocumentCore(store());
+const sharing = () => createSharingCore(store());
 
 export async function findDocuments(ctx: AuthContext, orgId: string, q: z.infer<typeof findDocumentSchema>) {
   await requireOrgPermission(ctx, orgId, 'documents.view');
@@ -197,7 +201,19 @@ async function embeddedFontUrls(): Promise<{ regular: string; bold: string }> {
  */
 export async function getPrintableDocument(ctx: AuthContext, orgId: string, id: string, origin: string) {
   await requireOrgPermission(ctx, orgId, 'documents.export');
-  const row = await core().load(orgId, id);
+  return printableOf(await core().load(orgId, id), (assetId) => privateAssetUrl(orgId, id, assetId, origin));
+}
+
+/** Image URL for printable HTML seen by signed-in users or the server: data URL (dev store) or a signed URL. */
+async function privateAssetUrl(orgId: string, id: string, assetId: string, origin: string): Promise<string | null> {
+  const asset = await core().getAsset(orgId, id, assetId);
+  if (asset.data) return `data:${asset.contentType};base64,${asset.data}`;
+  if (store().kind === 'memory') return null;
+  const { createSignedDownloadUrlForPath } = await import('../storage/gcs.ts');
+  return (await createSignedDownloadUrlForPath(asset.storagePath, origin)).url;
+}
+
+async function printableOf(row: PdfDocumentRow, assetUrl: (assetId: string) => Promise<string | null> | string | null) {
   const { safeParsePageDoc } = await import('../../lib/pdfdoc/types.ts');
   const parsed = safeParsePageDoc(row.content);
   if (!parsed.success) throw new (await import('../http/errors.ts')).ApiError(422, 'VALIDATION_ERROR', 'This document could not be read.');
@@ -205,18 +221,115 @@ export async function getPrintableDocument(ctx: AuthContext, orgId: string, id: 
   const assetUrls: Record<string, string> = {};
   for (const assetId of assetIdsOf(parsed.data)) {
     try {
-      const asset = await core().getAsset(orgId, id, assetId);
-      if (asset.data) assetUrls[assetId] = `data:${asset.contentType};base64,${asset.data}`;
-      else if (store().kind !== 'memory') {
-        const { createSignedDownloadUrlForPath } = await import('../storage/gcs.ts');
-        assetUrls[assetId] = (await createSignedDownloadUrlForPath(asset.storagePath, origin)).url;
-      }
+      const url = await assetUrl(assetId);
+      if (url) assetUrls[assetId] = url;
     } catch {
       // Missing image: left out (reported in missingAssets).
     }
   }
   const printable = buildPrintableDocument(parsed.data, { fontUrls: await embeddedFontUrls(), assetUrls });
   return { ...printable, id: row.id, revision: row.revision, updatedAt: row.updatedAt, audience: row.audience, language: row.language };
+}
+
+// ── Sharing, email and approval (step 7) ─────────────────────────────────────────────────
+
+/** Share links, approval state and what the user may do, for the Share dialog and header badge. */
+export async function getDocumentSharing(ctx: AuthContext, orgId: string, id: string) {
+  const member = await requireOrgPermission(ctx, orgId, 'documents.view');
+  const { approval } = await sharing().approvalOf(orgId, id);
+  const can = (p: string) => member.permissions.includes(p as never);
+  const canShare = can('documents.edit') && can('documents.export');
+  const { isEmailConfigured } = await import('../email/provider.ts');
+  return {
+    approval,
+    links: canShare ? await sharing().listLinks(orgId, id) : [],
+    canShare,
+    canApprove: can('organization.manage'),
+    canRequestApproval: can('documents.edit'),
+    emailConfigured: isEmailConfigured(),
+  };
+}
+
+async function requireSharer(ctx: AuthContext, orgId: string) {
+  const member = await requireOrgPermission(ctx, orgId, 'documents.edit');
+  const { assertHasPermission } = await import('../authorization/rbac.ts');
+  assertHasPermission(member.permissions, 'documents.export');
+  return member;
+}
+
+export async function createDocumentShareLink(ctx: AuthContext, orgId: string, id: string, body: z.infer<typeof createShareLinkSchema>, origin: string) {
+  await requireSharer(ctx, orgId);
+  const res = await sharing().createLink(orgId, ctx.uid, id, body);
+  return { ...res, url: `${origin}${res.path}` };
+}
+
+export async function revokeDocumentShareLink(ctx: AuthContext, orgId: string, id: string, linkId: string) {
+  await requireSharer(ctx, orgId);
+  return { link: await sharing().revokeLink(orgId, id, linkId) };
+}
+
+export async function setDocumentApproval(ctx: AuthContext, orgId: string, id: string, body: z.infer<typeof approvalActionSchema>) {
+  const member = await requireOrgPermission(ctx, orgId, 'documents.edit');
+  return { approval: await sharing().setApproval(orgId, ctx.uid, id, body.action, member.permissions.includes('organization.manage' as never)) };
+}
+
+/** Renders the PDF on the server and emails it (Resend), optionally with a read-only link. */
+export async function emailDocument(ctx: AuthContext, orgId: string, id: string, body: z.infer<typeof emailDocumentSchema>, origin: string) {
+  const member = await requireSharer(ctx, orgId);
+  const { ApiError } = await import('../http/errors.ts');
+  const { getEmailConfig, sendEmail } = await import('../email/provider.ts');
+  const cfg = getEmailConfig();
+  if (cfg.provider === 'none') throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'Email is not set up on this server (RESEND_API_KEY and EMAIL_FROM).');
+  const { row } = await sharing().assertCanSend(orgId, id);
+  const printable = await printableOf(row, (assetId) => privateAssetUrl(orgId, id, assetId, origin));
+  const { renderPdf } = await import('../documents/render-pdf.ts');
+  const pdf = await renderPdf(printable.html);
+  let shareUrl: string | null = null;
+  if (body.includeShareLink) {
+    const link = await sharing().createLink(orgId, ctx.uid, id, { expiresInDays: body.shareExpiresInDays ?? 14, label: `Email to ${body.to.join(', ')}`.slice(0, 120), recipientEmail: body.to[0] ?? null });
+    shareUrl = `${origin}${link.path}`;
+  }
+  const { buildDocumentEmail, pdfAttachmentName } = await import('../documents/sharing.ts');
+  const content = buildDocumentEmail({ message: body.message ?? '', title: printable.title, senderName: ctx.name || ctx.email, orgName: member.organizationName, shareUrl });
+  const res = await sendEmail({
+    to: body.to,
+    subject: body.subject,
+    text: content.text,
+    html: content.html,
+    replyTo: ctx.email || undefined,
+    attachments: [{ filename: pdfAttachmentName(printable.title), content: pdf.toString('base64'), contentType: 'application/pdf' }],
+  }, cfg);
+  if (!res.ok) throw new ApiError(502, 'INTERNAL_ERROR', res.error ? `Email was not sent: ${res.error}` : 'Email was not sent.');
+  return { sent: true, to: body.to, emailId: res.id ?? null, shareUrl, bytes: pdf.length, fileName: pdfAttachmentName(printable.title) };
+}
+
+// Public (token) access: no sign-in; images go through a token-scoped route so storage URLs stay private.
+
+const publicAssetUrl = (origin: string, token: string, assetId: string) => `${origin}/api/public/pdf/${encodeURIComponent(token)}/assets/${encodeURIComponent(assetId)}`;
+
+/** The shared document's printable HTML; counts a view when [countView]. */
+export async function getSharedDocument(token: string, origin: string, opts: { countView?: boolean } = {}) {
+  const { row } = await sharing().resolveToken(token, opts);
+  const printable = await printableOf(row, async (assetId) => {
+    await core().getAsset(row.organizationId, row.id, assetId);
+    return publicAssetUrl(origin, token, assetId);
+  });
+  return { title: printable.title, html: printable.html, fileName: printable.fileName, pageCount: printable.pageCount, updatedAt: row.updatedAt, language: row.language };
+}
+
+export async function getSharedDocumentPdf(token: string, origin: string) {
+  const shared = await getSharedDocument(token, origin);
+  const { renderPdf } = await import('../documents/render-pdf.ts');
+  return { pdf: await renderPdf(shared.html), fileName: shared.fileName };
+}
+
+export async function resolveSharedAsset(token: string, assetId: string, origin: string): Promise<{ redirect: string } | { data: Buffer; contentType: string }> {
+  const { row } = await sharing().resolveToken(token);
+  const asset = await core().getAsset(row.organizationId, row.id, assetId);
+  if (asset.data) return { data: Buffer.from(asset.data, 'base64'), contentType: asset.contentType };
+  if (store().kind === 'memory') throw new (await import('../http/errors.ts')).ApiError(404, 'NOT_FOUND', 'Image not found.');
+  const { createSignedDownloadUrlForPath } = await import('../storage/gcs.ts');
+  return { redirect: (await createSignedDownloadUrlForPath(asset.storagePath, origin)).url };
 }
 
 /** Dev store only: receives the uploaded bytes. */

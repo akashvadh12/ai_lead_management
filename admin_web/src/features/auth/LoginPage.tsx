@@ -14,7 +14,7 @@ type AuthMode = 'signin' | 'signup' | 'forgot';
 
 export function LoginPage() {
   const { signIn, signUp, sendPasswordReset } = useAuth();
-  const { preference, setPreference } = useTheme();
+  const { preference, resolved, setPreference } = useTheme();
   const [mode, setMode] = useState<AuthMode>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -51,6 +51,7 @@ export function LoginPage() {
       <ThemeModeToggle
         value={preference}
         onChange={setPreference}
+        resolvedTheme={resolved}
         className="fixed top-4 right-4 z-20"
       />
 

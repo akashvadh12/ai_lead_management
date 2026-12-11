@@ -597,11 +597,16 @@ export function AdminShell({ children }: { children: ReactNode }) {
               <ChevronRight className="h-4 w-4" />
             </button>
           ) : (
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-elevated)]/70 px-2.5 py-1.5">
-              <div className="flex w-full items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-[var(--text-muted)]">Appearance</span>
-                <ThemeModeToggle value={preference} onChange={setPreference} />
-              </div>
+            <div className="flex items-center justify-between gap-3 px-1 py-2">
+              <span className="text-[10px] font-medium tracking-wide text-[var(--text-muted)]">
+                Appearance
+              </span>
+              <ThemeModeToggle
+                value={preference}
+                onChange={setPreference}
+                resolvedTheme={resolved}
+                surface="sidebar"
+              />
             </div>
           )}
         </div>
@@ -649,7 +654,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               )}
             </nav>
             <div className="flex items-center justify-between border-t border-[var(--border-subtle)] p-3">
-              <ThemeModeToggle value={preference} onChange={setPreference} />
+              <ThemeModeToggle value={preference} onChange={setPreference} resolvedTheme={resolved} />
               <Button
                 size="sm"
                 variant="ghost"

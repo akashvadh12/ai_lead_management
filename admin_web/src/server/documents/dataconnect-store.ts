@@ -3,14 +3,16 @@ import 'server-only';
 /** Data Connect (Cloud SQL) document store. Requires the PdfDocument tables to be deployed. */
 
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
-import type { DocumentStore, PdfAssetRow, PdfBrandingRow, PdfDocumentRow, PdfRevisionRow, PdfTemplateRow } from './store.ts';
+import type { DocumentStore, PdfAssetRow, PdfBrandingRow, PdfDocumentRow, PdfRevisionRow, PdfShareLinkRow, PdfTemplateRow } from './store.ts';
 
 const TEMPLATE_FIELDS = `id organizationId name description audience isDefault pageCount createdByUid createdBy { name } createdAt updatedAt`;
 type RawTemplate = Omit<PdfTemplateRow, 'createdByName'> & { createdBy?: { name?: string | null } | null };
 const toTemplate = ({ createdBy, ...t }: RawTemplate): PdfTemplateRow => ({ ...t, createdByName: createdBy?.name ?? null });
 
 const DOC_FIELDS = `id organizationId projectId scopeKind scopeId audience language title status content revision
-  createdByUid createdAt updatedByUid updatedAt`;
+  createdByUid createdAt updatedByUid updatedAt approvalStatus approvalRequestedByUid approvedByUid approvedAt approvedRevision`;
+
+const SHARE_FIELDS = `id organizationId documentId tokenHash tokenPrefix label recipientEmail createdByUid createdAt expiresAt revokedAt viewCount firstViewedAt lastViewedAt`;
 
 export function createDataConnectStore(): DocumentStore {
   return {
@@ -148,6 +150,56 @@ export function createDataConnectStore(): DocumentStore {
           pdfBranding_upsert(data: { organizationId: $org, branding: $branding, updatedByUid: $uid, updatedAt_expr: "request.time" })
         }`,
         { org: organizationId, branding, uid },
+      );
+    },
+    async setApproval(id, p) {
+      await gqlWrite(
+        `mutation ServerSetPdfApproval($id: UUID!, $status: String!, $requestedBy: String, $approvedBy: String, $approvedAt: Timestamp, $approvedRevision: Int) {
+          pdfDocument_update(id: $id, data: { approvalStatus: $status, approvalRequestedByUid: $requestedBy, approvedByUid: $approvedBy, approvedAt: $approvedAt, approvedRevision: $approvedRevision })
+        }`,
+        { id, status: p.approvalStatus, requestedBy: p.approvalRequestedByUid ?? null, approvedBy: p.approvedByUid, approvedAt: p.approvedAt, approvedRevision: p.approvedRevision },
+      );
+    },
+    async insertShareLink(row) {
+      const res = await gqlWrite<{ pdfShareLink_insert: { id: string } }>(
+        `mutation ServerInsertPdfShareLink($org: UUID!, $doc: UUID!, $hash: String!, $prefix: String!, $label: String, $email: String, $uid: String, $expiresAt: Timestamp) {
+          pdfShareLink_insert(data: { organizationId: $org, documentId: $doc, tokenHash: $hash, tokenPrefix: $prefix, label: $label, recipientEmail: $email, createdByUid: $uid, expiresAt: $expiresAt })
+        }`,
+        { org: row.organizationId, doc: row.documentId, hash: row.tokenHash, prefix: row.tokenPrefix, label: row.label, email: row.recipientEmail, uid: row.createdByUid, expiresAt: row.expiresAt },
+      );
+      const link = await this.getShareLink(res.pdfShareLink_insert.id);
+      if (!link) throw new Error('Share link was not saved.');
+      return link;
+    },
+    async listShareLinks(documentId) {
+      const res = await gqlRead<{ pdfShareLinks: PdfShareLinkRow[] }>(
+        `query ServerListPdfShareLinks($doc: UUID!) { pdfShareLinks(where: { documentId: { eq: $doc } }, orderBy: [{ createdAt: DESC }], limit: 100) { ${SHARE_FIELDS} } }`,
+        { doc: documentId },
+      );
+      return res.pdfShareLinks ?? [];
+    },
+    async getShareLinkByHash(tokenHash) {
+      const res = await gqlRead<{ pdfShareLinks: PdfShareLinkRow[] }>(
+        `query ServerPdfShareLinkByHash($hash: String!) { pdfShareLinks(where: { tokenHash: { eq: $hash } }, limit: 1) { ${SHARE_FIELDS} } }`,
+        { hash: tokenHash },
+      );
+      return res.pdfShareLinks?.[0] ?? null;
+    },
+    async getShareLink(id) {
+      const res = await gqlRead<{ pdfShareLink: PdfShareLinkRow | null }>(`query ServerGetPdfShareLink($id: UUID!) { pdfShareLink(id: $id) { ${SHARE_FIELDS} } }`, { id });
+      return res.pdfShareLink;
+    },
+    async revokeShareLink(id, at) {
+      await gqlWrite(`mutation ServerRevokePdfShareLink($id: UUID!, $at: Timestamp!) { pdfShareLink_update(id: $id, data: { revokedAt: $at }) }`, { id, at });
+    },
+    async recordShareView(id, at) {
+      const link = await this.getShareLink(id);
+      if (!link) return;
+      await gqlWrite(
+        `mutation ServerRecordPdfShareView($id: UUID!, $count: Int!, $first: Timestamp!, $at: Timestamp!) {
+          pdfShareLink_update(id: $id, data: { viewCount: $count, firstViewedAt: $first, lastViewedAt: $at })
+        }`,
+        { id, count: link.viewCount + 1, first: link.firstViewedAt ?? at, at },
       );
     },
   };

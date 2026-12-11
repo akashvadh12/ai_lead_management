@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DocumentStore, PdfAssetRow, PdfBrandingRow, PdfDocumentRow, PdfRevisionRow, PdfTemplateRow } from './store.ts';
+import type { DocumentStore, PdfAssetRow, PdfBrandingRow, PdfDocumentRow, PdfRevisionRow, PdfShareLinkRow, PdfTemplateRow } from './store.ts';
 
 interface Data {
   docs: Record<string, PdfDocumentRow>;
@@ -12,6 +12,7 @@ interface Data {
   assets: Record<string, PdfAssetRow>;
   templates?: Record<string, PdfTemplateRow>;
   branding?: Record<string, PdfBrandingRow>;
+  shareLinks?: Record<string, PdfShareLinkRow>;
 }
 
 export function createMemoryStore(opts: { file?: string | null } = {}): DocumentStore {
@@ -149,6 +150,45 @@ export function createMemoryStore(opts: { file?: string | null } = {}): Document
     },
     async setBranding(organizationId, branding, uid) {
       data.branding = { ...(data.branding ?? {}), [organizationId]: { organizationId, branding: clone(branding), updatedByUid: uid, updatedAt: new Date().toISOString() } };
+      persist();
+    },
+    async setApproval(id, patch) {
+      const d = data.docs[id];
+      if (!d) return;
+      Object.assign(d, patch);
+      persist();
+    },
+    async insertShareLink(row) {
+      const link: PdfShareLinkRow = { ...clone(row), id: randomUUID(), createdAt: new Date().toISOString(), revokedAt: null, viewCount: 0, firstViewedAt: null, lastViewedAt: null };
+      data.shareLinks = { ...(data.shareLinks ?? {}), [link.id]: link };
+      persist();
+      return clone(link);
+    },
+    async listShareLinks(documentId) {
+      return Object.values(data.shareLinks ?? {})
+        .filter((l) => l.documentId === documentId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map(clone);
+    },
+    async getShareLinkByHash(tokenHash) {
+      const l = Object.values(data.shareLinks ?? {}).find((x) => x.tokenHash === tokenHash);
+      return l ? clone(l) : null;
+    },
+    async getShareLink(id) {
+      const l = data.shareLinks?.[id];
+      return l ? clone(l) : null;
+    },
+    async revokeShareLink(id, at) {
+      const l = data.shareLinks?.[id];
+      if (l && !l.revokedAt) l.revokedAt = at;
+      persist();
+    },
+    async recordShareView(id, at) {
+      const l = data.shareLinks?.[id];
+      if (!l) return;
+      l.viewCount += 1;
+      l.firstViewedAt ??= at;
+      l.lastViewedAt = at;
       persist();
     },
   };

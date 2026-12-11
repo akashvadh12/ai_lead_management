@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 const SESSION_COOKIE_NAME = '__session';
 
 // /embed/auth signs the embedded editor in (Flutter WebView) before a session cookie exists.
-const PUBLIC_PATHS = ['/login', '/embed/auth'];
+// /share/<token> is the read-only client view of a shared PDF.
+const PUBLIC_PATHS = ['/login', '/embed/auth', '/share'];
 
 function isPublicPath(pathname: string): boolean {
   if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;

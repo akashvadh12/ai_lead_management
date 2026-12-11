@@ -17,6 +17,7 @@ import type { AudioPreFlightDecision } from '../gemini/decisions-core.ts';
 import { resolveLanguagePlan } from '../../services/meeting-pipeline.ts';
 import { invokeLangChainJson } from './model-runner.ts';
 import { generateMeetingInsights } from './insights-generator.ts';
+import { startAiTrace } from './langfuse.ts';
 import { advanceStage, completeStageRun, failStageRun } from './stage-tracker.ts';
 
 const VerifiedAnalysisPatchSchema = z.object({
@@ -141,6 +142,13 @@ export async function runMeetingLangGraph(deps: MeetingGraphDeps): Promise<{
   backgroundTargets: CanonicalMeetingLanguage[];
   verified: boolean;
 }> {
+  const trace = startAiTrace({
+    name: 'meeting.langgraph.pipeline',
+    entityId: deps.meetingId,
+    pipeline: 'meeting',
+    metadata: { shouldAnalyze: deps.shouldAnalyze, requestedPrimary: deps.requestedPrimary },
+  });
+
   const graph = new StateGraph(MeetingGraphState)
     .addNode('preflight', async () => {
       advanceStage({
@@ -150,6 +158,8 @@ export async function runMeetingLangGraph(deps: MeetingGraphDeps): Promise<{
         headline: 'Checking audio quality & detecting spoken language',
         detail: 'Scanning recording for speech activity and language mix',
         nextUp: 'Transcribe meeting audio with speaker labels',
+        traceId: trace.traceId,
+        traceUrl: trace.traceUrl,
       });
       const pre = await deps.preFlight();
       const { primary, backgroundTargets } = resolveLanguagePlan({
@@ -333,6 +343,8 @@ export async function runMeetingLangGraph(deps: MeetingGraphDeps): Promise<{
       detail: `${finalState.transcript?.segments?.length ?? 0} transcript segments saved`,
       model: deps.model,
     });
+    trace.span({ name: 'meeting.pipeline.completed', output: { verified: finalState.verified } });
+    await trace.flush();
     return {
       primaryLanguage: finalState.primaryLanguage,
       transcript: finalState.transcript!,
@@ -346,6 +358,12 @@ export async function runMeetingLangGraph(deps: MeetingGraphDeps): Promise<{
       entityId: deps.meetingId,
       error: err instanceof Error ? err.message : String(err),
     });
+    trace.span({
+      name: 'meeting.pipeline.failed',
+      level: 'ERROR',
+      statusMessage: err instanceof Error ? err.message : String(err),
+    });
+    await trace.flush();
     throw err;
   }
 }

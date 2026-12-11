@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, Check, Loader2, Sparkles, X } from 'lucide-react';
+import { ArrowRight, ExternalLink, Loader2, Sparkles } from 'lucide-react';
 
 export interface AiStageStepView {
   id: string;
@@ -16,89 +16,106 @@ export interface AiStageView {
   headline: string;
   detail: string;
   nextUp: string;
+  thinking?: string;
   stages: AiStageStepView[];
   model?: string;
+  traceId?: string;
+  traceUrl?: string;
   error?: string;
   startedAt: string;
   updatedAt: string;
 }
 
 /**
- * Compact inline AI stage stepper.
+ * Compact single-line inline AI status strip.
  *
- * Shows a minimal horizontal strip of pipeline stages alongside human-readable
- * live narration of what the AI is fetching/doing right now and what it will do next.
+ * Shows minimal stage progress dots, the active stage pill, human-readable
+ * live action/thinking narration, what comes next, and an optional Langfuse
+ * trace link — designed to fit cleanly anywhere AI is working.
  */
 export function AiStageStepper({ stage }: { stage: AiStageView | null | undefined }) {
   if (!stage) return null;
   const isError = Boolean(stage.error) || stage.stages.some((s) => s.status === 'failed');
+  const activeStep = stage.stages.find((s) => s.status === 'running') ?? stage.stages.find((s) => s.id === stage.currentStage);
 
   return (
     <div
-      className={`rounded-xl border px-3.5 py-3 text-[12px] transition-colors ${
+      className={`flex items-center gap-2 overflow-hidden rounded-lg border px-3 py-1.5 text-[11.5px] transition-colors ${
         isError
           ? 'border-[#d42a4f]/30 bg-[#d42a4f]/5'
           : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
       }`}
+      title={[stage.headline, stage.detail, stage.nextUp ? `Next: ${stage.nextUp}` : '']
+        .filter(Boolean)
+        .join(' · ')}
     >
-      {/* Compact stage pills */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="inline-flex items-center gap-1 pr-1 text-[11px] font-semibold text-[var(--text-primary)]">
-          <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary,#6366f1)]" />
-          AI
-        </span>
-        {stage.stages.map((step, idx) => {
-          const isRunning = step.status === 'running';
-          const isDone = step.status === 'done';
-          const isFailed = step.status === 'failed';
-          const isSkipped = step.status === 'skipped';
-          return (
-            <div key={step.id} className="inline-flex items-center gap-1">
-              {idx > 0 ? (
-                <span className="text-[10px] text-[var(--text-muted)] opacity-50">→</span>
-              ) : null}
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                  isRunning
-                    ? 'bg-[var(--accent-primary,#6366f1)]/15 text-[var(--accent-primary,#6366f1)] ring-1 ring-[var(--accent-primary,#6366f1)]/30'
-                    : isDone
-                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                      : isFailed
-                        ? 'bg-[#d42a4f]/15 text-[#d42a4f]'
-                        : isSkipped
-                          ? 'bg-transparent text-[var(--text-muted)] line-through opacity-50'
-                          : 'bg-[var(--bg-surface,transparent)] text-[var(--text-muted)]'
-                }`}
-              >
-                {isRunning ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : isDone ? (
-                  <Check className="h-3 w-3" />
-                ) : isFailed ? (
-                  <X className="h-3 w-3" />
-                ) : null}
-                {step.label}
-              </span>
-            </div>
-          );
-        })}
-      </div>
+      {/* AI badge + spinner */}
+      <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-[var(--accent-primary,#6366f1)]">
+        {stage.active ? (
+          <Loader2 className="h-3 w-3 animate-spin" />
+        ) : (
+          <Sparkles className="h-3 w-3" />
+        )}
+        <span>AI</span>
+      </span>
 
-      {/* Human-readable live narration: Now + Next */}
-      <div className="mt-2.5 flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
-        <div className="min-w-0">
-          <span className="font-medium text-[var(--text-primary)]">{stage.headline}</span>
-          {stage.detail ? (
-            <span className="ml-1.5 text-[var(--text-muted)]">· {stage.detail}</span>
-          ) : null}
-        </div>
-        {stage.nextUp ? (
-          <div className="inline-flex shrink-0 items-center gap-1 text-[11px] text-[var(--text-muted)]">
-            <ArrowRight className="h-3 w-3 opacity-70" />
-            <span>Next: {stage.nextUp}</span>
-          </div>
+      {/* Compact progress dots */}
+      <span className="hidden shrink-0 items-center gap-1 sm:inline-flex" aria-hidden="true">
+        {stage.stages.map((step) => (
+          <span
+            key={step.id}
+            title={`${step.label}: ${step.status}`}
+            className={`h-1.5 w-1.5 rounded-full transition-colors ${
+              step.status === 'running'
+                ? 'scale-125 bg-[var(--accent-primary,#6366f1)]'
+                : step.status === 'done'
+                  ? 'bg-emerald-500'
+                  : step.status === 'failed'
+                    ? 'bg-[#d42a4f]'
+                    : 'bg-[var(--border-subtle)]'
+            }`}
+          />
+        ))}
+      </span>
+
+      {/* Active stage pill */}
+      {activeStep ? (
+        <span className="shrink-0 rounded-full bg-[var(--accent-primary,#6366f1)]/12 px-2 py-0.5 text-[10.5px] font-semibold text-[var(--accent-primary,#6366f1)]">
+          {activeStep.label}
+        </span>
+      ) : null}
+
+      {/* Single-line live narration */}
+      <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]">
+        <span className="font-medium">{stage.headline}</span>
+        {stage.thinking || stage.detail ? (
+          <span className="ml-1.5 text-[var(--text-muted)]">
+            · {stage.thinking || stage.detail}
+          </span>
         ) : null}
-      </div>
+      </span>
+
+      {/* Next step */}
+      {stage.nextUp ? (
+        <span className="hidden shrink-0 items-center gap-1 text-[10.5px] text-[var(--text-muted)] md:inline-flex">
+          <ArrowRight className="h-2.5 w-2.5 opacity-70" />
+          <span className="max-w-[180px] truncate">{stage.nextUp}</span>
+        </span>
+      ) : null}
+
+      {/* Optional Langfuse trace link */}
+      {stage.traceUrl ? (
+        <a
+          href={stage.traceUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex shrink-0 items-center gap-0.5 text-[10.5px] font-medium text-[var(--text-muted)] hover:text-[var(--accent-primary,#6366f1)]"
+          title="Open Langfuse trace"
+        >
+          <span>Trace</span>
+          <ExternalLink className="h-2.5 w-2.5" />
+        </a>
+      ) : null}
     </div>
   );
 }

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { AiStageStepper } from '@/components/ai/AiStageStepper';
 import { apiPatch, apiPost } from '@/lib/api/client';
 import type {
   MeetingAnalysisData,
@@ -250,6 +251,27 @@ export function MeetingInsightsPanel({
           ) : null}
         </div>
       </div>
+
+      {generating ? (
+        <AiStageStepper
+          stage={{
+            pipeline: 'meeting',
+            entityId: meetingId,
+            active: true,
+            currentStage: 'discover_gaps',
+            headline: 'Scanning transcript & requirements for gaps and improvements',
+            detail: 'Drafting client-ready follow-up questions',
+            nextUp: 'Update meeting & PDF options',
+            stages: [
+              { id: 'read', label: 'Read', status: 'done' },
+              { id: 'discover_gaps', label: 'Gaps & Ideas', status: 'running' },
+              { id: 'save', label: 'Save', status: 'pending' },
+            ],
+            startedAt: '',
+            updatedAt: '',
+          }}
+        />
+      ) : null}
 
       {error ? (
         <div className="rounded-lg border border-[#d42a4f]/30 bg-[#d42a4f]/10 px-3 py-2 text-[12px] text-[#d42a4f]">

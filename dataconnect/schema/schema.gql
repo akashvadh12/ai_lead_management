@@ -363,6 +363,13 @@ type PdfDocument
   schemaVersion: Int! @default(value: 1)
   "Optimistic lock: bumped on every save; a save must send the revision it started from."
   revision: Int! @default(value: 1)
+  "draft | pending_approval | approved (pdf-editor step 7: client approval before sharing)."
+  approvalStatus: String
+  approvalRequestedByUid: String
+  approvedByUid: String
+  approvedAt: Timestamp
+  "Approval holds only for this revision; any later save needs re-approval."
+  approvedRevision: Int
   lastSyncedAt: Timestamp
   pendingUpdates: Int! @default(value: 0)
   createdBy: UserProfile
@@ -431,4 +438,27 @@ type PdfAsset
   height: Int
   createdBy: UserProfile
   createdAt: Timestamp! @default(expr: "request.time")
+}
+
+"Read-only client link to a PDF document (pdf-editor step 7). Only the SHA-256 of the token is stored."
+type PdfShareLink
+  @table(key: "id")
+  @index(fields: ["tokenHash"], unique: true)
+  @index(fields: ["documentId", "createdAt"], order: [ASC, DESC]) {
+  id: UUID! @default(expr: "uuidV4()")
+  organization: Organization!
+  document: PdfDocument!
+  tokenHash: String!
+  "First characters of the token, to tell links apart."
+  tokenPrefix: String!
+  label: String
+  recipientEmail: String
+  createdByUid: String
+  createdAt: Timestamp! @default(expr: "request.time")
+  "Null = never expires."
+  expiresAt: Timestamp
+  revokedAt: Timestamp
+  viewCount: Int! @default(value: 0)
+  firstViewedAt: Timestamp
+  lastViewedAt: Timestamp
 }

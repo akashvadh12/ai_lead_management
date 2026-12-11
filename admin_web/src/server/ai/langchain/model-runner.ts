@@ -19,6 +19,7 @@ import {
   isQuotaError,
   keyChainExhaustedError,
 } from '../gemini/key-chain.ts';
+import type { AiTraceHandle } from './langfuse.ts';
 
 export interface LangChainJsonOptions<T> {
   keys: string[];
@@ -29,6 +30,8 @@ export interface LangChainJsonOptions<T> {
   schema: ZodType<T>;
   temperature?: number;
   maxOutputTokens?: number;
+  trace?: AiTraceHandle;
+  traceName?: string;
 }
 
 export async function invokeLangChainJson<T>(
@@ -49,6 +52,7 @@ export async function invokeLangChainJson<T>(
 
   for (const apiKey of chain) {
     for (const modelName of models) {
+      const startTime = new Date();
       try {
         const llm = new ChatGoogleGenerativeAI({
           apiKey,
@@ -62,8 +66,24 @@ export async function invokeLangChainJson<T>(
           new SystemMessage(opts.system),
           new HumanMessage(opts.prompt),
         ]);
+        opts.trace?.generation({
+          name: opts.traceName ?? 'langchain.structured',
+          model: modelName,
+          input: { systemChars: opts.system.length, promptChars: opts.prompt.length },
+          output: result,
+          startTime,
+          endTime: new Date(),
+        });
         return { data: result as T, model: modelName };
       } catch (err) {
+        opts.trace?.generation({
+          name: opts.traceName ?? 'langchain.structured',
+          model: modelName,
+          level: 'WARNING',
+          statusMessage: err instanceof Error ? err.message : String(err),
+          startTime,
+          endTime: new Date(),
+        });
         lastError = err;
         if (isQuotaError(err)) {
           sawQuota = true;
