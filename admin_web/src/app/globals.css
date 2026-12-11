@@ -107,24 +107,47 @@ body {
   border-radius: 9999px;
 }
 
-/* Rounded admin canvas inspired by the supplied dashboard reference. */
+/*
+ * Admin app shell: a flush, square frame. The rail and the workspace sit edge to edge (no inset,
+ * no gap, no radius), so the four outer corners of the site are square. The active sidebar tab is
+ * filled with --admin-canvas, the exact colour of the workspace and frame, so it flows into the page.
+ */
 .admin-frame {
-  --admin-canvas: #f7f7f6;
+  --admin-canvas: #f7f7f6; /* workspace / frame / active tab (single source of truth) */
+  --admin-canvas-ink: #090909; /* label + icon colour on the active tab */
+  --admin-rail: #080808;
   min-height: 100dvh;
-  gap: 18px;
-  padding: 14px;
+  gap: 0;
+  padding: 0;
   border: 2px solid #090909;
   border-radius: 0;
   background: var(--admin-canvas);
 }
 
+.dark .admin-frame {
+  --admin-canvas: var(--bg-ground);
+  --admin-canvas-ink: var(--text-primary);
+  --admin-rail: var(--bg-card);
+  border-color: var(--border-strong);
+}
+
 .admin-rail {
   align-self: stretch;
-  margin: 16px 0;
+  margin: 0;
   border: 0;
-  border-radius: 24px;
-  background: #080808;
+  border-radius: 0;
+  background: var(--admin-rail);
   color: white;
+}
+
+/* The rail is a dark surface in both themes: re-map the text/surface tokens inside it (light theme). */
+:root:not(.dark) .admin-rail {
+  --text-primary: #f4f4f4;
+  --text-secondary: #d4d4d8;
+  --text-muted: #a1a1aa;
+  --bg-elevated: rgb(255 255 255 / 10%);
+  --bg-card: rgb(255 255 255 / 16%);
+  --border-subtle: rgb(255 255 255 / 13%);
 }
 
 .admin-rail > div:first-child,
@@ -137,9 +160,10 @@ body {
   color: #f4f4f4;
 }
 
+/* Active tab: no fill of its own. The liquid indicator behind it paints --admin-canvas. */
 .admin-rail nav a[aria-current="page"] {
-  background: #fff;
-  color: #090909;
+  background: transparent;
+  color: var(--admin-canvas-ink);
 }
 
 .admin-rail nav a:not([aria-current="page"]):hover {
@@ -149,7 +173,7 @@ body {
 
 .admin-workspace {
   min-width: 0;
-  border-radius: 24px;
+  border-radius: 0;
   background: var(--admin-canvas);
 }
 
@@ -158,20 +182,8 @@ body {
   background: var(--admin-canvas);
 }
 
-.dark .admin-frame {
-  --admin-canvas: var(--bg-ground);
-  border-color: var(--border-strong);
-}
-
 @media (max-width: 767px) {
   .admin-frame {
-    gap: 0;
-    padding: 8px;
     border-width: 1px;
-    border-radius: 0;
-  }
-
-  .admin-workspace {
-    border-radius: 14px;
   }
 }
