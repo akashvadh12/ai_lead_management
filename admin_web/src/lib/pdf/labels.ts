@@ -57,6 +57,12 @@ export interface PdfLabels {
   budget: string;
   none: string;
   version: string;
+  // Project document (several meetings)
+  projectReport: string;
+  projectOverview: string;
+  internalOverview: string;
+  meetings: string;
+  period: string;
   // Plan
   plan: string;
   phases: string;
@@ -120,6 +126,11 @@ const en: PdfLabels = {
   date: 'Date',
   preparedForClient: 'Prepared for the client',
   internalTeam: 'Internal — for the project team',
+  projectReport: 'Project report',
+  projectOverview: 'Project overview',
+  internalOverview: 'Internal overview',
+  meetings: 'Meetings',
+  period: 'Period',
   confirmed: 'confirmed',
   suggested: 'suggested',
   priority: 'priority',
@@ -188,6 +199,11 @@ const hi: PdfLabels = {
   date: 'दिनांक',
   preparedForClient: 'क्लाइंट के लिए तैयार',
   internalTeam: 'आंतरिक — प्रोजेक्ट टीम के लिए',
+  projectReport: 'प्रोजेक्ट रिपोर्ट',
+  projectOverview: 'प्रोजेक्ट का अवलोकन',
+  internalOverview: 'आंतरिक अवलोकन',
+  meetings: 'मीटिंग्स',
+  period: 'अवधि',
   confirmed: 'पुष्टि हुई',
   suggested: 'सुझाई गई',
   priority: 'प्राथमिकता',
@@ -256,6 +272,11 @@ const hinglish: PdfLabels = {
   date: 'Tareekh',
   preparedForClient: 'Client ke liye tayyar',
   internalTeam: 'Internal — project team ke liye',
+  projectReport: 'Project report',
+  projectOverview: 'Project overview',
+  internalOverview: 'Internal overview',
+  meetings: 'Meetings',
+  period: 'Avadhi',
   confirmed: 'confirm hua',
   suggested: 'suggest kiya gaya',
   priority: 'priority',

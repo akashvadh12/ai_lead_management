@@ -9,9 +9,9 @@ import type { MeetingPdfInput } from '../../pdf/meeting.ts';
 import { buildPlanPdfSections } from '../../pdf/plan.ts';
 import { collectTexts } from '../../pdf/translate.ts';
 import type { ProjectPlanData } from '../../plans/types.ts';
-import { buildMeetingAudienceSections, meetingPageDoc, planPageDoc } from '../convert.ts';
+import { buildMeetingAudienceSections, buildProjectPdfContent, meetingPageDoc, planPageDoc, projectPageDoc, type ProjectContentInput } from '../convert.ts';
 import { withFontMeasurer } from '../print.ts';
-import type { DocAudience, PageDoc } from '../types.ts';
+import type { DocAudience, DocScopeKind, PageDoc } from '../types.ts';
 import { RevisionConflictError, type DocumentPersistence, type DocumentRecord, type RevisionSummary } from './persistence.ts';
 
 interface ApiDocument {
@@ -81,6 +81,40 @@ async function existing(orgId: string, q: Record<string, string>): Promise<strin
   const qs = new URLSearchParams(q).toString();
   const { data } = await apiRequest<{ items: Array<{ id: string }> }>(`${documentsBase(orgId)}?${qs}`, { cache: 'no-store' });
   return data.items[0]?.id ?? null;
+}
+
+/** The saved document id for one (scope, audience, language), or null when it was never opened. */
+export function findDocument(orgId: string, scopeKind: DocScopeKind, scopeId: string, audience: DocAudience, language: DocLanguage): Promise<string | null> {
+  return existing(orgId, { scopeKind, scopeId, audience, language });
+}
+
+/**
+ * Opens the saved project document (every meeting of the project), creating it from the
+ * meetings' AI notes the first time.
+ */
+export async function openProjectDocument(opts: {
+  orgId: string;
+  projectId: string;
+  audience: DocAudience;
+  language: DocLanguage;
+  brand: string;
+  content: ProjectContentInput;
+}): Promise<string> {
+  const found = await existing(opts.orgId, { scopeKind: 'project', scopeId: opts.projectId, audience: opts.audience, language: opts.language });
+  if (found) return found;
+  let translations: Record<string, string> | null = null;
+  if (opts.language !== 'en') {
+    const labels = pdfLabels(opts.language);
+    const { texts } = collectTexts((tr) => buildProjectPdfContent(opts.content, labels, opts.language, opts.audience, tr));
+    if (Object.keys(texts).length) translations = await translateTexts(texts, opts.language);
+  }
+  const doc = await withFontMeasurer((measurer) =>
+    projectPageDoc(
+      { ...opts.content, id: `project-${opts.projectId}-${opts.audience}-${opts.language}`, projectId: opts.projectId, audience: opts.audience, language: opts.language, brand: opts.brand, translations, now: new Date().toISOString() },
+      { measurer },
+    ),
+  );
+  return openOrCreate(opts.orgId, { scopeKind: 'project', scopeId: opts.projectId, projectId: opts.projectId, audience: opts.audience, language: opts.language, content: doc });
 }
 
 /** Opens the saved meeting document (client or team), creating it from the meeting content the first time. */

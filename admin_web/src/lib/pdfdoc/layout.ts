@@ -41,6 +41,11 @@ export interface ContentSection {
   ai: boolean;
   /** Smaller, line-preserving text (transcripts). */
   transcript?: boolean;
+  /**
+   * A part divider (e.g. one meeting of a project document): a large title with an optional
+   * subtitle and a strong rule, kept together with the start of what follows. Has no blocks.
+   */
+  part?: { subtitle?: string };
 }
 
 export interface DocContent {
@@ -81,6 +86,10 @@ export const LAYOUT = {
   footerGap: 24 * PX,
   footerRule: 1 * PX,
   footerPadding: 8 * PX,
+  /** Space above a part divider and the room kept free below it. */
+  partGap: 30 * PX,
+  partRule: 2 * PX,
+  partKeep: 40,
 } as const;
 
 export function styles(theme: DocTheme) {
@@ -97,6 +106,7 @@ export function styles(theme: DocTheme) {
     title: s(21, 1.3, theme.text, 700),
     subtitle: s(10, 1.6, theme.muted, 400),
     heading: s(13, 1.6, theme.primary, 700),
+    part: s(16, 1.35, theme.text, 700),
     body: s(11.5, 1.6, theme.text, 400),
     transcript: s(10.5, 1.6, theme.text, 400, { preWrap: true }),
     footer: s(9, 1.6, theme.faint, 400),
@@ -204,9 +214,31 @@ export function layoutPageDoc(content: DocContent, meta: BuildDocMeta, opts: Lay
   y += LAYOUT.headerPaddingBottom;
   rule(LAYOUT.headerRule, theme.primary);
 
-  const sections = content.sections.filter((s) => s.blocks.some((b) => b.text.trim()));
+  const sections = content.sections.filter((s) => s.part || s.blocks.some((b) => b.text.trim()));
   sections.forEach((section, si) => {
-    y += si === 0 ? LAYOUT.firstSectionGap : LAYOUT.sectionGap;
+    if (section.part) {
+      y += si === 0 ? LAYOUT.firstSectionGap : LAYOUT.partGap;
+      const partTitle = text('heading', st.part, [textBlock(ids('b'), 'paragraph', section.title)]);
+      const sub = section.part.subtitle?.trim() ? section.part.subtitle : '';
+      const subH = sub ? measurer.height({ blocks: [textBlock('s', 'paragraph', sub)], style: st.subtitle, role: 'subtitle' }, width) : 0;
+      // Keep the divider with the start of its content.
+      if (y + partTitle.h + subH + LAYOUT.headingPadding + LAYOUT.partRule + LAYOUT.partKeep > bottom && y > m.top + 0.01) {
+        newPage();
+        partTitle.y = roundMm(y);
+      }
+      push(partTitle);
+      y += partTitle.h;
+      if (sub) {
+        const subEl = text('subtitle', st.subtitle, [textBlock(ids('b'), 'paragraph', sub)]);
+        push(subEl);
+        y += subEl.h;
+      }
+      y += LAYOUT.headingPadding;
+      rule(LAYOUT.partRule, theme.primary);
+      return;
+    }
+    const afterPart = si > 0 && !!sections[si - 1]!.part;
+    y += si === 0 || afterPart ? LAYOUT.firstSectionGap : LAYOUT.sectionGap;
     const bodyStyle = section.transcript ? st.transcript : st.body;
     const blocks = section.blocks.filter((b) => b.text.trim()).map((b) => textBlock(ids('b'), b.kind, b.text, b.aiKey));
     const sectionText = section.blocks.map((b) => b.text).join('\n');

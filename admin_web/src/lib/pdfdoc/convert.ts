@@ -38,7 +38,8 @@ export function parseSectionText(text: string): Array<Omit<ContentBlock, 'aiKey'
  * matching [keySections] (same builder, English, untranslated).
  */
 export function sectionsToContent(
-  scope: DocScopeKind,
+  /** Key prefix: the scope kind, or e.g. `project.m.<meetingId>` inside a project document. */
+  scope: DocScopeKind | string,
   display: ReadonlyArray<PdfSection>,
   keySections: ReadonlyArray<PdfSection>,
   nonAi: ReadonlyArray<string> = [],
@@ -179,6 +180,167 @@ export function planPageDoc(input: PlanDocInput, opts: LayoutOptions = {}): Page
       audience: input.audience,
       language: input.language,
       generator: 'plan@1',
+      now: input.now,
+    },
+    opts,
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Project documents: every meeting of a project in one document.
+
+/** One meeting of a project document. */
+export interface ProjectMeetingInput {
+  meetingId: string;
+  title: string;
+  /** Display date (already formatted for the reader). */
+  dateLabel?: string;
+  /** ISO time, used for ordering. */
+  createdAt?: string;
+  content: MeetingPdfInput;
+}
+
+/** Project facts shown in the overview. Budget and the AI overview are team-only. */
+export interface ProjectOverviewInput {
+  clientName?: string;
+  description?: string;
+  timeline?: string;
+  budget?: number | null;
+  currency?: string;
+  /** The project's AI overview (internal notes; team version only). */
+  internalOverview?: string;
+}
+
+export type ProjectMeetingOrder = 'newest' | 'oldest';
+
+export interface ProjectContentInput {
+  projectName: string;
+  overview: ProjectOverviewInput;
+  meetings: ProjectMeetingInput[];
+  /** Same order as the project page (newest first) unless told otherwise. */
+  order?: ProjectMeetingOrder;
+}
+
+export interface ProjectPart {
+  meetingId: string;
+  title: string;
+  subtitle: string;
+  sections: PdfSection[];
+}
+
+export interface ProjectPdfContent {
+  overview: PdfSection[];
+  parts: ProjectPart[];
+}
+
+/** Meetings in document order; meetings without a date keep their relative order at the end. */
+export function orderProjectMeetings<T extends { createdAt?: string }>(meetings: ReadonlyArray<T>, order: ProjectMeetingOrder = 'newest'): T[] {
+  const time = (m: T) => {
+    const t = m.createdAt ? Date.parse(m.createdAt) : NaN;
+    return Number.isFinite(t) ? t : null;
+  };
+  return meetings
+    .map((m, i) => ({ m, i, t: time(m) }))
+    .sort((a, b) => {
+      if (a.t === null || b.t === null) return a.t === null && b.t === null ? a.i - b.i : a.t === null ? 1 : -1;
+      return order === 'newest' ? b.t - a.t || a.i - b.i : a.t - b.t || a.i - b.i;
+    })
+    .map((x) => x.m);
+}
+
+/** Markdown-ish AI text to plain lines: headings lose their `#`, list markers become "• ". */
+function plainLines(text: string): string {
+  return text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => l.replace(/^#{1,6}\s+/, '').replace(/^[-*]\s+/, '• ').replace(/\*\*(.+?)\*\*/g, '$1'))
+    .join('\n');
+}
+
+const withPrefix = (tr: Tr, prefix: string): Tr => (id, text) => tr(`${prefix}${id}`, text);
+
+/**
+ * Sections of a project document for one audience: a project overview, then one part per
+ * meeting with that meeting's sections (client-safe filtering applies per meeting).
+ * Translation ids are prefixed per meeting (`m.<meetingId>.…`) so meetings never collide.
+ */
+export function buildProjectPdfContent(input: ProjectContentInput, labels: PdfLabels, language: DocLanguage, audience: DocAudience, tr: Tr): ProjectPdfContent {
+  const meetings = orderProjectMeetings(input.meetings, input.order ?? 'newest');
+  const parts: ProjectPart[] = [];
+  for (const m of meetings) {
+    const mtr = withPrefix(tr, `m.${m.meetingId}.`);
+    const sections = buildMeetingAudienceSections(m.content, labels, language, audience, mtr);
+    if (!sections.length) continue;
+    parts.push({ meetingId: m.meetingId, title: mtr('title', m.title.trim() || labels.meetings), subtitle: m.dateLabel ?? '', sections });
+  }
+
+  const o = input.overview;
+  const facts: string[] = [];
+  if (o.clientName?.trim()) facts.push(`${labels.client}: ${o.clientName.trim()}`);
+  facts.push(`${labels.meetings}: ${parts.length}`);
+  const dated = parts.map((p) => p.subtitle).filter(Boolean);
+  if (dated.length > 1) {
+    const [first, last] = (input.order ?? 'newest') === 'newest' ? [dated[dated.length - 1], dated[0]] : [dated[0], dated[dated.length - 1]];
+    facts.push(`${labels.period}: ${first} – ${last}`);
+  } else if (dated.length === 1) facts.push(`${labels.date}: ${dated[0]}`);
+  if (o.timeline?.trim()) facts.push(`${labels.timeline}: ${tr('p.timeline', o.timeline.trim())}`);
+  if (audience === 'team' && o.budget != null && Number.isFinite(o.budget)) facts.push(`${labels.budget}: ${`${o.currency ?? ''} ${o.budget}`.trim()}`);
+  const description = o.description?.trim() ? tr('p.description', o.description.trim()) : '';
+  const overview: PdfSection[] = [
+    { id: 'overview', title: labels.projectOverview, text: [description, ...facts.map((f) => `• ${f}`)].filter(Boolean).join('\n') },
+  ];
+  if (audience === 'team' && o.internalOverview?.trim()) {
+    overview.push({ id: 'internal', title: labels.internalOverview, text: tr('p.internal', plainLines(o.internalOverview)) });
+  }
+  return { overview: overview.filter((s) => s.text.trim()), parts };
+}
+
+export interface ProjectDocInput extends ProjectContentInput {
+  id: string;
+  projectId: string;
+  audience: DocAudience;
+  language: DocLanguage;
+  brand: string;
+  translations?: Record<string, string> | null;
+  now?: string;
+}
+
+/** Content sections (with stable keys) of a project document. Exported for tests. */
+export function projectContentSections(input: ProjectDocInput): ContentSection[] {
+  const labels = pdfLabels(input.language);
+  const display = buildProjectPdfContent(input, labels, input.language, input.audience, translatorFrom(input.translations));
+  const keys = buildProjectPdfContent(input, pdfLabels('en'), 'en', input.audience, translatorFrom(null));
+  const keyParts = new Map(keys.parts.map((p) => [p.meetingId, p.sections]));
+  return [
+    ...sectionsToContent('project', display.overview, keys.overview),
+    ...display.parts.flatMap((part) => [
+      { key: `project.m.${part.meetingId}`, title: part.title, blocks: [], ai: false, part: { subtitle: part.subtitle } } satisfies ContentSection,
+      ...sectionsToContent(`project.m.${part.meetingId}`, part.sections, keyParts.get(part.meetingId) ?? [], ['transcript']),
+    ]),
+  ];
+}
+
+export function projectPageDoc(input: ProjectDocInput, opts: LayoutOptions = {}): PageDoc {
+  const labels = pdfLabels(input.language);
+  const meetingsWithContent = projectContentSections(input);
+  const parts = meetingsWithContent.filter((s) => s.part).length;
+  const footerLabel = input.audience === 'client' ? labels.preparedForClient : labels.internalTeam;
+  return layoutPageDoc(
+    {
+      brand: input.brand,
+      title: input.projectName,
+      subtitle: [labels.projectReport, input.overview.clientName?.trim(), `${parts} ${labels.meetings.toLowerCase()}`].filter(Boolean).join(' · '),
+      footer: `${footerLabel} · ${input.brand}`,
+      sections: meetingsWithContent,
+    },
+    {
+      id: input.id,
+      fileTitle: pdfFileName(`${input.projectName} ${labels.projectReport}`, `${input.audience}_${input.language}`).replace(/\.pdf$/, ''),
+      scope: { kind: 'project', id: input.projectId },
+      audience: input.audience,
+      language: input.language,
+      generator: 'project@1',
       now: input.now,
     },
     opts,
