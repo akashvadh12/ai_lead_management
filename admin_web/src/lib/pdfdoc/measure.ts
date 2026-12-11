@@ -74,7 +74,7 @@ export const estimateMeasurer: TextMeasurer = {
     let total = 0;
     let prev: 'bullet' | 'other' | null = null;
     for (const b of el.blocks) {
-      const kind = b.kind === 'bullet' ? 'bullet' : 'other';
+      const kind = b.kind === 'bullet' || b.kind === 'numbered' ? 'bullet' : 'other';
       const indent = kind === 'bullet' ? BODY_GAPS.listIndent * PX : 0;
       const scale = b.kind === 'heading' ? (b.level === 1 ? 1.6 : b.level === 3 ? 1.1 : 1.25) : 1;
       const fontPt = el.style.fontSize * scale;

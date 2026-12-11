@@ -13,10 +13,10 @@ export const BODY_GAPS = { paragraph: 4, listItem: 3, listIndent: 18 } as const;
 export function textBoxCss(): string {
   return `.tb{box-sizing:border-box;display:flow-root;overflow-wrap:break-word;word-wrap:break-word}
 .tb p{margin:0}
-.tb ul{margin:0 0 0 ${BODY_GAPS.listIndent}px;padding:0}
+.tb ul,.tb ol{margin:0 0 0 ${BODY_GAPS.listIndent}px;padding:0}
 .tb li{margin:0}
 .tb[data-role="body"] p,.tb[data-role="free"] p{margin:${BODY_GAPS.paragraph}px 0}
-.tb[data-role="body"] ul,.tb[data-role="free"] ul{margin:${BODY_GAPS.paragraph}px 0 ${BODY_GAPS.paragraph}px ${BODY_GAPS.listIndent}px}
+.tb[data-role="body"] ul,.tb[data-role="free"] ul,.tb[data-role="body"] ol,.tb[data-role="free"] ol{margin:${BODY_GAPS.paragraph}px 0 ${BODY_GAPS.paragraph}px ${BODY_GAPS.listIndent}px}
 .tb[data-role="body"] li,.tb[data-role="free"] li{margin:${BODY_GAPS.listItem}px 0}
 .tb.pre p{white-space:pre-wrap}
 .tb .h1{font-size:1.6em;font-weight:700}.tb .h2{font-size:1.25em;font-weight:700}.tb .h3{font-size:1.1em;font-weight:700}`;
@@ -49,27 +49,28 @@ export function runsHtml(runs: ReadonlyArray<TextRun>): string {
   return runs.map(runHtml).join('');
 }
 
-/** Inner HTML of a text box: paragraphs, headings and bullet lists. */
+/** Inner HTML of a text box: paragraphs, headings, bullet and numbered lists. */
 export function textBlocksHtml(blocks: ReadonlyArray<TextBlock>): string {
   const out: string[] = [];
-  let inList = false;
+  let list: 'ul' | 'ol' | null = null;
   for (const b of blocks) {
-    if (b.kind === 'bullet') {
-      if (!inList) {
-        out.push('<ul>');
-        inList = true;
+    const tag = b.kind === 'bullet' ? 'ul' : b.kind === 'numbered' ? 'ol' : null;
+    if (list && list !== tag) {
+      out.push(`</${list}>`);
+      list = null;
+    }
+    if (tag) {
+      if (!list) {
+        out.push(`<${tag}>`);
+        list = tag;
       }
       out.push(`<li>${runsHtml(b.runs)}</li>`);
       continue;
     }
-    if (inList) {
-      out.push('</ul>');
-      inList = false;
-    }
     if (b.kind === 'heading') out.push(`<p class="h${b.level ?? 2}">${runsHtml(b.runs)}</p>`);
     else out.push(`<p>${runsHtml(b.runs)}</p>`);
   }
-  if (inList) out.push('</ul>');
+  if (list) out.push(`</${list}>`);
   return out.join('');
 }
 

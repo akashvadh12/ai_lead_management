@@ -60,7 +60,8 @@ export const pendingAiSchema = z.object({
 
 export const textBlockSchema = z.object({
   id,
-  kind: z.enum(['paragraph', 'bullet', 'heading']),
+  /** `numbered` items render as an ordered list (numbering restarts after any other block). */
+  kind: z.enum(['paragraph', 'bullet', 'numbered', 'heading']),
   /** Heading level when kind is "heading". */
   level: z.number().int().min(1).max(3).optional(),
   runs: z.array(textRunSchema),

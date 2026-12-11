@@ -62,7 +62,9 @@ export type EditorAction =
   | { type: 'replaceDoc'; doc: PageDoc; resetHistory?: boolean }
   | { type: 'undo' }
   | { type: 'redo' }
-  | { type: 'acceptAi'; id: string };
+  | { type: 'acceptAi'; id: string }
+  | { type: 'dismissAi'; id: string }
+  | { type: 'setTitle'; title: string };
 
 function currentPage(state: EditorState): DocPage {
   return state.doc.pages[state.pageIndex] ?? state.doc.pages[0]!;
@@ -224,6 +226,23 @@ export function editorReducer(state: EditorState, action: EditorAction, now = Da
         }),
       }));
       return commit(state, next, null, {}, now);
+    }
+    case 'dismissAi': {
+      // Keep the user's text; the pending AI text becomes the new merge base so it is not offered again.
+      const next = mapPage(state.doc, state.pageIndex, (p) => ({
+        ...p,
+        elements: p.elements.map((el) => {
+          if (el.id !== action.id || !el.pendingAi) return el;
+          const ai = el.ai ? { ...el.ai, baseHash: el.pendingAi.hash, baseText: el.pendingAi.text } : el.ai;
+          return { ...el, ai, pendingAi: undefined, userEdited: true } as PageElement;
+        }),
+      }));
+      return commit(state, next, null, {}, now);
+    }
+    case 'setTitle': {
+      const title = action.title.slice(0, 200);
+      if (title === state.doc.title) return state;
+      return commit(state, { ...state.doc, title, fileTitle: title || state.doc.fileTitle }, 'title', {}, now);
     }
     case 'addPage': {
       const at = (action.after ?? state.pageIndex) + 1;

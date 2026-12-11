@@ -11,25 +11,26 @@ import { newId } from './state.ts';
 
 export function blocksToEditableHtml(blocks: ReadonlyArray<TextBlock>): string {
   const out: string[] = [];
-  let inList = false;
+  let list: 'ul' | 'ol' | null = null;
   for (const b of blocks) {
     const bid = `data-bid="${escapeHtmlText(b.id)}"`;
     const inner = runsHtml(b.runs) || '<br>';
-    if (b.kind === 'bullet') {
-      if (!inList) {
-        out.push('<ul>');
-        inList = true;
+    const tag = b.kind === 'bullet' ? 'ul' : b.kind === 'numbered' ? 'ol' : null;
+    if (list && list !== tag) {
+      out.push(`</${list}>`);
+      list = null;
+    }
+    if (tag) {
+      if (!list) {
+        out.push(`<${tag}>`);
+        list = tag;
       }
       out.push(`<li ${bid}>${inner}</li>`);
       continue;
     }
-    if (inList) {
-      out.push('</ul>');
-      inList = false;
-    }
     out.push(b.kind === 'heading' ? `<p ${bid} class="h${b.level ?? 2}">${inner}</p>` : `<p ${bid}>${inner}</p>`);
   }
-  if (inList) out.push('</ul>');
+  if (list) out.push(`</${list}>`);
   return out.join('') || '<p><br></p>';
 }
 
@@ -119,7 +120,7 @@ export function domToBlocks(root: HTMLElement, previous: ReadonlyArray<TextBlock
       el.querySelectorAll(':scope > li').forEach((li) => {
         const runs: TextRun[] = [];
         collectRuns(li, {}, runs);
-        make(li as HTMLElement, 'bullet', runs);
+        make(li as HTMLElement, el.tagName === 'OL' ? 'numbered' : 'bullet', runs);
       });
       return;
     }
@@ -133,4 +134,25 @@ export function domToBlocks(root: HTMLElement, previous: ReadonlyArray<TextBlock
   // Drop trailing empty paragraphs the browser leaves behind.
   while (blocks.length > 1 && !blocks[blocks.length - 1]!.runs.some((r) => r.text.trim()) && !blocks[blocks.length - 1]!.ai) blocks.pop();
   return blocks;
+}
+
+/**
+ * Sets the font size (pt) of the current selection inside an editable root. Uses the browser's
+ * fontSize command as a marker and swaps the generated <font size="7"> tags for styled spans.
+ */
+export function applySelectionFontSize(root: HTMLElement, sizePt: number): boolean {
+  const sel = root.ownerDocument.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !root.contains(sel.anchorNode)) return false;
+  root.ownerDocument.execCommand('styleWithCSS', false, 'false');
+  root.ownerDocument.execCommand('fontSize', false, '7');
+  root.querySelectorAll('font[size="7"]').forEach((font) => {
+    const span = root.ownerDocument.createElement('span');
+    span.style.fontSize = `${sizePt}pt`;
+    while (font.firstChild) span.appendChild(font.firstChild);
+    font.replaceWith(span);
+  });
+  root.querySelectorAll<HTMLElement>('span[style*="font-size: xxx-large"],span[style*="font-size:xxx-large"]').forEach((s) => {
+    s.style.fontSize = `${sizePt}pt`;
+  });
+  return true;
 }
