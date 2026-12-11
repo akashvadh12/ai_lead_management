@@ -3,6 +3,7 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  Bot,
   Bookmark,
   BookOpen,
   Check,
@@ -71,6 +72,7 @@ import { useDocumentEditor } from './useDocumentEditor';
 import { COARSE_QUERY, COMPACT_QUERY, useMediaQuery } from './useMedia';
 import { VersionsMenu, type CopyScope } from './VersionsMenu';
 import { ApprovalControls, ShareDialog, useDocumentSharing } from './ShareDialog';
+import { DocumentAssistantPanel } from './DocumentAssistantPanel';
 
 /** Other versions of the document (client / team, English / Hindi); provided by the page. */
 export interface EditorVersions {
@@ -171,6 +173,7 @@ export function DocumentEditor({
   const [fitZoom, setFitZoom] = useState(1);
   const [showMarkers, setShowMarkers] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [shapeMenu, setShapeMenu] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [format, setFormat] = useState<FormatState>(EMPTY_FORMAT);
@@ -698,6 +701,17 @@ export function DocumentEditor({
   );
   const actionsJsx = (
     <>
+      <ToolBtn
+        label={assistantOpen ? 'Close PDF assistant' : 'Open PDF assistant'}
+        onClick={() => {
+          setAssistantOpen((open) => !open);
+          setHistoryOpen(false);
+          if (compact) setDrawer('panel');
+        }}
+        active={assistantOpen}
+      >
+        <Bot className="h-4 w-4" /> <span className="hidden sm:inline">Assistant</span>
+      </ToolBtn>
       <ApprovalControls sharing={sharing} saving={save.status === 'saving' || save.status === 'dirty'} compact={compact} />
     {aiUpdates.length > 0 && (
       <div className="mr-1 flex items-center gap-1 rounded-lg bg-[#2563eb]/10 py-0.5 pr-0.5 pl-2" data-testid="ai-updates-indicator">
@@ -741,6 +755,7 @@ export function DocumentEditor({
         label="Version history"
         onClick={() => {
           setHistoryOpen((v) => !v);
+          setAssistantOpen(false);
           if (compact) setDrawer('panel');
         }}
         active={historyOpen}
@@ -797,7 +812,7 @@ export function DocumentEditor({
           {toolsJsx}
           <span className="mx-1 h-6 w-px shrink-0 bg-[var(--border-subtle)]" />
           {actionsJsx}
-          <ToolBtn label="Properties" onClick={() => setDrawer((d) => (d === 'panel' ? null : 'panel'))} active={drawer === 'panel'}>
+          <ToolBtn label="Properties" onClick={() => { setAssistantOpen(false); setHistoryOpen(false); setDrawer((d) => (d === 'panel' ? null : 'panel')); }} active={drawer === 'panel' && !assistantOpen}>
             <SlidersHorizontal className="h-4 w-4" />
           </ToolBtn>
         </div>
@@ -944,7 +959,20 @@ export function DocumentEditor({
           aria-hidden={compact && drawer !== 'panel' ? true : undefined}
           data-testid="editor-side-panel"
         >
-          {historyOpen ? (
+          {assistantOpen ? (
+            <DocumentAssistantPanel
+              doc={doc}
+              orgId={sharingTarget?.orgId ?? embedded?.orgId}
+              docId={initial.id}
+              save={save}
+              readOnly={readOnly}
+              dispatch={dispatch}
+              onClose={() => {
+                setAssistantOpen(false);
+                if (compact) setDrawer(null);
+              }}
+            />
+          ) : historyOpen ? (
             <HistoryPanel
               persistence={persistence}
               currentRevision={save.revision}

@@ -341,6 +341,20 @@ type ActivityLog
 # Editable PDF documents (pdf-editor step 2). Content is the lib/pdfdoc PageDoc JSON.
 # One row per document; every save also writes a PdfDocumentRevision.
 # ---------------------------------------------------------------------------
+type ProjectAiMemory
+  @table(key: "id") {
+  "Project id, so each project has one compact assistant memory."
+  id: UUID!
+  organization: Organization!
+  project: Project!
+  summary: String! @default(value: "")
+  "Recent user-confirmed document edits; compacted summary is stored separately."
+  entries: Any!
+  revision: Int! @default(value: 1)
+  updatedBy: UserProfile
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
 type PdfDocument
   @table(key: "id")
   @index(fields: ["organizationId", "updatedAt"], order: [ASC, DESC])

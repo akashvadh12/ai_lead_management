@@ -56,7 +56,7 @@ function getClient(): Langfuse | null {
 export function startAiTrace(opts: {
   name: string;
   entityId: string;
-  pipeline: 'meeting' | 'plan' | 'insights';
+  pipeline: 'meeting' | 'plan' | 'insights' | 'document_chat';
   metadata?: Record<string, unknown>;
 }): AiTraceHandle {
   const traceId = randomUUID();
