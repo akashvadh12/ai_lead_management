@@ -26,7 +26,6 @@ type ThemeModeToggleProps = {
 };
 
 const modes: ThemePreference[] = ['dark', 'system', 'light'];
-const modeLabels: Record<ThemePreference, string> = { dark: 'DARK', system: 'SYSTEM', light: 'LIGHT' };
 
 /** 16x16 shaded dot-matrix glyphs. Each value is the pixel's base shade/opacity in [0, 1]. */
 const glyphs: Record<ThemePreference, number[][]> = {
@@ -86,28 +85,14 @@ const glyphs: Record<ThemePreference, number[][]> = {
   ],
 };
 
-/** Bold dot-matrix mode labels: 4x5 letters (I is 3, M is 5 wide), 1 column gap. */
-const labelFont: Record<ThemePreference, string[]> = {
-  dark: ['###...##..###..#..#', '#..#.#..#.#..#.#.#.', '#..#.####.###..##..', '#..#.#..#.#.#..#.#.', '###..#..#.#..#.#..#'],
-  system: [
-    '.###.#..#..###.####.####.#...#',
-    '#....#..#.#.....##..#....##.##',
-    '.##...##...##...##..###..#.#.#',
-    '...#...#.....#..##..#....#...#',
-    '###....#..###...##..####.#...#',
-  ],
-  light: ['#....###..###.#..#.####', '#.....#..#....#..#..##.', '#.....#..#.##.####..##.', '#.....#..#..#.#..#..##.', '####.###..###.#..#..##.'],
-};
-const LABEL_SHADE = 1;
-
 const GRID = 16;
 
-type SizeSpec = { step: number; labelStep: number; zoneW: number; zoneH: number; iconTop: number; labelTop: number };
+type SizeSpec = { step: number; zoneW: number; zoneH: number };
 const sizes: Record<ToggleSize, SizeSpec> = {
-  // 16 x 1.5625 = 25px icon; label pitch 1.8px (1.45px dots), SYSTEM = 54px wide
-  default: { step: 1.5625, labelStep: 1.8, zoneW: 58, zoneH: 46, iconTop: 1.5, labelTop: 33 },
-  // 16 x 1.3125 = 21px icon; label pitch 1.4px (1.12px dots), SYSTEM = 42px wide
-  compact: { step: 1.3125, labelStep: 1.4, zoneW: 46, zoneH: 38, iconTop: 1, labelTop: 27.5 },
+  // 16 x 1.35 = 21.6px icon inside a 30x34 drop zone
+  default: { step: 1.35, zoneW: 30, zoneH: 34 },
+  // 16 x 1.2 = 19.2px icon inside a 28x30 drop zone
+  compact: { step: 1.2, zoneW: 28, zoneH: 30 },
 };
 
 type Pixel = {
@@ -117,7 +102,6 @@ type Pixel = {
   y: number;
   size: number;
   shade: number;
-  label: boolean;
   /** Per-tap random motion, re-rolled on every change. */
   outDelay: number;
   outSpeed: number;
@@ -138,13 +122,13 @@ const IN_START = 150; // fall-in overlaps the fall-out
 const IN_RANDOM_DELAY = 220; // wide random arrival per grain (no row wipe)
 const IN_DURATION = 260; // flight time of one incoming grain
 const IN_MIN_DISTANCE = 20;
-const LAST_ROW = GRID + 4;
+const LAST_ROW = GRID - 1;
 const COLOR_EASE_MS = 350;
 
 function pixelsFor(mode: ThemePreference, spec: SizeSpec, seed: number): Pixel[] {
-  const { step, labelStep, zoneW, iconTop, labelTop } = spec;
+  const { step, zoneW, zoneH } = spec;
   const dot = step * 0.8;
-  const labelDot = labelStep * 0.8;
+  const originY = (zoneH - step * GRID) / 2;
   const originX = (zoneW - step * GRID) / 2;
   const pixels: Pixel[] = [];
   let id = 0;
@@ -153,7 +137,7 @@ function pixelsFor(mode: ThemePreference, spec: SizeSpec, seed: number): Pixel[]
     const v = Math.sin((id + 1) * 12.9898 + salt * 78.233 + seed * 37.719) * 43758.5453;
     return v - Math.floor(v);
   };
-  const push = (col: number, row: number, x: number, y: number, size: number, shade: number, label: boolean) => {
+  const push = (col: number, row: number, x: number, y: number, size: number, shade: number) => {
     id += 1;
     const depth = row / LAST_ROW; // 0 at the top, 1 at the bottom
     pixels.push({
@@ -163,7 +147,6 @@ function pixelsFor(mode: ThemePreference, spec: SizeSpec, seed: number): Pixel[]
       y,
       size,
       shade,
-      label,
       outDelay: rand(1) * OUT_RANDOM_DELAY + (1 - depth) * OUT_BOTTOM_BIAS,
       outSpeed: 0.75 + rand(2) * 0.6,
       drift: (rand(3) - 0.5) * 3,
@@ -175,16 +158,7 @@ function pixelsFor(mode: ThemePreference, spec: SizeSpec, seed: number): Pixel[]
   glyphs[mode].forEach((line, row) => {
     line.forEach((shade, col) => {
       if (shade <= 0.02) return;
-      push(col, row, originX + col * step, iconTop + row * step, dot, shade, false);
-    });
-  });
-  const font = labelFont[mode];
-  const cols = font[0].length;
-  const labelX = (zoneW - cols * labelStep) / 2;
-  font.forEach((line, row) => {
-    [...line].forEach((cell, col) => {
-      if (cell !== '#') return;
-      push(col, GRID + row, labelX + col * labelStep + labelStep * 0.1, labelTop + row * labelStep, labelDot, LABEL_SHADE, true);
+      push(col, row, originX + col * step, originY + row * step, dot, shade);
     });
   });
   return pixels;
@@ -257,7 +231,7 @@ function PixelSandCanvas({
       applyColor(mix(startColor, targetColor, colorT));
 
       if (outgoing) {
-        // Phase 1: old pixels (icon + label) let go bottom-first, fall like sand and switch off.
+        // Phase 1: old pixels let go bottom-first, fall like sand and switch off.
         for (const p of outgoing) {
           const t = (elapsed - p.outDelay) / OUT_DURATION;
           if (t < 0) {
@@ -404,7 +378,6 @@ export function ThemeModeToggle({
           darkSurface={surface === 'sidebar'}
           size={size}
         />
-        <span className="theme-mode-toggle__sr-label">{modeLabels[selected]}</span>
       </button>
     </div>
   );

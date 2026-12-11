@@ -91,7 +91,6 @@ class ProfileScreen extends StatelessWidget {
             ),
             const SizedBox(height: 24),
             AppListGroup(
-              title: 'Appearance',
               children: [
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

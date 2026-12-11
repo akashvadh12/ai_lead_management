@@ -25,8 +25,8 @@ class ThemeModeToggle extends StatefulWidget {
   static const labels = <String>['Dark', 'System', 'Light'];
 
   /// 25px icon (16x16 grid) + dot-matrix label inside a 38x40 drop zone.
-  static const double zoneWidth = 58;
-  static const double zoneHeight = 46;
+  static const double zoneWidth = 30;
+  static const double zoneHeight = 34;
 
   @override
   State<ThemeModeToggle> createState() => _ThemeModeToggleState();
@@ -114,7 +114,28 @@ class _ThemeModeToggleState extends State<ThemeModeToggle>
           onTap: () => widget.onChanged(_next),
           child: Row(
             children: [
-              const Spacer(),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Appearance',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      label,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               ClipRect(
                 child: SizedBox(
                   width: ThemeModeToggle.zoneWidth,
@@ -191,12 +212,8 @@ class _SandPainter extends CustomPainter {
   static const double _inMinDistance = 20;
 
   static const int _grid = 16;
-  static const double _step = 1.5625; // 25px icon
-  static const double _labelStep = 1.8; // 1.45px label dots
-  static const double _iconTop = 1.5;
-  static const double _labelTop = 33;
-  static const double _labelShade = 1;
-  static const int _lastRow = _grid + 4;
+  static const double _step = 1.35; // 21.6px icon
+  static const int _lastRow = _grid - 1;
 
   /// 16x16 shaded dot-matrix glyphs: each value is the pixel's base shade [0, 1].
   static const _glyphs = <ThemeMode, List<List<double>>>{
@@ -256,32 +273,6 @@ class _SandPainter extends CustomPainter {
     ],
   };
 
-  /// Dot-matrix mode labels (mostly 3x5 letters, 1 column gap).
-  /// Bold dot-matrix mode labels: 4x5 letters (I is 3, M is 5 wide), 1 column gap.
-  static const _labelFont = <ThemeMode, List<String>>{
-    ThemeMode.dark: [
-      '###...##..###..#..#',
-      '#..#.#..#.#..#.#.#.',
-      '#..#.####.###..##..',
-      '#..#.#..#.#.#..#.#.',
-      '###..#..#.#..#.#..#',
-    ],
-    ThemeMode.system: [
-      '.###.#..#..###.####.####.#...#',
-      '#....#..#.#.....##..#....##.##',
-      '.##...##...##...##..###..#.#.#',
-      '...#...#.....#..##..#....#...#',
-      '###....#..###...##..####.#...#',
-    ],
-    ThemeMode.light: [
-      '#....###..###.#..#.####',
-      '#.....#..#....#..#..##.',
-      '#.....#..#.##.####..##.',
-      '#.....#..#..#.#..#..##.',
-      '####.###..###.#..#..##.',
-    ],
-  };
-
   /// Seeded pseudo-random in [0, 1): stable across frames, fresh per tap.
   static double _rand(int id, int salt, double seed) => _frac(
       math.sin((id + 1) * 12.9898 + salt * 78.233 + seed * 37.719) * 43758.5453);
@@ -291,7 +282,6 @@ class _SandPainter extends CustomPainter {
   List<_Pixel> _pixels(ThemeMode m, Size size, double seed) {
     final glyph = _glyphs[m] ?? _glyphs[ThemeMode.system]!;
     final dot = _step * 0.8;
-    final labelDot = _labelStep * 0.8;
     final originX = (size.width - _step * _grid) / 2;
     final pixels = <_Pixel>[];
     var id = 0;
@@ -317,16 +307,7 @@ class _SandPainter extends CustomPainter {
       for (var c = 0; c < _grid; c++) {
         final shade = glyph[r][c];
         if (shade <= 0.02) continue;
-        add(r, originX + c * _step, _iconTop + r * _step, dot, shade);
-      }
-    }
-    final font = _labelFont[m] ?? _labelFont[ThemeMode.system]!;
-    final labelX = (size.width - font[0].length * _labelStep) / 2;
-    for (var r = 0; r < font.length; r++) {
-      for (var c = 0; c < font[r].length; c++) {
-        if (font[r][c] != '#') continue;
-        add(_grid + r, labelX + c * _labelStep + _labelStep * 0.1, _labelTop + r * _labelStep,
-            labelDot, _labelShade);
+        add(r, originX + c * _step, (size.height - _step * _grid) / 2 + r * _step, dot, shade);
       }
     }
     return pixels;

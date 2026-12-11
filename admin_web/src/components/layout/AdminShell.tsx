@@ -598,8 +598,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </button>
           ) : (
             <div className="flex items-center justify-between gap-3 overflow-hidden px-1">
-              <span className="text-[10px] font-medium tracking-wide text-[var(--text-muted)]">
-                Appearance
+              <span className="flex flex-col leading-tight">
+                <span className="text-[10px] font-medium tracking-wide text-[var(--text-muted)]">
+                  Appearance
+                </span>
+                <span className="text-[10px] capitalize text-[var(--text-muted)] opacity-75">
+                  {preference}
+                </span>
               </span>
               <ThemeModeToggle
                 value={preference}
@@ -654,7 +659,17 @@ export function AdminShell({ children }: { children: ReactNode }) {
               )}
             </nav>
             <div className="flex items-center justify-between border-t border-[var(--border-subtle)] p-3">
-              <ThemeModeToggle value={preference} onChange={setPreference} resolvedTheme={resolved} />
+              <div className="flex w-full items-center justify-between gap-2">
+                <span className="flex flex-col leading-tight">
+                  <span className="text-[10px] font-medium tracking-wide text-[var(--text-muted)]">
+                    Appearance
+                  </span>
+                  <span className="text-[10px] capitalize text-[var(--text-muted)] opacity-75">
+                    {preference}
+                  </span>
+                </span>
+                <ThemeModeToggle value={preference} onChange={setPreference} resolvedTheme={resolved} />
+              </div>
               <Button
                 size="sm"
                 variant="ghost"
