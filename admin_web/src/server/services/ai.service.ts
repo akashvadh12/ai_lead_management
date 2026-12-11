@@ -14,6 +14,7 @@ import {
   analyzeTranscriptServer,
   convertTranscriptLanguageServer,
   generateProjectOverviewServer,
+  translateTextsServer,
   listProviderModelsServer,
   transcribeBufferServer,
   verifyGeminiKey,
@@ -65,6 +66,15 @@ export const analyzeAiSchema = z.discriminatedUnion('task', [
         text: z.string(),
       }),
     ),
+    targetLanguage: z.enum(['en', 'hi', 'hinglish']),
+  }),
+  z.object({
+    /** Translate free-text snippets (PDF content) into Hindi, English or Hinglish. */
+    task: z.literal('translate_texts'),
+    items: z
+      .array(z.object({ id: z.string().min(1).max(120), text: z.string().max(20000) }))
+      .min(1)
+      .max(400),
     targetLanguage: z.enum(['en', 'hi', 'hinglish']),
   }),
   z.object({
@@ -372,6 +382,11 @@ export async function runServerAiAnalyze(
       targetLanguage: input.targetLanguage,
     });
     return { segments };
+  }
+
+  if (input.task === 'translate_texts') {
+    const items = await translateTextsServer({ cfg, items: input.items, targetLanguage: input.targetLanguage });
+    return { items };
   }
 
   const existingOverview = typeof input.project.overview === 'string' ? input.project.overview : '';

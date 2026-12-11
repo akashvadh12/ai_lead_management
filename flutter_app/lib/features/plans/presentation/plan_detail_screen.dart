@@ -11,6 +11,7 @@ import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/plan_repository.dart';
 import '../domain/project_plan.dart';
+import '../export/plan_export_screen.dart';
 
 /// One plan version rendered via StreamBuilder so edits or delivery sync live.
 class PlanDetailScreen extends StatefulWidget {
@@ -59,6 +60,13 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                     () => context.read<PlanRepository>().setStatus(orgId, widget.projectId, widget.planId, 'final'),
                     successMessage: 'Plan marked final',
                   ),
+                ),
+              if (plan != null)
+                IconButton(
+                  tooltip: 'Export PDF',
+                  icon: const Icon(Icons.picture_as_pdf_outlined),
+                  onPressed: () =>
+                      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PlanExportScreen(plan: plan))),
                 ),
               if (plan != null && canSend)
                 IconButton(

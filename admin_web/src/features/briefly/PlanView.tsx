@@ -1,9 +1,15 @@
 'use client';
 
-import { CheckCircle2, Flag, Send } from 'lucide-react';
+import { CheckCircle2, Flag, Loader2, Printer, Send } from 'lucide-react';
+import { useState } from 'react';
 
 import { StatusDot, formatDate } from '@/components/briefly/ui';
 import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/input';
+import { useToast } from '@/components/ui/toast';
+import { printPlanPdf } from '@/lib/pdf/actions';
+import { openPdfWindow } from '@/lib/pdf/client';
+import { DOC_LANGUAGES, normalizeDocLanguage, type DocLanguage } from '@/lib/pdf/labels';
 import { planStats, type ProjectPlanRecord } from '@/lib/plans/types';
 import { cn } from '@/lib/utils';
 
@@ -23,14 +29,36 @@ export function PlanView({
   onMarkFinal,
   onSend,
   canEdit,
+  projectName,
 }: {
+  projectName?: string;
   plan: ProjectPlanRecord;
   onMarkFinal?: () => void;
   onSend?: () => void;
   canEdit: boolean;
 }) {
+  const { toast } = useToast();
   const data = plan.plan;
+  const [pdfLang, setPdfLang] = useState<DocLanguage>(normalizeDocLanguage(data?.language));
+  const [pdfBusy, setPdfBusy] = useState(false);
   const s = planStats(data);
+
+  async function exportPdf() {
+    const win = openPdfWindow('Preparing PDF…');
+    if (!win) {
+      toast('Pop-up blocked. Allow pop-ups for this site to print or save as PDF.', 'error');
+      return;
+    }
+    setPdfBusy(true);
+    try {
+      await printPlanPdf({ win, language: pdfLang, plan, projectName });
+    } catch (err) {
+      win.close();
+      toast(err instanceof Error ? err.message : 'Could not prepare the PDF.', 'error');
+    } finally {
+      setPdfBusy(false);
+    }
+  }
   if (!data) return <div className="text-sm text-[var(--text-muted)]">This plan has no structured content.</div>;
   const phaseCount = Math.max(1, data.phases.length);
 
@@ -48,6 +76,24 @@ export function PlanView({
             Generated {formatDate(plan.createdAt)} by {plan.createdByName || 'AI'} · {plan.model || plan.provider}
             {plan.lastSentAt ? ` · last sent ${formatDate(plan.lastSentAt)}` : ''}
           </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            className="h-8 w-28 text-xs"
+            aria-label="PDF language"
+            title="PDF language"
+            value={pdfLang}
+            onChange={(e) => setPdfLang(e.target.value as DocLanguage)}
+          >
+            {DOC_LANGUAGES.map((l) => (
+              <option key={l.key} value={l.key}>
+                {l.label}
+              </option>
+            ))}
+          </Select>
+          <Button size="sm" variant="outline" onClick={() => void exportPdf()} disabled={pdfBusy} title="Print or save PDF in the selected language">
+            {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} PDF
+          </Button>
         </div>
         {canEdit && (
           <div className="flex gap-2">

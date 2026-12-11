@@ -41,11 +41,13 @@ class PlanRepository {
     String? instructions,
     String? startDate,
     String? reviseFromPlanId,
+    String language = 'en',
   }) async {
     final data = await _api.post(_base(orgId, projectId), {
       if (instructions != null && instructions.trim().isNotEmpty) 'instructions': instructions.trim(),
       if (startDate != null && startDate.isNotEmpty) 'startDate': startDate,
       'reviseFromPlanId': ?reviseFromPlanId,
+      if (language != 'en') 'language': language,
     });
     SqlSyncBus.instance.notify('plans');
     return ProjectPlan.fromMap(data);

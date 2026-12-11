@@ -34,6 +34,8 @@ export const generatePlanSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
+  /** Language of the plan's free text (English, Hindi in Devanagari, or Hinglish in Roman script). */
+  language: z.enum(['en', 'hi', 'hinglish']).optional().default('en'),
   /** Revise the latest version instead of starting from scratch. */
   reviseFromPlanId: dcUuidSchema.optional(),
 });
@@ -374,7 +376,11 @@ export async function generateProjectPlan(
     cfg,
     modelOverride: tier.useFastModel ? GEMINI_FAST_MODEL : cfg.analysisModel,
     thinkingLevel: tier.thinkingLevel,
-    maxOutputTokens: tier.maxOutputTokens,
+    // Devanagari takes roughly 2-3x the tokens of English, Roman Hinglish a bit more.
+    maxOutputTokens: Math.min(
+      65536,
+      Math.round(tier.maxOutputTokens * (input.language === 'hi' ? 2 : input.language === 'hinglish' ? 1.25 : 1)),
+    ),
     input: {
       project: {
         name: project.name,
@@ -396,6 +402,7 @@ export async function generateProjectPlan(
       startDate: input.startDate ?? new Date().toISOString().slice(0, 10),
       instructions: input.instructions,
       previousPlan,
+      language: input.language,
     },
   });
 

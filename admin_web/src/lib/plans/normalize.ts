@@ -172,5 +172,6 @@ export function normalizeProjectPlan(raw: unknown, fallbackTitle = 'Project plan
     team,
     assumptions: strList(r.assumptions, 20),
     openQuestions: strList(r.openQuestions ?? r.pendingQuestions, 20),
+    ...(r.language === 'hi' || r.language === 'hinglish' || r.language === 'en' ? { language: r.language } : {}),
   };
 }

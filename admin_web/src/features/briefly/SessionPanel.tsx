@@ -22,11 +22,13 @@ import { Select } from '@/components/ui/input';
 import { SlidingTabs } from '@/components/ui/sliding-tabs';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
-import { escapeHtml } from '@/features/meetings/MeetingStudioDrawer';
 import { useOrg } from '@/features/organizations/useOrg';
 import { apiDelete } from '@/lib/api/client';
 import { brieflyApi, type SessionRecord } from '@/lib/briefly/api';
 import { formatDate, formatDuration } from '@/lib/formatters';
+import { openPdfWindow } from '@/lib/pdf/client';
+import { printMeetingPdf } from '@/lib/pdf/actions';
+import { DOC_LANGUAGES, type DocLanguage } from '@/lib/pdf/labels';
 import { isRealtimeConnected, notifySql, subscribeSql } from '@/lib/sqlSync';
 import { cn } from '@/lib/utils';
 import { SendDialog } from './SendDialog';
@@ -109,6 +111,8 @@ export function SessionPanel({
   const [tab, setTab] = useState<'analysis' | 'transcript' | 'voice'>(session.analysis ? 'analysis' : 'transcript');
   const [tLang, setTLang] = useState<string>('primary');
   const [sendOpen, setSendOpen] = useState(false);
+  const [pdfLang, setPdfLang] = useState<DocLanguage>('en');
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const onChangedRef = useRef(onChanged);
@@ -297,47 +301,30 @@ export function SessionPanel({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function printPdfReport() {
-    const win = window.open('', '_blank', 'width=900,height=700');
+  async function printPdfReport() {
+    const win = openPdfWindow('Preparing PDF…');
     if (!win) {
       toast('Pop-up blocked. Allow pop-ups for this site to print or save as PDF.', 'error');
       return;
     }
-    const safeTitle = escapeHtml(session.title);
-    const safeProject = escapeHtml(session.projectName || '—');
-    const safeDate = escapeHtml(formatDate(session.createdAt));
-    const safeSummary = escapeHtml(String(a.summary || session.summary || '—'));
-    const safeReqs = Array.isArray(a.requirements)
-      ? a.requirements
-          .map((item) => {
-            const r = (item ?? {}) as Record<string, unknown>;
-            return `<li><strong>[${escapeHtml(String(r.status ?? ''))}]</strong> ${escapeHtml(String(r.title ?? item))}</li>`;
-          })
-          .join('')
-      : '';
-    const safeActions = Array.isArray(a.actionItems)
-      ? a.actionItems
-          .map((item) => {
-            const x = (item ?? {}) as Record<string, unknown>;
-            return `<li>${escapeHtml(String(x.task ?? item))}${x.owner ? ` (${escapeHtml(String(x.owner))})` : ''}</li>`;
-          })
-          .join('')
-      : '';
-    const safeTranscript = escapeHtml(shownTranscript?.fullText || '—');
-
-    win.document.write(`<!doctype html>
-      <html><head><title>${safeTitle}</title>
-      <style>body{font-family:system-ui,sans-serif;padding:32px;line-height:1.5;color:#111827}h1{color:#2563eb}pre{white-space:pre-wrap;background:#f4f4f5;padding:16px;border-radius:8px}</style>
-      </head><body>
-      <h1>${safeTitle}</h1>
-      <p><strong>Project:</strong> ${safeProject} &middot; <strong>Date:</strong> ${safeDate}</p>
-      <h2>Summary</h2><p>${safeSummary}</p>
-      <h2>Requirements</h2><ul>${safeReqs || '<li>None</li>'}</ul>
-      <h2>Action Items</h2><ul>${safeActions || '<li>None</li>'}</ul>
-      <h2>Transcript</h2><pre>${safeTranscript}</pre>
-      </body></html>`);
-    win.document.close();
-    win.print();
+    setPdfBusy(true);
+    try {
+      await printMeetingPdf({
+        win,
+        language: pdfLang,
+        title: session.title,
+        subtitle: [session.projectName, formatDate(session.createdAt)].filter(Boolean).join(' · '),
+        analysis: session.analysis as Record<string, unknown> | null,
+        summary: session.summary,
+        primaryTranscript: session.transcript,
+        transcripts: session.transcripts,
+      });
+    } catch (err) {
+      win.close();
+      toast(err instanceof Error ? err.message : 'Could not prepare the PDF.', 'error');
+    } finally {
+      setPdfBusy(false);
+    }
   }
 
   return (
@@ -356,8 +343,21 @@ export function SessionPanel({
           <Button size="sm" variant="outline" onClick={exportMarkdown} title="Export Markdown">
             <FileDown className="h-3.5 w-3.5" /> MD
           </Button>
-          <Button size="sm" variant="outline" onClick={printPdfReport} title="Print or save PDF">
-            <Printer className="h-3.5 w-3.5" /> PDF
+          <Select
+            className="h-8 w-28 text-xs"
+            aria-label="PDF language"
+            title="PDF language"
+            value={pdfLang}
+            onChange={(e) => setPdfLang(e.target.value as DocLanguage)}
+          >
+            {DOC_LANGUAGES.map((l) => (
+              <option key={l.key} value={l.key}>
+                {l.label}
+              </option>
+            ))}
+          </Select>
+          <Button size="sm" variant="outline" onClick={() => void printPdfReport()} disabled={pdfBusy} title="Print or save PDF in the selected language">
+            {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} PDF
           </Button>
           <Button size="sm" variant="solid" disabled={!session.analysis} onClick={() => setSendOpen(true)}>
             <Send className="h-3.5 w-3.5" /> Send

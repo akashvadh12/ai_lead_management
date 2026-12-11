@@ -109,6 +109,7 @@ class _ProjectPlansScreenState extends State<ProjectPlansScreen> {
   Future<void> _generate(BuildContext context, String orgId, ProjectPlan? latest) async {
     final instructions = TextEditingController();
     var revise = false;
+    var language = latest?.language ?? 'en';
     final go = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -123,6 +124,17 @@ class _ProjectPlansScreenState extends State<ProjectPlansScreen> {
                 controller: instructions,
                 maxLines: 3,
                 decoration: const InputDecoration(labelText: 'Instructions (optional)', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: language,
+                decoration: const InputDecoration(labelText: 'Plan language', border: OutlineInputBorder()),
+                items: const [
+                  DropdownMenuItem(value: 'en', child: Text('English')),
+                  DropdownMenuItem(value: 'hi', child: Text('Hindi (हिन्दी)')),
+                  DropdownMenuItem(value: 'hinglish', child: Text('Hinglish (Roman Hindi)')),
+                ],
+                onChanged: (v) => setState(() => language = v ?? 'en'),
               ),
               if (latest != null)
                 CheckboxListTile(
@@ -151,6 +163,7 @@ class _ProjectPlansScreenState extends State<ProjectPlansScreen> {
         widget.projectId,
         instructions: instructionText,
         reviseFromPlanId: revise ? latest?.id : null,
+        language: language,
       );
       if (context.mounted) {
         showSnack(context, 'Plan v${created.version} generated');

@@ -9,6 +9,11 @@ import {
   transcriptionSystemPrompt,
   transcriptRewriteSystemPrompt,
 } from '../../lib/ai/prompts';
+import { chunkTexts } from '../../lib/pdf/translate.ts';
+import {
+  TRANSLATE_TEXTS_SCHEMA,
+  documentTranslateSystemPrompt,
+} from '../../lib/pdf/prompts.ts';
 import { normalizeProjectPlan } from '../../lib/plans/normalize.ts';
 import { GEMINI_PLAN_SCHEMA, PLAN_SYSTEM_PROMPT, buildPlanUserPrompt, type PlanPromptInput } from '../../lib/plans/prompt.ts';
 import type { ProjectPlanData } from '../../lib/plans/types.ts';
@@ -234,6 +239,61 @@ export async function convertTranscriptLanguageServer(opts: {
   return opts.segments.map((s, i) => ({ ...s, text: map.get(i) ?? s.text }));
 }
 
+const translationCache = new Map<string, string>();
+const TRANSLATION_CACHE_MAX = 3000;
+
+/**
+ * Translates document text snippets (PDF content) into [targetLanguage], batched, in JSON mode.
+ * Results are cached in memory per (language, text), so exporting the same document again is free.
+ * A snippet the model fails to return keeps its original text.
+ */
+export async function translateTextsServer(opts: {
+  cfg: ResolvedAiExecutionConfig;
+  items: Array<{ id: string; text: string }>;
+  targetLanguage: 'en' | 'hi' | 'hinglish';
+}): Promise<Array<{ id: string; text: string }>> {
+  const cacheKey = (text: string) => `${opts.targetLanguage}\u0000${text}`;
+  const result = new Map<string, string>();
+  const todo: Array<{ id: string; text: string }> = [];
+  for (const item of opts.items) {
+    if (!item.text.trim()) {
+      result.set(item.id, item.text);
+      continue;
+    }
+    const hit = translationCache.get(cacheKey(item.text));
+    if (hit !== undefined) result.set(item.id, hit);
+    else todo.push(item);
+  }
+
+  const batches = chunkTexts(todo);
+  await Promise.all(
+    batches.map(async (batch) => {
+      const res = await geminiGenerate({
+        cfg: opts.cfg,
+        model: opts.cfg.analysisModel || AI_PROVIDERS.gemini.defaultModel,
+        system: documentTranslateSystemPrompt(opts.targetLanguage),
+        prompt: JSON.stringify(batch),
+        responseSchema: TRANSLATE_TEXTS_SCHEMA,
+        temperature: 0.1,
+        thinkingLevel: 'minimal',
+        // Devanagari needs about 3x the tokens of the English source.
+        maxOutputTokens: 32768,
+      });
+      const parsed = parseJsonObject<{ items?: Array<{ id: string; text: string }> }>(res.text);
+      const byId = new Map((parsed.items ?? []).map((x) => [x.id, x.text]));
+      for (const item of batch) {
+        const t = byId.get(item.id);
+        if (typeof t === 'string' && t.trim()) {
+          result.set(item.id, t);
+          if (translationCache.size >= TRANSLATION_CACHE_MAX) translationCache.clear();
+          translationCache.set(cacheKey(item.text), t);
+        }
+      }
+    }),
+  );
+  return opts.items.map((i) => ({ id: i.id, text: result.get(i.id) ?? i.text }));
+}
+
 /** Structured, versionable project plan from a project's analyses (Gemini structured output). */
 export async function generateProjectPlanServer(opts: {
   cfg: ResolvedAiExecutionConfig;
@@ -251,5 +311,6 @@ export async function generateProjectPlanServer(opts: {
     thinkingLevel: opts.thinkingLevel ?? 'low',
     maxOutputTokens: opts.maxOutputTokens ?? 16384,
   });
-  return { plan: normalizeProjectPlan(res.data, `${opts.input.project.name} plan`), model: res.model };
+  const plan = normalizeProjectPlan(res.data, `${opts.input.project.name} plan`);
+  return { plan: { ...plan, language: opts.input.language ?? 'en' }, model: res.model };
 }

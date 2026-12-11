@@ -1,20 +1,22 @@
-import 'dart:convert';
-import '../../../shared/widgets/scroll_padding.dart';
-
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:printing/printing.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app/app_config.dart';
+import '../../../shared/pdf/pdf_document.dart';
+import '../../../shared/pdf/pdf_labels.dart';
+import '../../../shared/pdf/pdf_translator.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/scroll_padding.dart';
+import '../../ai_analysis/data/ai_service.dart';
 import '../../ai_analysis/domain/ai_analysis_record.dart';
 import '../domain/meeting.dart';
 import 'meeting_export.dart';
 
 /// Choose the PDF version (client or team) and language, switch sections on
-/// or off, edit their text, then export and share the PDF.
+/// or off, edit their text, then export and share the PDF. Every section is
+/// written in the chosen language: headings and labels from a fixed table, the
+/// summary and insights translated by the server.
 class MeetingExportScreen extends StatefulWidget {
   const MeetingExportScreen({super.key, required this.meeting});
   final Meeting meeting;
@@ -23,21 +25,27 @@ class MeetingExportScreen extends StatefulWidget {
   State<MeetingExportScreen> createState() => _MeetingExportScreenState();
 }
 
-String? _cachedLogoBase64;
-String _encodeLogoBase64(Uint8List bytes) => base64Encode(bytes);
-
 class _MeetingExportScreenState extends State<MeetingExportScreen> {
   late final List<MeetingLanguage> _languages = exportLanguages(widget.meeting);
-  late MeetingLanguage _language = _languages.contains(MeetingLanguage.english) ? MeetingLanguage.english : _languages.first;
+  MeetingLanguage _language = MeetingLanguage.english;
   ExportVersion _version = ExportVersion.client;
-  late List<ExportSection> _sections;
+  List<ExportSection> _sections = [];
   final _controllers = <String, TextEditingController>{};
+  PdfTranslator? _translator;
+  int _buildSeq = 0;
   bool _exporting = false;
+  bool _translating = false;
 
   @override
   void initState() {
     super.initState();
-    _rebuild();
+    _applySections(buildExportSections(widget.meeting, _version, _language));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _translator ??= PdfTranslator(context.read<AiService>());
   }
 
   @override
@@ -48,27 +56,44 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
     super.dispose();
   }
 
-  void _rebuild() {
+  void _applySections(List<ExportSection> sections) {
     for (final c in _controllers.values) {
       c.dispose();
     }
     _controllers.clear();
-    _sections = buildExportSections(widget.meeting, _version, _language);
+    _sections = sections;
     for (final s in _sections) {
       _controllers[s.id] = TextEditingController(text: s.text);
     }
   }
 
-  /// A new language only swaps the transcript block; other edits are kept.
-  void _changeLanguage(MeetingLanguage language) {
-    _language = language;
-    final fresh = buildExportSections(widget.meeting, _version, language);
-    final i = _sections.indexWhere((s) => s.id == 'transcript');
-    final f = fresh.where((s) => s.id == 'transcript');
-    if (i >= 0 && f.isNotEmpty) {
-      _controllers['transcript']!.text = f.first.text;
-      _sections[i] = ExportSection(id: 'transcript', title: f.first.title, text: f.first.text, enabled: _sections[i].enabled);
+  /// Rebuilds every section for [language] and [version]. Other languages
+  /// need their text translated first; if that fails the screen stays as it was.
+  Future<void> _rebuild({MeetingLanguage? language, ExportVersion? version}) async {
+    final lang = language ?? _language;
+    final ver = version ?? _version;
+    final seq = ++_buildSeq;
+    var tr = identityTr;
+    if (lang != MeetingLanguage.english) {
+      setState(() => _translating = true);
+      try {
+        final collect = PdfTranslator.collector();
+        buildExportSections(widget.meeting, ver, lang, tr: collect.tr);
+        tr = await _translator!.translatorFor(lang, collect.texts);
+      } catch (e) {
+        if (!mounted || seq != _buildSeq) return;
+        setState(() => _translating = false);
+        showSnack(context, 'Could not translate to ${lang.label}: ${describeError(e)}', isError: true);
+        return;
+      }
+      if (!mounted || seq != _buildSeq) return;
     }
+    setState(() {
+      _language = lang;
+      _version = ver;
+      _translating = false;
+      _applySections(buildExportSections(widget.meeting, ver, lang, tr: tr));
+    });
   }
 
   Future<void> _export() async {
@@ -81,28 +106,16 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
     }
     setState(() => _exporting = true);
     try {
-      String? logo = _cachedLogoBase64;
-      if (logo == null) {
-        try {
-          final raw = (await rootBundle.load('assets/logo.png')).buffer.asUint8List();
-          logo = _cachedLogoBase64 = await compute(_encodeLogoBase64, raw);
-        } catch (_) {}
-      }
       final html = buildExportHtml(
         meeting: widget.meeting,
         version: _version,
         sections: _sections,
         brandName: AppConfig.appName,
-        logoBase64Png: logo,
+        language: _language,
+        logoBase64Png: await loadPdfLogoBase64(),
+        fonts: await PdfFonts.load(),
       );
-      // The platform renderer is used on purpose: it shapes Hindi (Devanagari)
-      // correctly, which the pure-Dart PDF writer cannot.
-      if (!(await Printing.info()).canConvertHtml) {
-        throw const AppException('This device cannot create PDFs from the app.');
-      }
-      // ignore: deprecated_member_use
-      final bytes = await Printing.convertHtml(html: html);
-      await Printing.sharePdf(bytes: bytes, filename: exportFileName(widget.meeting, _version, _language));
+      await shareHtmlAsPdf(html: html, fileName: exportFileName(widget.meeting, _version, _language));
     } catch (e) {
       if (mounted) showSnack(context, 'Could not create the PDF: ${describeError(e)}', isError: true);
     } finally {
@@ -121,7 +134,7 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
           label: 'Export & share PDF',
           icon: Icons.picture_as_pdf_outlined,
           loading: _exporting,
-          onPressed: _export,
+          onPressed: _translating ? null : _export,
         ),
       ),
       body: ContentWidth(
@@ -133,35 +146,44 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
             SegmentedButton<ExportVersion>(
               segments: [for (final v in ExportVersion.values) ButtonSegment(value: v, label: Text(v.label))],
               selected: {_version},
-              onSelectionChanged: (s) => setState(() {
-                _version = s.first;
-                _rebuild();
-              }),
+              onSelectionChanged: _translating ? null : (s) => _rebuild(version: s.first),
             ),
             const SizedBox(height: 6),
             Text(_version.description, style: theme.textTheme.bodySmall),
             const SizedBox(height: 24),
-            Text('Transcript language', style: theme.textTheme.titleMedium),
+            Text('PDF language', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
             SegmentedButton<MeetingLanguage>(
               segments: [for (final l in _languages) ButtonSegment(value: l, label: Text(l.label))],
               selected: {_language},
-              onSelectionChanged: (s) => setState(() => _changeLanguage(s.first)),
+              onSelectionChanged: _translating ? null : (s) => _rebuild(language: s.first),
             ),
             const SizedBox(height: 6),
-            Text('The summary and insights are written in English. This picks the transcript language.',
-                style: theme.textTheme.bodySmall),
+            Text(
+              'Headings, summary, insights and the transcript follow this language (Hindi in Devanagari, Hinglish in Roman script). '
+              'Switching reloads the text of every section, so edits are replaced.',
+              style: theme.textTheme.bodySmall,
+            ),
+            if (_translating) ...[
+              const SizedBox(height: 10),
+              const LinearProgressIndicator(),
+              const SizedBox(height: 4),
+              Text('Translating the content…', style: theme.textTheme.bodySmall),
+            ],
             const SizedBox(height: 24),
             Text('Sections', style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
-            Text('Switch a section off to leave it out, or open it to edit the text.', style: theme.textTheme.bodySmall),
+            Text(
+              'Switch a section off to leave it out, or open it to edit the text.',
+              style: theme.textTheme.bodySmall,
+            ),
             const SizedBox(height: 8),
             for (final s in _sections)
               Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 clipBehavior: Clip.antiAlias,
                 child: ExpansionTile(
-                  key: ValueKey('${_version.key}-${s.id}'),
+                  key: ValueKey('${_version.key}-${_language.key}-${s.id}'),
                   shape: const Border(),
                   collapsedShape: const Border(),
                   title: Text(s.title, style: theme.textTheme.titleSmall),
