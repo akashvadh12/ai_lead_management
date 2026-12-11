@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { AiStageStepper, type AiStageView } from '@/components/ai/AiStageStepper';
 import { apiGet, apiPost } from '@/lib/api/client';
 import { Countdown, QUEUE_AMBER_CHIP, QUEUE_BANNER_TEXT } from './QueueCountdown';
 
@@ -27,6 +28,7 @@ export interface LongMeetingProgressData {
   segments?: Array<{ start: string; speaker: string; text: string }>;
   keyPoints?: string[];
   decisions?: string[];
+  aiStage?: AiStageView | null;
 }
 
 function mmss(sec: number) {
@@ -104,8 +106,9 @@ export function LongMeetingProgress({
     try {
       const next = await apiGet<LongMeetingProgressData>(base, { fresh: true });
       setData(next);
-      if (next.job?.active) wasActive.current = true;
-      else if (wasActive.current && next.job) {
+      const active = Boolean(next.job?.active || next.aiStage?.active);
+      if (active) wasActive.current = true;
+      else if (wasActive.current && (next.job || next.aiStage)) {
         wasActive.current = false;
         finishedRef.current?.();
       }
@@ -121,7 +124,8 @@ export function LongMeetingProgress({
     let timer: number | undefined;
     const tick = async () => {
       const next = await load();
-      if (!stop && next?.job?.active) timer = window.setTimeout(tick, 2500);
+      const stillActive = Boolean(next?.job?.active || next?.aiStage?.active);
+      if (!stop && (stillActive || relevant)) timer = window.setTimeout(tick, stillActive ? 1800 : 2500);
     };
     void tick();
     return () => {
@@ -131,7 +135,12 @@ export function LongMeetingProgress({
   }, [relevant, load, status]);
 
   const job = data?.job;
-  if (!relevant || !job || job.status === 'completed') return null;
+  const aiStage = data?.aiStage;
+  if (!relevant) return null;
+  if (!job || job.status === 'completed') {
+    if (!aiStage) return null;
+    return <AiStageStepper stage={aiStage} />;
+  }
 
   const queued = job.active && (job.queued ?? 0) > 0;
   const pct = job.total ? Math.round(((job.done + (job.status === 'analyzing' ? 0.5 : 0)) / (job.total + 0.5)) * 100) : 0;

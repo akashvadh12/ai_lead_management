@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../app/theme/app_palette.dart';
 import '../../../../core/utils/firestore_utils.dart';
+import '../../../../shared/widgets/ai_stage_stepper.dart';
 import '../../../../shared/widgets/common.dart';
 import '../../data/meeting_repository.dart';
 
@@ -39,6 +40,7 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
   bool _wasActive = false;
 
   Map<String, dynamic>? get _job => _data?['job'] is Map ? Map<String, dynamic>.from(_data!['job'] as Map) : null;
+  Map<String, dynamic>? get _aiStage => _data?['aiStage'] is Map ? Map<String, dynamic>.from(_data!['aiStage'] as Map) : null;
 
   @override
   void initState() {
@@ -70,11 +72,11 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
       final data = await context.read<MeetingRepository>().getProgress(orgId: widget.orgId, meetingId: widget.meetingId);
       if (!mounted) return;
       setState(() => _data = data);
-      final active = _job?['active'] == true;
+      final active = _job?['active'] == true || _aiStage?['active'] == true;
       widget.onActiveChanged?.call(active);
       if (active) {
         _wasActive = true;
-        _timer = Timer(const Duration(seconds: 3), _load);
+        _timer = Timer(const Duration(seconds: 2), _load);
       } else if (_wasActive) {
         _wasActive = false;
         SqlSyncBus.instance.notify('meetings');
@@ -115,7 +117,14 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
   @override
   Widget build(BuildContext context) {
     final job = _job;
-    if (job == null || job['status'] == 'completed') return const SizedBox.shrink();
+    final aiStage = _aiStage;
+    if (job == null || job['status'] == 'completed') {
+      if (aiStage == null || aiStage['active'] != true) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: AiStageStepper(stage: aiStage),
+      );
+    }
     final theme = Theme.of(context);
     final total = (job['total'] as num?)?.toInt() ?? 0;
     final done = (job['done'] as num?)?.toInt() ?? 0;

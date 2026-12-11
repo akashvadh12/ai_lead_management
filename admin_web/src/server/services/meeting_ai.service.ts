@@ -31,8 +31,9 @@ import { getMeetingDetail } from './meeting.service.ts';
 import {
   attachBgMeta,
   runBackgroundTranslations,
-  runStage1Pipeline,
 } from './meeting-pipeline.ts';
+import { runMeetingLangGraph } from '../ai/langchain/meeting-graph.ts';
+import { startStageRun } from '../ai/langchain/stage-tracker.ts';
 import { longAudioDuration, startChunkedJob } from './meeting_chunked.service.ts';
 
 const lang = z.enum(['auto', 'en', 'hi', 'hinglish']);
@@ -269,6 +270,14 @@ export async function transcribeMeeting(
   }
 
   const runWork = async () => {
+    startStageRun({
+      pipeline: 'meeting',
+      entityId: meetingId,
+      firstStageId: 'fetch_audio',
+      headline: 'Fetching meeting audio & project context',
+      detail: `Loading "${meeting.title}" recording from secure storage`,
+      nextUp: 'Check audio quality & detect spoken language',
+    });
     // Update status, download audio, and load project context concurrently.
     const [, { buffer, contentType }, project] = await Promise.all([
       setStatus(meetingId, 'transcribing', '', ctx.uid),
@@ -291,7 +300,10 @@ export async function transcribeMeeting(
     await withPreparedGeminiAudio(
       { keys, audio: { buffer, mimeType, fileName } },
       async (prepared) => {
-        await runStage1Pipeline({
+        const result = await runMeetingLangGraph({
+          meetingId,
+          geminiKeys: keys,
+          model: cfg.analysisModel,
           requestedPrimary,
           requestedExtras,
           shouldAnalyze: input.analyze,
@@ -462,51 +474,53 @@ export async function transcribeMeeting(
               );
             }
           },
-          scheduleBackground: input.async
-            ? (task) => {
+        });
+
+        if (result.backgroundTargets.length) {
+          const scheduleBg = input.async
+            ? (task: () => Promise<void>) => {
                 void task();
               }
-            : scheduleNonBlocking,
-          backgroundTaskFactory:
-            ({ primaryLanguage, transcript, backgroundTargets }) =>
-            () =>
-              runBackgroundTranslations({
-                primaryLanguage,
-                primaryTranscript: transcript,
-                targets: backgroundTargets,
-                convertLanguage: (segments, target) =>
-                  convertTranscriptLanguageServer({ cfg, segments, targetLanguage: target }),
-                upsertLanguageRow: (langKey, translated) =>
-                  upsertSingleTranscriptRow({
-                    meetingId,
-                    organizationId,
-                    language: langKey,
-                    isPrimary: false,
-                    transcript: translated,
-                    provider: cfg.provider,
-                    model: GEMINI_FAST_MODEL,
-                  }),
-                updatePrimaryBgMeta: (meta) =>
-                  upsertSingleTranscriptRow({
-                    meetingId,
-                    organizationId,
-                    language: primaryLanguage,
-                    isPrimary: true,
-                    transcript: attachBgMeta(
-                      { ...transcript, language: primaryLanguage } as Record<string, unknown>,
-                      meta,
-                    ),
-                    provider: cfg.provider,
-                    model: cfg.transcriptionModel,
-                  }),
-                syncArchive: () => syncMeetingArchive(organizationId, meetingId),
-                onLanguageCompleted: () =>
-                  publishRealtimeSignal({
-                    organizationId,
-                    channels: ['meetings'],
-                    entityType: 'meeting',
-                    entityId: meetingId,
-                    projectId: meeting.projectId,
+            : scheduleNonBlocking;
+          const { primaryLanguage, transcript, backgroundTargets } = result;
+          scheduleBg(() =>
+            runBackgroundTranslations({
+              primaryLanguage,
+              primaryTranscript: transcript,
+              targets: backgroundTargets,
+              convertLanguage: (segments, target) =>
+                convertTranscriptLanguageServer({ cfg, segments, targetLanguage: target }),
+              upsertLanguageRow: (langKey, translated) =>
+                upsertSingleTranscriptRow({
+                  meetingId,
+                  organizationId,
+                  language: langKey,
+                  isPrimary: false,
+                  transcript: translated,
+                  provider: cfg.provider,
+                  model: GEMINI_FAST_MODEL,
+                }),
+              updatePrimaryBgMeta: (meta) =>
+                upsertSingleTranscriptRow({
+                  meetingId,
+                  organizationId,
+                  language: primaryLanguage,
+                  isPrimary: true,
+                  transcript: attachBgMeta(
+                    { ...transcript, language: primaryLanguage } as Record<string, unknown>,
+                    meta,
+                  ),
+                  provider: cfg.provider,
+                  model: cfg.transcriptionModel,
+                }),
+              syncArchive: () => syncMeetingArchive(organizationId, meetingId),
+              onLanguageCompleted: () =>
+                publishRealtimeSignal({
+                  organizationId,
+                  channels: ['meetings'],
+                  entityType: 'meeting',
+                  entityId: meetingId,
+                  projectId: meeting.projectId,
                     actorUid: ctx.uid,
                     source: 'server',
                   }),
@@ -521,7 +535,8 @@ export async function transcribeMeeting(
                     source: 'server',
                   }),
               }),
-        });
+          );
+        }
       },
     );
   };

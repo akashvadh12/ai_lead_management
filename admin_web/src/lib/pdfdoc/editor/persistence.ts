@@ -40,6 +40,21 @@ export interface DocumentPersistence {
   uploadImage(file: File): Promise<{ assetId: string; url: string; width?: number; height?: number }>;
   /** URL for an uploaded asset (used by the canvas and the renderer). */
   assetUrl(assetId: string): string | undefined;
+  /**
+   * Re-applies the latest AI content on the server (as a new `ai_sync` revision when anything
+   * changed) and returns the stored record. Absent for local documents.
+   */
+  syncWithAi?(): Promise<{ changed: boolean; report: AiSyncReport | null; record: DocumentRecord }>;
+}
+
+/** What an AI sync did: the section keys per outcome (see lib/pdfdoc/sync.ts). */
+export interface AiSyncReport {
+  updated: string[];
+  pending: string[];
+  inserted: string[];
+  cleared: string[];
+  skippedLocked: string[];
+  skippedDeleted: string[];
 }
 
 /** Keeps everything in memory (screenshots, tests, offline previews). */

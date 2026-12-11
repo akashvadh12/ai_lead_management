@@ -7,7 +7,8 @@
  */
 
 import { blockText } from '../text.ts';
-import { blankPage, hashText, roundMm } from '../units.ts';
+import { acceptAllPendingUpdates, acceptPendingUpdate, dismissPendingUpdate, mergePendingUpdate, withTombstones } from '../sync.ts';
+import { blankPage, contentHash, hashText, roundMm } from '../units.ts';
 import type { DocPage, PageDoc, PageElement, TextBlock, TextElement } from '../types.ts';
 
 export interface EditorState {
@@ -65,7 +66,9 @@ export type EditorAction =
   | { type: 'undo' }
   | { type: 'redo' }
   | { type: 'acceptAi'; id: string }
+  | { type: 'mergeAi'; id: string }
   | { type: 'dismissAi'; id: string }
+  | { type: 'acceptAllAi' }
   | { type: 'setTitle'; title: string }
   | { type: 'patchPage'; index: number; patch: Partial<Pick<DocPage, 'background'>> };
 
@@ -91,7 +94,7 @@ export function withEditFlags(el: TextElement): TextElement {
   const edited = blocks.some((b) => b.ai && hashText(blockText(b)) !== b.ai.baseHash);
   const aiBlocks = blocks.filter((b) => b.ai);
   // Removing or adding paragraphs inside an AI box also counts as an edit.
-  const structural = el.ai ? el.ai.baseText !== undefined && hashText(blocks.map(blockText).join('\n')) !== el.ai.baseHash && aiBlocks.length === 0 : false;
+  const structural = el.ai ? el.ai.baseText !== undefined && contentHash(blocks.map(blockText).join('\n')) !== el.ai.baseHash && aiBlocks.length === 0 : false;
   const userEdited = edited || structural || (el.source === 'ai' && blocks.some((b) => !b.ai && blockText(b).trim() !== ''));
   if (!el.ai && !aiBlocks.length) return el;
   return { ...el, userEdited: userEdited || undefined };
@@ -173,7 +176,8 @@ export function editorReducer(state: EditorState, action: EditorAction, now = Da
       const sel = new Set(state.selection);
       if (!sel.size) return state;
       const next = mapPage(state.doc, state.pageIndex, (p) => ({ ...p, elements: p.elements.filter((el) => !sel.has(el.id) || el.locked) }));
-      return commit(state, next, null, { selection: [] }, now);
+      // Deleted AI sections are remembered so AI sync never brings them back.
+      return commit(state, withTombstones(state.doc, next), null, { selection: [] }, now);
     }
     case 'duplicateSelected': {
       const copies = page.elements.filter((el) => state.selection.includes(el.id)).map((el) => cloneElement(el, 4));
@@ -222,29 +226,23 @@ export function editorReducer(state: EditorState, action: EditorAction, now = Da
       }));
       return commit(state, next, null, {}, now);
     }
+    // "AI has an update": the doc-level helpers grow the box and reflow what is below it.
     case 'acceptAi': {
-      const next = mapPage(state.doc, state.pageIndex, (p) => ({
-        ...p,
-        elements: p.elements.map((el) => {
-          if (el.id !== action.id || el.type !== 'text' || !el.pendingAi) return el;
-          const text = el.pendingAi.text;
-          const blocks = text.split('\n').filter((l) => l.trim()).map((line, i) => ({ id: el.blocks[i]?.id ?? newId('b'), kind: el.blocks[i]?.kind ?? 'paragraph', runs: [{ text: line }] }) as TextBlock);
-          return { ...el, blocks, pendingAi: undefined, userEdited: undefined, ai: el.ai ? { ...el.ai, baseHash: el.pendingAi.hash, baseText: text } : el.ai };
-        }),
-      }));
-      return commit(state, next, null, {}, now);
+      const next = acceptPendingUpdate(state.doc, action.id, { newId });
+      return next === state.doc ? state : commit(state, next, null, { pageIndex: Math.min(state.pageIndex, next.pages.length - 1) }, now);
+    }
+    case 'mergeAi': {
+      const next = mergePendingUpdate(state.doc, action.id, { newId });
+      return next === state.doc ? state : commit(state, next, null, { pageIndex: Math.min(state.pageIndex, next.pages.length - 1) }, now);
     }
     case 'dismissAi': {
       // Keep the user's text; the pending AI text becomes the new merge base so it is not offered again.
-      const next = mapPage(state.doc, state.pageIndex, (p) => ({
-        ...p,
-        elements: p.elements.map((el) => {
-          if (el.id !== action.id || !el.pendingAi) return el;
-          const ai = el.ai ? { ...el.ai, baseHash: el.pendingAi.hash, baseText: el.pendingAi.text } : el.ai;
-          return { ...el, ai, pendingAi: undefined, userEdited: true } as PageElement;
-        }),
-      }));
-      return commit(state, next, null, {}, now);
+      const next = dismissPendingUpdate(state.doc, action.id);
+      return next === state.doc ? state : commit(state, next, null, {}, now);
+    }
+    case 'acceptAllAi': {
+      const next = acceptAllPendingUpdates(state.doc, { newId });
+      return next === state.doc ? state : commit(state, next, null, { pageIndex: Math.min(state.pageIndex, next.pages.length - 1), selection: [] }, now);
     }
     case 'patchPage': {
       if (!state.doc.pages[action.index]) return state;
@@ -283,7 +281,7 @@ export function editorReducer(state: EditorState, action: EditorAction, now = Da
     case 'deletePage': {
       if (state.doc.pages.length <= 1) return state;
       const pages = state.doc.pages.filter((_, i) => i !== action.index);
-      return commit(state, { ...state.doc, pages }, null, { pageIndex: Math.min(state.pageIndex, pages.length - 1), selection: [] }, now);
+      return commit(state, withTombstones(state.doc, { ...state.doc, pages }), null, { pageIndex: Math.min(state.pageIndex, pages.length - 1), selection: [] }, now);
     }
     case 'replaceDoc':
       if (action.resetHistory) return { ...createEditorState(action.doc), version: state.version + 1 };

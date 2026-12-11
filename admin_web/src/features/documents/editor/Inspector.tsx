@@ -119,6 +119,7 @@ export function Inspector({
   dispatch,
   readOnly,
   onReplaceImage,
+  onCompareAi,
 }: {
   doc: PageDoc;
   page: DocPage;
@@ -127,6 +128,7 @@ export function Inspector({
   dispatch: (a: EditorAction) => void;
   readOnly: boolean;
   onReplaceImage: (elementId: string) => void;
+  onCompareAi?: (elementId: string) => void;
 }) {
   const update = (el: PageElement, key = `inspector:${el.id}`) => dispatch({ type: 'updateElement', id: el.id, element: el, key });
   const patch = (id: string, p: ElementPatch) => dispatch({ type: 'patchElements', patches: { [id]: p }, key: `inspector:${id}` });
@@ -233,13 +235,21 @@ export function Inspector({
               </div>
               <p className="max-h-32 overflow-y-auto text-[11px] whitespace-pre-wrap text-[var(--text-primary)]">{el.pendingAi.text}</p>
               <div className="flex gap-1.5">
-                <Button size="sm" variant="solid" disabled={locked} onClick={() => dispatch({ type: 'acceptAi', id: el.id })}>
-                  Use AI version
+                <Button size="sm" variant="solid" disabled={locked} onClick={() => dispatch({ type: 'acceptAi', id: el.id })} title="Replace your text with the new AI version">
+                  Accept
                 </Button>
-                <Button size="sm" variant="outline" disabled={locked} onClick={() => dispatch({ type: 'dismissAi', id: el.id })}>
-                  Keep mine
+                <Button size="sm" variant="outline" disabled={locked} onClick={() => dispatch({ type: 'mergeAi', id: el.id })} title="Keep your text and add the new AI items">
+                  Merge
+                </Button>
+                <Button size="sm" variant="ghost" disabled={locked} onClick={() => dispatch({ type: 'dismissAi', id: el.id })} title="Keep your text">
+                  Dismiss
                 </Button>
               </div>
+              {onCompareAi && (
+                <button type="button" className="text-[11px] font-medium text-[#2563eb] underline" onClick={() => onCompareAi(el.id)}>
+                  Compare side by side
+                </button>
+              )}
             </div>
           ) : (
             <p className="text-[11px] text-[var(--text-muted)]">

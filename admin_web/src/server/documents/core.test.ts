@@ -46,3 +46,39 @@ test('documents: assets are stored under documents/<doc>/assets and checked per 
   await assert.rejects(core.getAsset('org2', document.id, asset.id));
   assert.equal((await core.getAsset('org1', document.id, asset.id)).id, asset.id);
 });
+
+test('documents: AI sync saves an `ai_sync` revision only when something changed; concurrent saves are retried', async () => {
+  const { meetingDocContent } = await import('../../lib/pdfdoc/convert.ts');
+  const { syncPageDoc } = await import('../../lib/pdfdoc/sync.ts');
+  const core = createDocumentCore(createMemoryStore({ file: null }));
+  const { document } = await core.openOrCreate('org1', 'u1', { scopeKind: 'meeting', scopeId: 'm1', audience: 'client', language: 'en', content: doc() });
+  const fresh = (summary: string) => meetingDocContent({ id: 'd', meetingId: 'm1', audience: 'client', language: 'en', brand: 'B', title: 'Kickoff', content: { analysis: { summary } } });
+  const sync = (summary: string) => core.applyUpdate('org1', 'u1', document.id, (current) => {
+    const res = syncPageDoc(current, fresh(summary));
+    return res.changed ? res.doc : null;
+  });
+
+  const same = await sync('Hello');
+  assert.equal(same.changed, false);
+  assert.equal(same.revision, 1);
+
+  const updated = await sync('Hello again, with news');
+  assert.equal(updated.changed, true);
+  assert.equal(updated.revision, 2);
+  const revs = await core.listRevisions('org1', document.id);
+  assert.deepEqual(revs.map((x) => [x.revision, x.reason]), [[2, 'ai_sync'], [1, 'create']]);
+  assert.ok(JSON.stringify((await core.getRevision('org1', document.id, 2)).doc).includes('Hello again, with news'));
+
+  // A save landing while the update runs: the update is re-applied on the newer revision.
+  let first = true;
+  const raced = await core.applyUpdate('org1', 'u1', document.id, async (current) => {
+    if (first) {
+      first = false;
+      await core.save('org1', 'u2', document.id, { baseRevision: 2, content: { ...current, title: 'Renamed' } });
+    }
+    return { ...current, meta: { ...current.meta, syncedAt: '2026-12-11T00:00:00Z' } };
+  });
+  assert.equal(raced.revision, 4);
+  assert.equal(raced.document.title, 'Renamed');
+  await assert.rejects(core.applyUpdate('org2', 'u1', document.id, () => null), (e: unknown) => e instanceof ApiError && e.status === 404);
+});

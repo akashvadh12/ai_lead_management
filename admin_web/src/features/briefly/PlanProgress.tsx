@@ -4,6 +4,7 @@ import { RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { AiStageStepper, type AiStageView } from '@/components/ai/AiStageStepper';
 import { apiGet, apiPost } from '@/lib/api/client';
 import { Countdown, QUEUE_AMBER_CHIP } from '@/features/meetings/QueueCountdown';
 
@@ -40,6 +41,7 @@ export function PlanProgress({
   onSectionDone: () => void;
 }) {
   const [job, setJob] = useState<PlanJobView | null>(null);
+  const [aiStage, setAiStage] = useState<AiStageView | null>(null);
   const [retrying, setRetrying] = useState(false);
   const doneRef = useRef(-1);
   const cbRef = useRef(onSectionDone);
@@ -50,9 +52,10 @@ export function PlanProgress({
 
   const load = useCallback(async (): Promise<PlanJobView | null> => {
     try {
-      const res = await apiGet<{ job: PlanJobView | null }>(base, { fresh: true });
+      const res = await apiGet<{ job: PlanJobView | null; aiStage?: AiStageView | null }>(base, { fresh: true });
       const next = res.job;
       setJob(next);
+      setAiStage(res.aiStage ?? null);
       if (next) {
         const marker = next.done * 10 + (next.active ? 0 : 1);
         if (doneRef.current !== -1 && marker !== doneRef.current) cbRef.current();
@@ -93,13 +96,21 @@ export function PlanProgress({
     }
   }
 
-  if (!job || job.status === 'completed') return null;
+  if (!job || job.status === 'completed') {
+    if (!aiStage?.active) return null;
+    return (
+      <div className="mb-4">
+        <AiStageStepper stage={aiStage} />
+      </div>
+    );
+  }
   const failed = job.status === 'failed';
   const queued = job.active && (job.queued ?? 0) > 0;
   const pct = Math.round((job.done / job.total) * 100);
 
   return (
     <div className="mb-4 space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
+      {aiStage ? <AiStageStepper stage={aiStage} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-[13px] font-semibold">Writing the plan section by section</div>
         <Badge tone={failed ? 'danger' : 'warning'}>{failed ? (job.quota ? 'AI quota reached' : 'Needs retry') : queued ? 'Queued · AI limit' : 'Draft · in progress'}</Badge>

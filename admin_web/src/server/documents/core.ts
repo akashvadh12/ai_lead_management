@@ -113,6 +113,30 @@ export function createDocumentCore(store: DocumentStore) {
       const saved = await store.get(id);
       return { revision, updatedAt: saved?.updatedAt ?? new Date().toISOString() };
     },
+    /**
+     * Applies a server-side change (AI sync) on the latest revision and saves it as a new
+     * revision with [reason]. [update] returns null when nothing changed (no revision is
+     * written). A concurrent save is retried on the fresh revision.
+     */
+    async applyUpdate(organizationId: string, uid: string, id: string, update: (doc: PageDoc, row: PdfDocumentRow) => Promise<PageDoc | null> | PageDoc | null, reason = 'ai_sync') {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const row = await load(organizationId, id);
+        const current = validateContent(row.content);
+        const next = await update(current, row);
+        if (!next) return { changed: false as const, revision: row.revision, document: serializeDocument(row) };
+        const doc = validateContent(next);
+        const ok = await store.save(id, row.revision, doc.title || row.title, doc, uid);
+        if (!ok) continue;
+        const revision = row.revision + 1;
+        await store.insertRevision({ documentId: id, revision, reason, restoredFrom: null, content: doc, createdByUid: uid });
+        return { changed: true as const, revision, document: serializeDocument((await store.get(id))!) };
+      }
+      throw new ApiError(409, 'CONFLICT', 'The document kept changing while syncing. Try again.');
+    },
+    /** Every document of a scope (all audiences and languages), across the organisation. */
+    async listForScope(organizationId: string, scopeKind: string, scopeId: string) {
+      return store.findForScope(organizationId, scopeKind, scopeId);
+    },
     async listRevisions(organizationId: string, id: string, limit = 50) {
       await load(organizationId, id);
       const rows = await store.listRevisions(id, Math.min(Math.max(limit, 1), 200));

@@ -76,6 +76,8 @@ export interface EditorCanvasProps {
   editableRef: RefObject<HTMLDivElement | null>;
   /** Called after typing so the format toolbar can refresh its active states. */
   onTextSelectionChange?: () => void;
+  /** Opens the "Your version / New AI version" review for a box with a pending AI update. */
+  onOpenAiUpdate?: (elementId: string) => void;
 }
 
 /** The A4 page: print-exact rendering plus selection, drag, resize, rotate, snapping and in-place text editing. */
@@ -92,6 +94,7 @@ export function EditorCanvas({
   setEditingId,
   editableRef,
   onTextSelectionChange,
+  onOpenAiUpdate,
 }: EditorCanvasProps) {
   const pageRef = useRef<HTMLDivElement>(null);
   const staticRef = useRef<HTMLDivElement>(null);
@@ -316,9 +319,19 @@ export function EditorCanvas({
                   </span>
                 )}
                 {el.pendingAi && (
-                  <span style={{ ...chip('#2563eb'), left: 0, top: px(-16) }}>
+                  <button
+                    type="button"
+                    data-testid="ai-update-badge"
+                    title="Compare your version with the new AI version"
+                    style={{ ...chip('#2563eb'), left: 0, top: px(-16), cursor: 'pointer', pointerEvents: 'auto', border: 0 }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenAiUpdate?.(el.id);
+                    }}
+                  >
                     <Sparkles style={{ width: px(10), height: px(10) }} /> AI has an update
-                  </span>
+                  </button>
                 )}
                 {el.locked && (
                   <span style={{ ...chip('#334155'), right: 0, top: px(-16) }}>

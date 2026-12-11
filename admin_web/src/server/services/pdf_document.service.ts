@@ -108,3 +108,203 @@ export async function putDocumentAssetContent(ctx: AuthContext, orgId: string, i
   await s.setAssetData(assetId, bytes.toString('base64'));
   return { ok: true };
 }
+
+// ── AI sync ──────────────────────────────────────────────────────────────────────────────
+//
+// When a meeting finishes processing, its saved documents and its project's documents are
+// updated in the background (lib/pdfdoc/sync.ts decides what may change). Each document is
+// synced on its own: one failing never stops the others, and nothing here can fail the
+// meeting pipeline.
+
+type FreshModule = typeof import('../../lib/pdfdoc/fresh.ts');
+type MeetingDto = NonNullable<Awaited<ReturnType<typeof import('./meeting.service.ts').getMeetingForJob>>>;
+
+function meetingSource(m: MeetingDto): import('../../lib/pdfdoc/fresh.ts').MeetingSource {
+  return {
+    id: m.id,
+    title: m.title,
+    createdAt: m.createdAt,
+    summary: m.summary ?? undefined,
+    analysis: (m.analysis ?? null) as Record<string, unknown> | null,
+    transcript: (m.transcript ?? null) as import('../../lib/pdfdoc/fresh.ts').MeetingSource['transcript'],
+    transcripts: (m.transcripts ?? null) as import('../../lib/pdfdoc/fresh.ts').MeetingSource['transcripts'],
+  };
+}
+
+async function loadProjectSource(orgId: string, projectId: string) {
+  const { gqlRead } = await import('../firebase/admin.ts');
+  const res = await gqlRead<{ project: { organizationId: string; name: string; description?: string | null; timeline?: string | null; budget?: number | null; currency?: string | null; overview?: string | null; lead?: { name?: string | null } | null } | null }>(
+    `query ServerDocProject($id: UUID!) {
+      project(id: $id) { organizationId name description timeline budget currency overview lead { name } }
+    }`,
+    { id: projectId },
+  );
+  const p = res.project;
+  if (!p || p.organizationId !== orgId) return null;
+  return {
+    id: projectId,
+    name: p.name,
+    leadName: p.lead?.name ?? undefined,
+    description: p.description ?? undefined,
+    timeline: p.timeline ?? undefined,
+    budget: p.budget ?? null,
+    currency: p.currency ?? undefined,
+    overview: p.overview ?? undefined,
+  };
+}
+
+/** Translates with the AI settings of [uid] (only text missing from a document's translation memory). */
+function serverTranslator(uid: string | null): import('../../lib/pdfdoc/fresh.ts').Translator | undefined {
+  if (!uid) return undefined;
+  return async (texts, target) => {
+    const [{ resolveServerAiConfigForUser }, { translateTextsServer }] = await Promise.all([import('./ai.service.ts'), import('../ai/provider.ts')]);
+    const cfg = await resolveServerAiConfigForUser(uid);
+    const out = await translateTextsServer({ cfg, items: Object.entries(texts).map(([id, text]) => ({ id, text })), targetLanguage: target });
+    return Object.fromEntries(out.map((t) => [t.id, t.text]));
+  };
+}
+
+interface SyncSources {
+  brand: string;
+  meeting?: import('../../lib/pdfdoc/fresh.ts').MeetingSource | null;
+  project?: import('../../lib/pdfdoc/fresh.ts').ProjectSource | null;
+  meetings?: import('../../lib/pdfdoc/fresh.ts').MeetingSource[];
+}
+
+async function syncOne(orgId: string, row: import('../documents/store.ts').PdfDocumentRow, sources: SyncSources, uid: string | null, fresh: FreshModule) {
+  const { syncPageDoc } = await import('../../lib/pdfdoc/sync.ts');
+  const actor = uid ?? row.updatedByUid ?? row.createdByUid ?? 'system';
+  let report: import('../../lib/pdfdoc/sync.ts').SyncReport | null = null;
+  const res = await core().applyUpdate(orgId, actor, row.id, async (doc) => {
+    const next = await fresh.freshContentFor(doc, sources, serverTranslator(uid ?? row.updatedByUid ?? row.createdByUid));
+    if (!next) return null;
+    const synced = syncPageDoc(doc, next.content, { now: new Date().toISOString(), source: sources.meeting?.id });
+    report = synced.report;
+    if (!synced.changed) return null;
+    return next.translationMemory ? { ...synced.doc, meta: { ...synced.doc.meta, translationMemory: next.translationMemory } } : synced.doc;
+  }, 'ai_sync');
+  return { ...res, report: report as import('../../lib/pdfdoc/sync.ts').SyncReport | null };
+}
+
+/**
+ * Background: updates every saved document of [meetingId] and of its project from the latest
+ * AI content. Never throws; returns what happened per document.
+ */
+export async function syncDocumentsForMeeting(orgId: string, meetingId: string, opts: { uid?: string | null } = {}) {
+  const results: Array<{ id: string; changed?: boolean; revision?: number; error?: string }> = [];
+  try {
+    const [{ getMeetingForJob, listProjectMeetingsForJob }, fresh, { AppConfig }] = await Promise.all([
+      import('./meeting.service.ts'),
+      import('../../lib/pdfdoc/fresh.ts'),
+      import('../../app/config.ts'),
+    ]);
+    const meeting = await getMeetingForJob(orgId, meetingId);
+    if (!meeting) return results;
+    const rows = [
+      ...(await core().listForScope(orgId, 'meeting', meetingId)),
+      ...(meeting.projectId ? await core().listForScope(orgId, 'project', meeting.projectId) : []),
+    ];
+    if (!rows.length) return results;
+    const sources: SyncSources = { brand: AppConfig.appName, meeting: meetingSource(meeting) };
+    if (meeting.projectId && rows.some((r) => r.scopeKind === 'project')) {
+      const [project, meetings] = await Promise.all([loadProjectSource(orgId, meeting.projectId), listProjectMeetingsForJob(orgId, meeting.projectId)]);
+      sources.project = project;
+      sources.meetings = meetings.map(meetingSource);
+    }
+    for (const row of rows) {
+      try {
+        const r = await syncOne(orgId, row, sources, opts.uid ?? null, fresh);
+        results.push({ id: row.id, changed: r.changed, revision: r.revision });
+      } catch (err) {
+        results.push({ id: row.id, error: err instanceof Error ? err.message : String(err) });
+        console.warn(`[documents] AI sync of ${row.id} failed:`, err);
+      }
+    }
+  } catch (err) {
+    console.warn(`[documents] AI sync for meeting ${meetingId} failed:`, err);
+  }
+  return results;
+}
+
+/** "Sync with latest AI" in the editor: syncs one document now. */
+export async function syncDocumentNow(ctx: AuthContext, orgId: string, id: string) {
+  await requireOrgPermission(ctx, orgId, 'documents.edit');
+  const row = await core().load(orgId, id);
+  const [{ getMeetingForJob, listProjectMeetingsForJob }, fresh, { AppConfig }] = await Promise.all([
+    import('./meeting.service.ts'),
+    import('../../lib/pdfdoc/fresh.ts'),
+    import('../../app/config.ts'),
+  ]);
+  const sources: SyncSources = { brand: AppConfig.appName };
+  if (row.scopeKind === 'meeting') {
+    const meeting = await getMeetingForJob(orgId, row.scopeId);
+    if (!meeting) throw new (await import('../http/errors.ts')).ApiError(404, 'NOT_FOUND', 'The meeting of this document no longer exists.');
+    sources.meeting = meetingSource(meeting);
+  } else if (row.scopeKind === 'project') {
+    const [project, meetings] = await Promise.all([loadProjectSource(orgId, row.scopeId), listProjectMeetingsForJob(orgId, row.scopeId)]);
+    if (!project) throw new (await import('../http/errors.ts')).ApiError(404, 'NOT_FOUND', 'The project of this document no longer exists.');
+    sources.project = project;
+    sources.meetings = meetings.map(meetingSource);
+  } else {
+    throw new (await import('../http/errors.ts')).ApiError(400, 'BAD_REQUEST', 'Plan documents are versioned: open the new plan version instead.');
+  }
+  const res = await syncOne(orgId, row, sources, ctx.uid, fresh);
+  return { changed: res.changed, revision: res.revision, report: res.report, document: { ...res.document, store: documentStoreKind() } };
+}
+
+/**
+ * Gives the latest analysis of [meetingId] stable item ids (carried over from the meeting's
+ * earlier analyses and the project's other meetings) so document boxes keep their identity
+ * across re-analyses. Stores them on the analysis row; no-op when it already has ids.
+ */
+export async function ensureStableItemIds(orgId: string, meetingId: string): Promise<void> {
+  const [{ gqlRead, gqlWrite }, { assignStableItemIds }] = await Promise.all([import('../firebase/admin.ts'), import('../../lib/ai/item-ids.ts')]);
+  type Row = { id: string; meetingId?: string | null; analysis: Record<string, unknown> | null };
+  const res = await gqlRead<{ meeting: { organizationId: string; projectId: string | null; aiAnalyses_on_meeting: Row[] } | null }>(
+    `query ServerDocMeetingAnalyses($id: UUID!) {
+      meeting(id: $id) { organizationId projectId aiAnalyses_on_meeting(orderBy: [{ createdAt: DESC }], limit: 6) { id analysis } }
+    }`,
+    { id: meetingId },
+  );
+  const m = res.meeting;
+  if (!m || m.organizationId !== orgId) return;
+  const [latest, ...older] = m.aiAnalyses_on_meeting ?? [];
+  if (!latest?.analysis || (latest.analysis as { itemIds?: unknown }).itemIds) return;
+  let others: Row[] = [];
+  if (m.projectId) {
+    try {
+      const p = await gqlRead<{ aiAnalyses: Row[] }>(
+        `query ServerDocProjectAnalyses($projectId: UUID!) {
+          aiAnalyses(where: { projectId: { eq: $projectId } }, orderBy: [{ createdAt: DESC }], limit: 60) { id meetingId analysis }
+        }`,
+        { projectId: m.projectId },
+      );
+      // Latest analysis per other meeting.
+      const seen = new Set<string>([meetingId]);
+      for (const r of p.aiAnalyses ?? []) {
+        if (!r.meetingId || seen.has(r.meetingId)) continue;
+        seen.add(r.meetingId);
+        others.push(r);
+      }
+    } catch {
+      others = [];
+    }
+  }
+  const analysis = assignStableItemIds(latest.analysis, [...older, ...others].map((r) => r.analysis));
+  await gqlWrite(
+    `mutation ServerDocAnalysisItemIds($id: UUID!, $analysis: Any!) {
+      aiAnalysis_update(id: $id, data: { analysis: $analysis })
+    }`,
+    { id: latest.id, analysis },
+  );
+}
+
+/** Called when a meeting's analysis is saved (any processing path): stable ids, then document sync. */
+export async function onMeetingAnalyzed(orgId: string, meetingId: string, uid?: string | null) {
+  try {
+    await ensureStableItemIds(orgId, meetingId);
+  } catch (err) {
+    console.warn(`[documents] stable item ids for meeting ${meetingId} failed:`, err);
+  }
+  return syncDocumentsForMeeting(orgId, meetingId, { uid });
+}

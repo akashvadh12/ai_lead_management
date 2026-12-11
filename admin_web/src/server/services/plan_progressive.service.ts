@@ -13,6 +13,8 @@ import type { ProjectPlanData } from '../../lib/plans/types.ts';
 import type { AuthContext } from '../auth/context.ts';
 import { requireOrgPermission } from '../authorization/tenant.ts';
 import { callJsonWithFallback } from '../ai/fallback.ts';
+import { runPlanVerifyLangGraph } from '../ai/langchain/plan-graph.ts';
+import { advanceStage, failStageRun, getStageRun, startStageRun } from '../ai/langchain/stage-tracker.ts';
 import { gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { syncPlanArchive } from '../storage/archive.ts';
@@ -66,6 +68,14 @@ function launch(state: PlanJobState): Promise<PlanJobState> {
   const existing = running.get(state.planId);
   if (existing) return existing;
   const p = (async () => {
+    startStageRun({
+      pipeline: 'plan',
+      entityId: state.planId,
+      firstStageId: 'gather_context',
+      headline: 'Fetching project brief & meeting transcripts',
+      detail: 'Loading project overview, transcripts, and AI configuration',
+      nextUp: 'Draft project plan sections',
+    });
     const input = await getJson<PlanPromptInput>(`${prefix(state.organizationId, state.planId)}/input.json`);
     if (!input) throw new Error('The plan job input is missing.');
     const cfg = await resolveServerAiConfigForUser(state.uid);
@@ -73,8 +83,21 @@ function launch(state: PlanJobState): Promise<PlanJobState> {
     const basePrompt = buildPlanUserPrompt(input);
     // Devanagari takes roughly 2-3x the tokens of English, Roman Hinglish a bit more.
     const factor = state.language === 'hi' ? 2 : state.language === 'hinglish' ? 1.25 : 1;
+    const totalSections = state.sections.length;
     return runPlanJob(state, {
       generateSection: async (id: PlanSectionId, partial) => {
+        const idx = state.sections.findIndex((s) => s.id === id);
+        const label = state.sections[idx]?.label ?? id;
+        const nextLabel = state.sections[idx + 1]?.label;
+        advanceStage({
+          pipeline: 'plan',
+          entityId: state.planId,
+          stageId: 'draft_sections',
+          headline: `Drafting ${label} (${Math.max(1, idx + 1)} of ${totalSections})`,
+          detail: 'Synthesizing structured plan content from project brief & meetings',
+          nextUp: nextLabel ? `Draft ${nextLabel}` : 'Fact-check & align the full project plan',
+          model: cfg.analysisModel,
+        });
         const res = await callJsonWithFallback<unknown>({
           keys: chain,
           model: cfg.analysisModel,
@@ -89,7 +112,16 @@ function launch(state: PlanJobState): Promise<PlanJobState> {
       },
       savePartial: (plan, s) => writePlanRow(s.planId, plan, s.model || cfg.analysisModel, s.uid),
       finalize: async (plan, s) => {
-        await writePlanRow(s.planId, plan, s.model || cfg.analysisModel, s.uid);
+        await runPlanVerifyLangGraph({
+          planId: s.planId,
+          plan,
+          contextSummary: basePrompt,
+          geminiKeys: chain,
+          model: s.model || cfg.analysisModel,
+          persistPlan: async (verifiedPlan) => {
+            await writePlanRow(s.planId, verifiedPlan, s.model || cfg.analysisModel, s.uid);
+          },
+        });
         await syncPlanArchive(s.organizationId, s.projectId, s.planId).catch(() => undefined);
       },
       saveState,
@@ -98,11 +130,13 @@ function launch(state: PlanJobState): Promise<PlanJobState> {
     });
   })()
     .catch(async (err) => {
+      const errMsg = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+      failStageRun({ pipeline: 'plan', entityId: state.planId, error: errMsg });
       const cur = (await readState(state.organizationId, state.planId).catch(() => null)) ?? state;
       const failed: PlanJobState = {
         ...cur,
         status: 'failed',
-        error: (err instanceof Error ? err.message : String(err)).slice(0, 500),
+        error: errMsg,
       };
       await saveState(failed).catch(() => undefined);
       return failed;
@@ -177,9 +211,10 @@ function maybeResume(state: PlanJobState | null): PlanJobState | null {
 
 export async function getPlanProgress(ctx: AuthContext, organizationId: string, projectId: string, planId: string) {
   await getProjectDetail(ctx, organizationId, projectId);
+  const aiStage = getStageRun('plan', planId);
   const state = maybeResume(await readState(organizationId, planId));
-  if (!state || state.projectId !== projectId) return { job: null };
-  return { job: view(state) };
+  if (!state || state.projectId !== projectId) return { job: null, aiStage };
+  return { job: view(state), aiStage };
 }
 
 export async function retryPlanJob(ctx: AuthContext, organizationId: string, projectId: string, planId: string) {

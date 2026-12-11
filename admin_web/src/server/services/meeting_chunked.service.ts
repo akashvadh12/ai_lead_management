@@ -23,6 +23,7 @@ import {
   transcriptionSystemPrompt,
 } from '../../lib/ai/prompts.ts';
 import { AI_PROVIDERS, type MeetingAnalysisData, type TranscriptData } from '../../lib/ai/types.ts';
+import { getStageRun } from '../ai/langchain/stage-tracker.ts';
 import type { AuthContext } from '../auth/context.ts';
 import { requireOrgPermission } from '../authorization/tenant.ts';
 import { geminiCallJson } from '../ai/gemini/client.ts';
@@ -556,8 +557,9 @@ function maybeResume(state: ChunkJobState | null, meeting: MeetingDto): ChunkJob
 
 export async function getMeetingProgress(ctx: AuthContext, organizationId: string, meetingId: string) {
   const meeting = await getMeetingDetail(ctx, organizationId, meetingId);
+  const aiStage = getStageRun('meeting', meetingId);
   const state = maybeResume(await readState(organizationId, meetingId), meeting);
-  if (!state || state.organizationId !== organizationId) return { job: null };
+  if (!state || state.organizationId !== organizationId) return { job: null, aiStage };
   const transcripts: Map<number, ChunkTranscript> =
     state.status === 'completed'
       ? new Map()
@@ -600,6 +602,7 @@ export async function getMeetingProgress(ctx: AuthContext, organizationId: strin
     keyPoints: notes.flatMap((n) => n.keyPoints).slice(0, 60),
     decisions: notes.flatMap((n) => n.decisions).slice(0, 40),
     actionItems: notes.flatMap((n) => n.actionItems).slice(0, 40),
+    aiStage,
   };
 }
 

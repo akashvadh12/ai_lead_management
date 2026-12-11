@@ -10,9 +10,10 @@ import { buildPlanPdfSections } from '../../pdf/plan.ts';
 import { collectTexts } from '../../pdf/translate.ts';
 import type { ProjectPlanData } from '../../plans/types.ts';
 import { buildMeetingAudienceSections, buildProjectPdfContent, meetingPageDoc, planPageDoc, projectPageDoc, type ProjectContentInput } from '../convert.ts';
+import { translationMemoryOf } from '../fresh.ts';
 import { withFontMeasurer } from '../print.ts';
 import type { DocAudience, DocScopeKind, PageDoc } from '../types.ts';
-import { RevisionConflictError, type DocumentPersistence, type DocumentRecord, type RevisionSummary } from './persistence.ts';
+import { RevisionConflictError, type AiSyncReport, type DocumentPersistence, type DocumentRecord, type RevisionSummary } from './persistence.ts';
 
 interface ApiDocument {
   id: string;
@@ -70,6 +71,10 @@ export function createApiPersistence(orgId: string, docId: string): DocumentPers
     assetUrl(assetId) {
       return `${base}/assets/${encodeURIComponent(assetId)}`;
     },
+    async syncWithAi() {
+      const { data } = await apiRequest<{ changed: boolean; report: AiSyncReport | null; document: ApiDocument }>(`${base}/sync`, { method: 'POST', json: {} });
+      return { changed: data.changed, report: data.report, record: toRecord(data.document) };
+    },
   };
 }
 
@@ -104,9 +109,10 @@ export async function openProjectDocument(opts: {
   const found = await existing(opts.orgId, { scopeKind: 'project', scopeId: opts.projectId, audience: opts.audience, language: opts.language });
   if (found) return found;
   let translations: Record<string, string> | null = null;
+  let texts: Record<string, string> = {};
   if (opts.language !== 'en') {
     const labels = pdfLabels(opts.language);
-    const { texts } = collectTexts((tr) => buildProjectPdfContent(opts.content, labels, opts.language, opts.audience, tr));
+    ({ texts } = collectTexts((tr) => buildProjectPdfContent(opts.content, labels, opts.language, opts.audience, tr)));
     if (Object.keys(texts).length) translations = await translateTexts(texts, opts.language);
   }
   const doc = await withFontMeasurer((measurer) =>
@@ -115,7 +121,13 @@ export async function openProjectDocument(opts: {
       { measurer },
     ),
   );
-  return openOrCreate(opts.orgId, { scopeKind: 'project', scopeId: opts.projectId, projectId: opts.projectId, audience: opts.audience, language: opts.language, content: doc });
+  return openOrCreate(opts.orgId, { scopeKind: 'project', scopeId: opts.projectId, projectId: opts.projectId, audience: opts.audience, language: opts.language, content: withTranslationMemory(doc, texts, translations) });
+}
+
+/** Keeps the translations so AI sync reuses them for unchanged text (no spurious updates). */
+function withTranslationMemory(doc: PageDoc, texts: Record<string, string>, translations: Record<string, string> | null): PageDoc {
+  if (!translations) return doc;
+  return { ...doc, meta: { ...doc.meta, translationMemory: translationMemoryOf(texts, translations) } };
 }
 
 /** Opens the saved meeting document (client or team), creating it from the meeting content the first time. */
@@ -133,9 +145,10 @@ export async function openMeetingDocument(opts: {
   const found = await existing(opts.orgId, { scopeKind: 'meeting', scopeId: opts.meetingId, audience: opts.audience, language: opts.language });
   if (found) return found;
   let translations: Record<string, string> | null = null;
+  let texts: Record<string, string> = {};
   if (opts.language !== 'en') {
     const labels = pdfLabels(opts.language);
-    const { texts } = collectTexts((tr) => buildMeetingAudienceSections(opts.content, labels, opts.language, opts.audience, tr));
+    ({ texts } = collectTexts((tr) => buildMeetingAudienceSections(opts.content, labels, opts.language, opts.audience, tr)));
     if (Object.keys(texts).length) translations = await translateTexts(texts, opts.language);
   }
   const doc = await withFontMeasurer((measurer) =>
@@ -144,7 +157,7 @@ export async function openMeetingDocument(opts: {
       { measurer },
     ),
   );
-  return openOrCreate(opts.orgId, { scopeKind: 'meeting', scopeId: opts.meetingId, projectId: opts.projectId ?? null, audience: opts.audience, language: opts.language, content: doc });
+  return openOrCreate(opts.orgId, { scopeKind: 'meeting', scopeId: opts.meetingId, projectId: opts.projectId ?? null, audience: opts.audience, language: opts.language, content: withTranslationMemory(doc, texts, translations) });
 }
 
 /** Opens the saved plan document, creating it from the plan the first time. */

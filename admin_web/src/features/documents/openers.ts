@@ -12,6 +12,7 @@ import { formatDate } from '@/lib/formatters';
 import { meetingPdfInput, PDF_BRAND, planPdfParams } from '@/lib/pdf/actions';
 import type { DocLanguage } from '@/lib/pdf/labels';
 import type { ProjectPlanRecord } from '@/lib/plans/types';
+import { projectContentInput } from '@/lib/pdfdoc/fresh';
 import type { DocAudience, DocScopeKind } from '@/lib/pdfdoc/types';
 
 interface TranscriptLike {
@@ -129,25 +130,7 @@ export async function openProjectPdfDocument(opts: {
     audience: opts.audience,
     language: opts.language,
     brand: PDF_BRAND,
-    content: {
-      projectName: p.name,
-      order: 'newest',
-      overview: {
-        clientName: p.leadName,
-        description: p.description,
-        timeline: p.timeline,
-        budget: p.budget ?? null,
-        currency: p.currency,
-        internalOverview: p.overview,
-      },
-      meetings: opts.sessions.map((s) => ({
-        meetingId: s.id,
-        title: s.title,
-        dateLabel: formatDate(s.createdAt),
-        createdAt: s.createdAt,
-        content: meetingPdfInput({ language: opts.language, analysis: s.analysis, summary: s.summary, primaryTranscript: s.transcript, transcripts: s.transcripts }),
-      })),
-    },
+    content: projectContentInput(opts.language, p, opts.sessions),
   });
 }
 

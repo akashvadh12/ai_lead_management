@@ -74,6 +74,20 @@ export async function recordActivity(
     actorUid,
     source: 'server',
   });
+  if (entry.action === 'meeting.analyzed' && entry.entityId) scheduleDocumentSyncFor(organizationId, entry);
+}
+
+/**
+ * Every meeting processing path (server stage 1, re-analysis, chunked long audio) records
+ * `meeting.analyzed` once its analysis is saved: that is when saved PDF documents of the
+ * meeting and its project are synced with the new AI content (in the background).
+ */
+function scheduleDocumentSyncFor(organizationId: string, entry: ActivityEntryInput): void {
+  void (async () => {
+    const { meetingOfAnalysis, scheduleMeetingDocumentSync } = await import('../documents/auto-sync.ts');
+    const meetingId = entry.entityType === 'meeting' ? entry.entityId! : entry.entityType === 'analysis' ? await meetingOfAnalysis(organizationId, entry.entityId!) : null;
+    if (meetingId) scheduleMeetingDocumentSync(organizationId, meetingId, entry.actorUid);
+  })().catch((err) => console.warn('[documents] could not schedule AI sync:', err));
 }
 
 export async function listOrgActivity(

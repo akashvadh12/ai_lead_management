@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../app/theme/app_palette.dart';
 import '../../../../core/utils/firestore_utils.dart';
+import '../../../../shared/widgets/ai_stage_stepper.dart';
 import '../../../../shared/widgets/common.dart';
 import '../../data/plan_repository.dart';
 
@@ -25,6 +26,7 @@ class PlanProgressCard extends StatefulWidget {
 
 class _PlanProgressCardState extends State<PlanProgressCard> {
   Map<String, dynamic>? _job;
+  Map<String, dynamic>? _aiStage;
   Timer? _timer;
   Timer? _ticker;
   bool _retrying = false;
@@ -53,10 +55,14 @@ class _PlanProgressCardState extends State<PlanProgressCard> {
       final data = await context.read<PlanRepository>().getProgress(widget.orgId, widget.projectId, widget.planId);
       if (!mounted) return;
       final job = data['job'] is Map ? Map<String, dynamic>.from(data['job'] as Map) : null;
-      setState(() => _job = job);
-      if (job == null) return;
-      final active = job['active'] == true;
-      final marker = ((job['done'] as num?)?.toInt() ?? 0) * 10 + (active ? 0 : 1);
+      final aiStage = data['aiStage'] is Map ? Map<String, dynamic>.from(data['aiStage'] as Map) : null;
+      setState(() {
+        _job = job;
+        _aiStage = aiStage;
+      });
+      if (job == null && aiStage?['active'] != true) return;
+      final active = job?['active'] == true || aiStage?['active'] == true;
+      final marker = ((job?['done'] as num?)?.toInt() ?? 0) * 10 + (active ? 0 : 1);
       if (_marker != -1 && marker != _marker) SqlSyncBus.instance.notify('plans');
       _marker = marker;
       if (active) _timer = Timer(const Duration(seconds: 3), _load);
@@ -87,7 +93,14 @@ class _PlanProgressCardState extends State<PlanProgressCard> {
   @override
   Widget build(BuildContext context) {
     final job = _job;
-    if (job == null || job['status'] == 'completed') return const SizedBox.shrink();
+    final aiStage = _aiStage;
+    if (job == null || job['status'] == 'completed') {
+      if (aiStage == null || aiStage['active'] != true) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: AiStageStepper(stage: aiStage),
+      );
+    }
     final theme = Theme.of(context);
     final total = (job['total'] as num?)?.toInt() ?? 1;
     final done = (job['done'] as num?)?.toInt() ?? 0;
@@ -101,6 +114,10 @@ class _PlanProgressCardState extends State<PlanProgressCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (aiStage != null) ...[
+              AiStageStepper(stage: aiStage),
+              const SizedBox(height: 12),
+            ],
             Row(children: [
               Expanded(child: Text('Writing the plan section by section', style: theme.textTheme.titleSmall)),
               Container(

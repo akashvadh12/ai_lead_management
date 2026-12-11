@@ -15,6 +15,7 @@ import {
   Plus,
   Printer,
   Redo2,
+  RefreshCw,
   Scan,
   Shapes,
   Sparkles,
@@ -38,8 +39,10 @@ import type { EditorAction } from '@/lib/pdfdoc/editor/state';
 import type { DocLanguage } from '@/lib/pdf/labels';
 import { editorPageCss, MM_PX } from '@/lib/pdfdoc/editor/view';
 import { printPageDocInFrame } from '@/lib/pdfdoc/print';
+import { pendingUpdates } from '@/lib/pdfdoc/sync';
 import type { DocAudience, PageElement } from '@/lib/pdfdoc/types';
 import { cn } from '@/lib/utils';
+import { AiUpdatesDialog } from './AiUpdatesDialog';
 import { EditorCanvas } from './EditorCanvas';
 import { HistoryPanel } from './HistoryPanel';
 import { Inspector } from './Inspector';
@@ -142,6 +145,9 @@ export function DocumentEditor({
   const [shapeMenu, setShapeMenu] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [format, setFormat] = useState<FormatState>(EMPTY_FORMAT);
+  const [aiReview, setAiReview] = useState<{ focusId: string | null } | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const closeAiReview = useCallback(() => setAiReview(null), []);
   const [copyNotice, setCopyNotice] = useState<{ targetId: string; targetAudience: DocAudience; message: string } | null>(null);
   const editableRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -285,6 +291,34 @@ export function DocumentEditor({
       setCopyNotice(result);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not copy to the other version.', 'error');
+    }
+  }
+
+  const aiUpdates = useMemo(() => pendingUpdates(doc), [doc]);
+  const canSync = !readOnly && !!persistence.syncWithAi && doc.scope.kind !== 'plan';
+
+  /** "Sync with latest AI": saves pending edits, applies the latest AI content on the server, then loads the result. */
+  async function syncWithAi() {
+    if (!persistence.syncWithAi || syncing) return;
+    setEditingId(null);
+    setSyncing(true);
+    try {
+      await flush();
+      const result = await persistence.syncWithAi();
+      applyRecord(result.record);
+      const r = result.report;
+      const parts = r
+        ? [
+            r.updated.length && `${r.updated.length} updated`,
+            r.inserted.length && `${r.inserted.length} added`,
+            r.pending.length && `${r.pending.length} to review`,
+          ].filter(Boolean)
+        : [];
+      toast(result.changed ? `Synced with the latest AI notes${parts.length ? `: ${parts.join(', ')}` : ''}.` : 'Already up to date with the latest AI notes.', 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not sync with the latest AI notes.', 'error');
+    } finally {
+      setSyncing(false);
     }
   }
 
@@ -503,6 +537,24 @@ export function DocumentEditor({
         </div>
 
         <div className="flex items-center gap-1">
+          {aiUpdates.length > 0 && (
+            <div className="mr-1 flex items-center gap-1 rounded-lg bg-[#2563eb]/10 py-0.5 pr-0.5 pl-2" data-testid="ai-updates-indicator">
+              <button type="button" className="inline-flex items-center gap-1 text-[12px] font-medium text-[#2563eb]" onClick={() => setAiReview({ focusId: null })} title="Review the AI updates">
+                <Sparkles className="h-3.5 w-3.5" /> {aiUpdates.length} AI {aiUpdates.length === 1 ? 'update' : 'updates'}
+              </button>
+              {!readOnly && (
+                <Button size="sm" variant="solid" className="h-7 px-2 text-[11px]" onClick={() => dispatch({ type: 'acceptAllAi' })} title="Use the new AI version in every box with an update">
+                  Accept all
+                </Button>
+              )}
+            </div>
+          )}
+          {canSync && (
+            <ToolBtn label="Sync with latest AI" onClick={() => void syncWithAi()} disabled={syncing}>
+              {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              <span className="hidden xl:inline">Sync with latest AI</span>
+            </ToolBtn>
+          )}
           {versions && (
             <VersionsMenu
               audience={doc.audience}
@@ -574,6 +626,7 @@ export function DocumentEditor({
                 setEditingId={setEditingId}
                 editableRef={editableRef}
                 onTextSelectionChange={refreshFormat}
+                onOpenAiUpdate={(id) => setAiReview({ focusId: id })}
               />
             </div>
           </div>
@@ -660,10 +713,15 @@ export function DocumentEditor({
                 replaceTargetRef.current = id;
                 fileRef.current?.click();
               }}
+              onCompareAi={(id) => setAiReview({ focusId: id })}
             />
           )}
         </aside>
       </div>
+
+      {aiReview && (
+        <AiUpdatesDialog updates={aiUpdates} focusId={aiReview.focusId} readOnly={readOnly} dispatch={dispatch} onClose={closeAiReview} />
+      )}
 
       <input
         ref={fileRef}

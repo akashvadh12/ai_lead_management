@@ -194,6 +194,23 @@ export async function getMeetingDetail(
   return hydrateMeetingDto(res.meeting);
 }
 
+/** Server-internal: a project's meetings, newest first (background document sync; no user context). */
+export async function listProjectMeetingsForJob(organizationId: string, projectId: string, limit = 200) {
+  const res = await gqlRead<{ meetings: RawMeetingRow[] }>(
+    `query ServerJobProjectMeetings($orgId: UUID!, $projectId: UUID!, $limit: Int!) {
+      meetings(
+        where: { organizationId: { eq: $orgId }, projectId: { eq: $projectId } }
+        orderBy: [{ createdAt: DESC }]
+        limit: $limit
+      ) {
+        ${MEETING_SELECT}
+      }
+    }`,
+    { orgId: organizationId, projectId, limit },
+  );
+  return (res.meetings ?? []).map(hydrateMeetingDto);
+}
+
 /** Server-internal lookup (no user context) for background jobs that resume after a restart. */
 export async function getMeetingForJob(organizationId: string, meetingId: string) {
   const res = await gqlRead<{ meeting: RawMeetingRow | null }>(
@@ -496,6 +513,11 @@ export async function updateMeeting(
   }
 
   await syncMeetingArchive(organizationId, meetingId);
+  if (input.analysis !== undefined && input.analysis !== null) {
+    // An analysis saved from the browser: update saved PDF documents in the background.
+    const { scheduleMeetingDocumentSync } = await import('../documents/auto-sync.ts');
+    scheduleMeetingDocumentSync(organizationId, meetingId, ctx.uid);
+  }
   scheduleRealtimeSignal({
     organizationId,
     channels: ['meetings', 'projects', 'analyses', 'dashboard'],
