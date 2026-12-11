@@ -106,6 +106,8 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
     }
     setState(() => _exporting = true);
     try {
+      final heading = [widget.meeting.title, widget.meeting.link.projectName, widget.meeting.link.leadName, AppConfig.appName];
+      final fonts = await loadFontsForDocument(heading, _sections);
       final html = buildExportHtml(
         meeting: widget.meeting,
         version: _version,
@@ -113,9 +115,16 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
         brandName: AppConfig.appName,
         language: _language,
         logoBase64Png: await loadPdfLogoBase64(),
-        fonts: await PdfFonts.load(),
+        fonts: fonts,
       );
-      await shareHtmlAsPdf(html: html, fileName: exportFileName(widget.meeting, _version, _language));
+      await shareHtmlAsPdf(
+        html: html,
+        fileName: exportFileName(widget.meeting, _version, _language),
+        // The plain Dart PDF cannot shape Devanagari, so Hindi has no fallback.
+        fallback: fonts != null
+            ? null
+            : () => buildFallbackPdf(title: widget.meeting.title, footer: AppConfig.appName, sections: _sections),
+      );
     } catch (e) {
       if (mounted) showSnack(context, 'Could not create the PDF: ${describeError(e)}', isError: true);
     } finally {

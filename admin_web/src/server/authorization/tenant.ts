@@ -58,16 +58,28 @@ interface MemberOrgQueryResult {
 }
 
 const MEMBERSHIP_CACHE_TTL_MS = 10_000;
-const membershipCache = new Map<string, { value: VerifiedMemberContext; expiresAt: number }>();
+// Kept on globalThis so every route bundle shares one cache in `next dev`.
+type TenantGlobal = typeof globalThis & {
+  __brieflyMembership?: Map<string, { value: VerifiedMemberContext; expiresAt: number }>;
+  __brieflyMembershipInflight?: Map<string, Promise<VerifiedMemberContext>>;
+};
+const tenantGlobal = globalThis as TenantGlobal;
+const membershipCache = (tenantGlobal.__brieflyMembership ??= new Map());
+// The app opens with about ten parallel requests for the same user and
+// organization. Share one membership query between them instead of running ten.
+const membershipInflight = (tenantGlobal.__brieflyMembershipInflight ??= new Map());
 
 export function invalidateMembershipCache(organizationId?: string, uid?: string): void {
   if (!organizationId) {
     membershipCache.clear();
+    membershipInflight.clear();
     return;
   }
-  for (const key of membershipCache.keys()) {
-    if (uid ? key === `${uid}:${organizationId}` : key.endsWith(`:${organizationId}`)) {
-      membershipCache.delete(key);
+  for (const map of [membershipCache, membershipInflight] as Array<Map<string, unknown>>) {
+    for (const key of [...map.keys()]) {
+      if (uid ? key === `${uid}:${organizationId}` : key.endsWith(`:${organizationId}`)) {
+        map.delete(key);
+      }
     }
   }
 }
@@ -81,12 +93,25 @@ export async function requireOrgMembership(
   }
 
   const cacheKey = `${ctx.uid}:${organizationId}`;
-  const now = Date.now();
   const cached = membershipCache.get(cacheKey);
-  if (cached && now < cached.expiresAt) {
+  if (cached && Date.now() < cached.expiresAt) {
     return cached.value;
   }
+  const pending = membershipInflight.get(cacheKey);
+  if (pending) return pending;
+  const load = loadOrgMembership(ctx, organizationId, cacheKey).finally(() => {
+    membershipInflight.delete(cacheKey);
+  });
+  membershipInflight.set(cacheKey, load);
+  return load;
+}
 
+async function loadOrgMembership(
+  ctx: AuthContext,
+  organizationId: string,
+  cacheKey: string,
+): Promise<VerifiedMemberContext> {
+  const now = Date.now();
   const res = await gqlRead<MemberOrgQueryResult>(
     `query CheckMember($orgId: UUID!, $uid: String!) {
       organization(id: $orgId) {

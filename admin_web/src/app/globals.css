@@ -2,6 +2,23 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Bundled Noto Sans Devanagari (SIL OFL) so Hindi text in the UI renders in it after Fraunces. */
+@font-face {
+  font-family: "Noto Sans Devanagari";
+  src: url("/fonts/NotoSansDevanagari-Regular.subset.ttf") format("truetype");
+  font-weight: 100 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Noto Sans Devanagari";
+  src: url("/fonts/NotoSansDevanagari-Bold.subset.ttf") format("truetype");
+  font-weight: 601 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* Briefly AI — Operate-mode neutral palette with restrained blue accent */
 :root {
   --bg-ground: #f4f4f3;
@@ -54,7 +71,8 @@
   --color-lavender: #dbeafe;
   --color-night: #0b0d11;
   --color-blue: #2563eb;
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  /* Fraunces everywhere; Hindi (Devanagari) glyphs fall back to Noto Sans Devanagari. */
+  --font-sans: var(--font-fraunces, "Fraunces"), "Noto Sans Devanagari", Georgia, "Times New Roman", serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 

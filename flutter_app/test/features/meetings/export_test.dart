@@ -153,6 +153,38 @@ void main() {
       expect(html, contains('क्लाइंट के लिए तैयार'));
     });
 
+    test('English documents do not carry the Devanagari font; the logo stays small', () async {
+      final sections = buildExportSections(_meeting(), ExportVersion.client, MeetingLanguage.english);
+      final logo = await loadPdfLogoBase64();
+      final html = buildExportHtml(
+        meeting: _meeting(),
+        version: ExportVersion.client,
+        sections: sections,
+        brandName: 'Briefly',
+        logoBase64Png: logo,
+        fonts: await PdfFonts.load(),
+      );
+      expect(html, isNot(contains('@font-face')));
+      expect(html, isNot(contains('BrieflyNoto')));
+      expect(logo, isNotNull);
+      expect(logo!.length, lessThan(60 * 1024), reason: 'the 1024 px launcher logo would add ~730 KB');
+      expect(html.length, lessThan(100 * 1024));
+    });
+
+    test('fonts are loaded only for Devanagari text', () async {
+      expect(containsDevanagari(['Hello', 'Saransh']), isFalse);
+      expect(containsDevanagari(['Hello', 'सारांश']), isTrue);
+      expect(await loadFontsFor(['English only']), isNull);
+      expect(await loadFontsFor(['हिंदी']), isNotNull);
+    });
+
+    test('the Dart fallback PDF is a valid PDF', () async {
+      final sections = buildExportSections(_meeting(), ExportVersion.team, MeetingLanguage.english);
+      final bytes = await buildFallbackPdf(title: 'Kickoff', footer: 'Briefly', sections: sections);
+      expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
+      expect(bytes.length, greaterThan(1000));
+    });
+
     test('Hindi titles keep their letters in the file name', () {
       final m = _meeting(title: 'अस्पताल ऐप मीटिंग');
       final name = exportFileName(m, ExportVersion.client, MeetingLanguage.hindi);

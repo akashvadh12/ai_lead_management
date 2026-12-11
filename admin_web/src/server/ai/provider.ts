@@ -265,7 +265,10 @@ export async function translateTextsServer(opts: {
     else todo.push(item);
   }
 
-  const batches = chunkTexts(todo);
+  // Output (especially Devanagari) is generated token by token, so one big batch
+  // takes as long as its whole output. Several small batches run in parallel and
+  // finish in the time of the slowest one.
+  const batches = chunkTexts(todo, 2500, 30);
   await Promise.all(
     batches.map(async (batch) => {
       const res = await geminiGenerate({

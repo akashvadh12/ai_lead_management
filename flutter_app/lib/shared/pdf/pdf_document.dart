@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../../core/errors/app_exception.dart';
@@ -50,6 +53,27 @@ String exportBlockHtml(String text) {
   if (inList) out.write('</ul>');
   return out.toString();
 }
+
+final _devanagari = RegExp(r'[\u0900-\u097F]');
+
+/// Whether [texts] contain Devanagari, i.e. whether the bundled font is needed.
+bool containsDevanagari(Iterable<String> texts) => texts.any(_devanagari.hasMatch);
+
+/// The texts of a document that decide whether the Devanagari font is needed.
+Iterable<String> _documentTexts(Iterable<String> heading, Iterable<ExportSection> sections) => [
+  ...heading,
+  for (final s in sections)
+    if (s.enabled) ...[s.title, s.text],
+];
+
+/// Loads the Devanagari font only when [texts] need it. Embedding it adds about
+/// 470 KB to the HTML, which slows the phone's PDF renderer for no benefit in
+/// English or Hinglish documents.
+Future<PdfFonts?> loadFontsFor(Iterable<String> texts) => containsDevanagari(texts) ? PdfFonts.load() : Future.value();
+
+/// Fonts to embed for a document made of [heading] strings and [sections].
+Future<PdfFonts?> loadFontsForDocument(Iterable<String> heading, Iterable<ExportSection> sections) =>
+    loadFontsFor(_documentTexts(heading, sections));
 
 /// Noto Sans Devanagari (Latin + Devanagari subset, SIL OFL) embedded in the
 /// PDF so Hindi is shaped and drawn correctly on every device, whatever fonts
@@ -102,6 +126,7 @@ String buildDocumentHtml({
   String? logoBase64Png,
   PdfFonts? fonts,
 }) {
+  final needsFont = fonts != null && containsDevanagari(_documentTexts([title, subtitle, brandName, footer], sections));
   final body = StringBuffer();
   for (final s in sections) {
     if (!s.enabled || s.text.trim().isEmpty) continue;
@@ -113,9 +138,9 @@ String buildDocumentHtml({
   return '''<!DOCTYPE html>
 <html lang="$langTag"><head><meta charset="utf-8">
 <style>
-${fonts?.css ?? ''}
+${needsFont ? fonts.css : ''}
 @page { margin: 18mm 16mm; }
-body { font-family: '${PdfFonts.family}', 'Noto Sans', 'Noto Sans Devanagari', 'Roboto', Arial, sans-serif; color: #1b1428; font-size: 11.5pt; line-height: 1.6; }
+body { font-family: ${needsFont ? "'${PdfFonts.family}', " : ''}'Noto Sans', 'Noto Sans Devanagari', 'Roboto', Arial, sans-serif; color: #1b1428; font-size: 11.5pt; line-height: 1.6; }
 header { display: flex; align-items: center; gap: 14px; padding-bottom: 14px; border-bottom: 3px solid #6a2de0; margin-bottom: 18px; }
 header img { width: 52px; height: 52px; }
 .brand { color: #6a2de0; font-weight: 700; font-size: 10pt; letter-spacing: .04em; text-transform: uppercase; }
@@ -150,26 +175,112 @@ String pdfFileName(String title, String suffix, {String fallback = 'Document'}) 
 }
 
 String? _cachedLogoBase64;
-String _encodeLogoBase64(Uint8List bytes) => base64Encode(bytes);
 
-/// The app logo for the PDF header (cached), or null when it cannot be loaded.
+/// The app logo for the PDF header, or null when it cannot be loaded. It is a
+/// 144 px copy (about 20 KB); the full 1024 px launcher logo is 550 KB and
+/// would make every PDF's HTML three times larger.
 Future<String?> loadPdfLogoBase64() async {
   if (_cachedLogoBase64 != null) return _cachedLogoBase64;
   try {
-    final raw = (await rootBundle.load('assets/logo.png')).buffer.asUint8List();
-    return _cachedLogoBase64 = await compute(_encodeLogoBase64, raw);
+    final raw = (await rootBundle.load('assets/pdf_logo.png')).buffer.asUint8List();
+    return _cachedLogoBase64 = base64Encode(raw);
   } catch (_) {
     return null;
   }
 }
 
+/// How long the phone's PDF renderer may take before the export gives up.
+const pdfRenderTimeout = Duration(seconds: 40);
+
+/// A plain Dart PDF of [sections] with the bundled font. It does not shape
+/// Devanagari (conjuncts and vowel signs come out wrong), so use it only for
+/// Latin text; it is the fallback when the platform renderer fails or hangs.
+Future<Uint8List> buildFallbackPdf({
+  required String title,
+  required String footer,
+  required List<ExportSection> sections,
+}) async {
+  final regular = pw.Font.ttf(await rootBundle.load(PdfFonts.regularAsset));
+  final bold = pw.Font.ttf(await rootBundle.load(PdfFonts.boldAsset));
+  final accent = PdfColor.fromHex('#6a2de0');
+  final doc = pw.Document(
+    theme: pw.ThemeData.withFont(base: regular, bold: bold),
+  );
+  doc.addPage(
+    pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.fromLTRB(44, 44, 44, 52),
+      footer: (c) => pw.Text(
+        '$footer  ·  ${c.pageNumber}/${c.pagesCount}',
+        style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+      ),
+      build: (c) => [
+        pw.Text(title, style: pw.TextStyle(font: bold, fontSize: 20)),
+        pw.Divider(color: accent, thickness: 2),
+        for (final s in sections)
+          if (s.enabled && s.text.trim().isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text(
+              s.title,
+              style: pw.TextStyle(font: bold, fontSize: 13, color: accent),
+            ),
+            pw.SizedBox(height: 4),
+            for (final raw in s.text.split('\n'))
+              if (raw.trim().isNotEmpty)
+                raw.trimLeft().startsWith('• ') || raw.trimLeft().startsWith('- ')
+                    ? pw.Bullet(text: raw.trimLeft().substring(2).trim(), style: const pw.TextStyle(fontSize: 10.5))
+                    : pw.Paragraph(
+                        text: raw.trim(),
+                        style: const pw.TextStyle(fontSize: 10.5),
+                        margin: const pw.EdgeInsets.only(bottom: 3),
+                      ),
+          ],
+      ],
+    ),
+  );
+  return doc.save();
+}
+
 /// Renders [html] with the platform renderer, which shapes Hindi (Devanagari)
 /// correctly (the pure-Dart PDF writer cannot), then opens the share sheet.
-Future<void> shareHtmlAsPdf({required String html, required String fileName}) async {
-  if (!(await Printing.info()).canConvertHtml) {
+///
+/// The renderer is a hidden WebView and can stall on some devices, so it is
+/// given [pdfRenderTimeout]. When it fails or times out, [fallback] (a plain
+/// Dart PDF, Latin text only) is used if given; otherwise an [AppException]
+/// explains what happened. Either way this future always completes.
+Future<void> shareHtmlAsPdf({
+  required String html,
+  required String fileName,
+  Future<Uint8List> Function()? fallback,
+  Duration timeout = pdfRenderTimeout,
+}) async {
+  Uint8List? bytes;
+  Object? failure;
+  try {
+    // `printing` omits `canConvertHtml` from `Printing.info()` on Android and
+    // iOS even though both implement `convertHtml`, so call it directly.
+    // ignore: deprecated_member_use
+    bytes = await Printing.convertHtml(html: html).timeout(timeout);
+  } on MissingPluginException {
     throw const AppException('This device cannot create PDFs from the app.');
+  } on UnimplementedError {
+    throw const AppException('This device cannot create PDFs from the app.');
+  } catch (e) {
+    failure = e;
   }
-  // ignore: deprecated_member_use
-  final bytes = await Printing.convertHtml(html: html);
+  if (bytes == null && fallback != null) {
+    try {
+      bytes = await fallback().timeout(const Duration(seconds: 30));
+    } catch (_) {
+      // Report the renderer's failure below.
+    }
+  }
+  if (bytes == null) {
+    throw AppException(
+      failure is TimeoutException
+          ? 'Creating the PDF took longer than ${timeout.inSeconds} seconds. Update "Android System WebView" and try again, or export in English.'
+          : 'The PDF engine failed: ${failure ?? 'unknown error'}',
+    );
+  }
   await Printing.sharePdf(bytes: bytes, filename: fileName);
 }

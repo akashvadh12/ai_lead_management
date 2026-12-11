@@ -36,6 +36,7 @@ import { Badge } from '@/components/ui/badge';
 import { BrandLogo } from '@/components/ui/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { LiquidNavIndicator } from '@/components/layout/LiquidNavIndicator';
 import { Modal } from '@/components/ui/modal';
 import { useAuth } from '@/features/auth/useAuth';
 import { NoOrganizationView } from '@/features/organizations/NoOrganizationView';
@@ -118,7 +119,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const headerControlsRef = useRef<HTMLDivElement | null>(null);
   const desktopNavRef = useRef<HTMLElement | null>(null);
   const desktopNavLinksRef = useRef<Record<string, HTMLAnchorElement | null>>({});
-  const [navPill, setNavPill] = useState<{ top: number; height: number; ready: boolean }>({
+  const [navPill, setNavPill] = useState<{ key: string | null; top: number; height: number; ready: boolean }>({
+    key: null,
     top: 0,
     height: 0,
     ready: false,
@@ -230,6 +232,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     const navRect = navEl.getBoundingClientRect();
     const linkRect = activeEl.getBoundingClientRect();
     setNavPill({
+      key: activeNavTo,
       top: linkRect.top - navRect.top + navEl.scrollTop,
       height: linkRect.height,
       ready: true,
@@ -418,11 +421,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
               title={!showLabels ? item.label : undefined}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'relative z-10 flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition-colors duration-200',
+                'relative z-10 flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:outline-none',
                 !showLabels && 'justify-center px-0',
                 active
                   ? registerDesktopRefs
-                    ? 'text-[#2563eb] dark:text-[#60a5fa]'
+                    ? 'font-semibold text-[var(--text-primary)]'
                     : 'bg-[#2563eb]/10 text-[#2563eb] dark:bg-[#3b82f6]/15 dark:text-[#60a5fa]'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]/70 hover:text-[var(--text-primary)]',
               )}
@@ -484,22 +487,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
           )}
         </div>
 
-        <nav ref={desktopNavRef} className="relative flex-1 space-y-3 overflow-y-auto px-2.5 py-3">
-          {/* Smooth sliding active sidebar highlight */}
-          <span
-            aria-hidden="true"
-            className={cn(
-              'pointer-events-none absolute right-2.5 left-2.5 z-0 rounded-xl bg-[#2563eb]/12 will-change-transform dark:bg-[#3b82f6]/18',
-              navPill.ready
-                ? 'opacity-100 transition-[transform,height,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
-                : 'opacity-0',
-            )}
-            style={{
-              top: 0,
-              transform: `translate3d(0, ${navPill.top}px, 0)`,
-              height: `${navPill.height}px`,
-            }}
-          />
+        {/* -mr-px lets the nav (and the liquid indicator) cover the sidebar's 1px right border */}
+        <nav ref={desktopNavRef} className="relative -mr-px flex-1 space-y-3 overflow-y-auto px-2.5 py-3">
+          {/* Liquid active highlight: merges into the page background, bubbles to the next item */}
+          <LiquidNavIndicator target={navPill} />
           {inSuperadminMode ? (
             <>
               {renderNavGroup('Tenants', tenantItems, !collapsed, true)}

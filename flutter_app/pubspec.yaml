@@ -50,6 +50,7 @@ dependencies:
   wakelock_plus: ^1.8.2
   google_sign_in: ^7.2.0
   printing: ^5.15.1
+  pdf: ^3.13.1
   liquid_glass_bar: ^0.1.1
   audio_waveforms: ^3.0.0
   firebase_storage: ^14.1.0
@@ -79,6 +80,7 @@ flutter:
 
   assets:
     - assets/logo.png
+    - assets/pdf_logo.png
     - assets/fonts/NotoSansDevanagari-Regular.subset.ttf
     - assets/fonts/NotoSansDevanagari-Bold.subset.ttf
 
@@ -117,6 +119,15 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+  # App-wide UI font: Fraunces variable TTFs (SIL OFL, see assets/fonts/OFL-Fraunces.txt).
+  # Hindi (Devanagari) glyphs fall back to Noto Sans Devanagari / the system font.
+  fonts:
+    - family: Fraunces
+      fonts:
+        - asset: "assets/fonts/Fraunces[SOFT,WONK,opsz,wght].ttf"
+        - asset: "assets/fonts/Fraunces-Italic[SOFT,WONK,opsz,wght].ttf"
+          style: italic
 
 flutter_launcher_icons:
   android: true

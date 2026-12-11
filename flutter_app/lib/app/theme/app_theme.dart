@@ -91,7 +91,8 @@ class AppTheme {
     );
   }
 
-  /// Fixed type scale (sizes / weights / line heights) on the platform font.
+  /// Fixed type scale (sizes / weights / line heights) in [AppFonts.family]
+  /// (Fraunces), with [AppFonts.fallback] for Devanagari.
   static TextTheme _text(TextTheme base, ColorScheme scheme) {
     final primary = scheme.onSurface;
     final secondary = scheme.onSurfaceVariant;
@@ -111,7 +112,7 @@ class AppTheme {
       labelLarge: s(base.labelLarge, 14, FontWeight.w600, h: 1.3, ls: 0.1),
       labelMedium: s(base.labelMedium, 12.5, FontWeight.w600, h: 1.3, c: secondary),
       labelSmall: s(base.labelSmall, 11.5, FontWeight.w500, h: 1.3, ls: 0.2, c: secondary),
-    );
+    ).apply(fontFamily: AppFonts.family, fontFamilyFallback: AppFonts.fallback);
   }
 
   static ThemeData _build(ColorScheme scheme) {
@@ -138,6 +139,8 @@ class AppTheme {
       useMaterial3: true,
       brightness: scheme.brightness,
       colorScheme: scheme,
+      fontFamily: AppFonts.family,
+      fontFamilyFallback: AppFonts.fallback,
       textTheme: text,
       scaffoldBackgroundColor: page,
       canvasColor: scheme.surface,
