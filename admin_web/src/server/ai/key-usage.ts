@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto';
 
 import { decryptSecret, encryptSecret } from '../crypto/secrets.ts';
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
-import { splitKeyList } from './gemini/key-chain.ts';
 
 const USAGE_PROVIDER = 'gemini_usage_v1';
 
@@ -46,7 +45,7 @@ async function readUsage(uid: string): Promise<Record<string, AiKeyUsage>> {
 export async function getAiKeyUsage(uid: string, keys: string[]): Promise<AiKeyUsage[]> {
   let stored: Record<string, AiKeyUsage>;
   try { stored = await readUsage(uid); } catch { stored = {}; }
-  return splitKeyList(keys).map((key) => stored[fingerprint(key)] ?? { status: 'unused' });
+  return [...new Set(keys.map((key) => key.trim()).filter(Boolean))].map((key) => stored[fingerprint(key)] ?? { status: 'unused' });
 }
 
 export async function recordAiKeyUsage(

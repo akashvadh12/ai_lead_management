@@ -460,7 +460,7 @@ export async function runServerAiAnalyze(
       model: input.model,
     });
     const keys = cfg.geminiKeys?.length ? cfg.geminiKeys : [cfg.apiKey];
-    const reply = await verifyGeminiKey(keys, cfg.analysisModel);
+    const reply = await verifyGeminiKey(keys, cfg.analysisModel, cfg);
     return { reply: reply.slice(0, 60), provider: 'gemini', model: cfg.analysisModel };
   }
 

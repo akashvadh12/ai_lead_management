@@ -117,7 +117,7 @@ async function uploadAudio(client: GoogleGenAI, audio: GeminiAudioInput, signal?
  * passes it to `fn` (e.g., decision pre-flight + primary transcription), and guarantees cleanup.
  */
 export async function withPreparedGeminiAudio<T>(
-  opts: { keys: string[]; audio: GeminiAudioInput; signal?: AbortSignal },
+  opts: { keys: string[]; audio: GeminiAudioInput; signal?: AbortSignal; onKeyOutcome?: (key: string, outcome: 'used' | 'rate_limited') => void },
   fn: (prepared: PreparedGeminiAudio) => Promise<T>,
 ): Promise<T> {
   const keys = opts.keys.filter(Boolean);

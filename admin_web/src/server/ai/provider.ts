@@ -80,7 +80,7 @@ function parseJsonObject<T>(raw: string): T {
  * for large audio (with cleanup), structured output via responseSchema.
  */
 async function geminiGenerate(opts: {
-  cfg: Pick<ResolvedAiExecutionConfig, 'apiKey' | 'geminiKeys'>;
+  cfg: Pick<ResolvedAiExecutionConfig, 'apiKey' | 'geminiKeys' | 'userUid' | 'userGeminiKeys'>;
   model: string;
   system?: string;
   prompt: string;
@@ -123,10 +123,11 @@ export async function listProviderModelsServer(cfg: ResolvedAiExecutionConfig): 
 export async function verifyGeminiKey(
   apiKeyOrKeys: string | string[],
   model: string = AI_PROVIDERS.gemini.defaultModel,
+  userKeyOwner?: Pick<ResolvedAiExecutionConfig, 'userUid' | 'userGeminiKeys'>,
 ): Promise<string> {
   const keys = Array.isArray(apiKeyOrKeys) ? apiKeyOrKeys.filter(Boolean) : [apiKeyOrKeys].filter(Boolean);
   const res = await geminiGenerate({
-    cfg: { apiKey: keys[0] ?? '', geminiKeys: keys },
+    cfg: { apiKey: keys[0] ?? '', geminiKeys: keys, ...userKeyOwner },
     model,
     system: 'You are a connectivity probe.',
     prompt: 'Reply with the single word OK.',

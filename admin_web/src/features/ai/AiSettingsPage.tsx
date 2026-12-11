@@ -35,6 +35,7 @@ export function AiSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [mutatingKey, setMutatingKey] = useState(false);
   const [draggingKeyIndex, setDraggingKeyIndex] = useState<number | null>(null);
+  const [dropKeyIndex, setDropKeyIndex] = useState<number | null>(null);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
@@ -106,7 +107,7 @@ export function AiSettingsPage() {
       toast('API key order updated', 'success');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not reorder API keys', 'error');
-    } finally { setMutatingKey(false); setDraggingKeyIndex(null); }
+    } finally { setMutatingKey(false); setDraggingKeyIndex(null); setDropKeyIndex(null); }
   }
 
   async function handleSync() {
@@ -214,7 +215,7 @@ export function AiSettingsPage() {
                     const statusLabel = status === 'rate_limited' ? 'Rate limit reached' : status === 'used' ? 'Used' : 'Never used';
                     const statusColor = status === 'rate_limited' ? 'bg-red-500' : status === 'used' ? 'bg-amber-400' : 'bg-emerald-500';
                     const statusDate = usage?.lastUsedAt ? ` · Last used ${new Date(usage.lastUsedAt).toLocaleString()}` : '';
-                    return <div key={`${masked}-${index}`} draggable={!mutatingKey} onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(index)); setDraggingKeyIndex(index); }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const from = Number(event.dataTransfer.getData('text/plain')); if (Number.isInteger(from)) void handleReorderKeys(from, index); }} onDragEnd={() => setDraggingKeyIndex(null)} className={`grid grid-cols-1 items-center gap-2 px-3 py-2.5 transition-colors sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-3 ${draggingKeyIndex === index ? 'bg-blue-50 opacity-50 dark:bg-blue-950/30' : 'hover:bg-[var(--bg-elevated)]/45'}`}>
+                    return <div key={`${masked}-${index}`} draggable={!mutatingKey} onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(index)); setDraggingKeyIndex(index); }} onDragOver={(event) => { event.preventDefault(); setDropKeyIndex(index); }} onDragLeave={() => setDropKeyIndex((current) => current === index ? null : current)} onDrop={(event) => { event.preventDefault(); const from = Number(event.dataTransfer.getData('text/plain')); if (Number.isInteger(from)) void handleReorderKeys(from, index); setDropKeyIndex(null); }} onDragEnd={() => { setDraggingKeyIndex(null); setDropKeyIndex(null); }} className={`grid grid-cols-1 items-center gap-2 px-3 py-2.5 transition-colors sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-3 ${draggingKeyIndex === index ? 'bg-blue-50 opacity-50 dark:bg-blue-950/30' : dropKeyIndex === index ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-400 dark:bg-emerald-950/30' : 'hover:bg-[var(--bg-elevated)]/45'}`}>
                       <span className="flex min-w-0 items-center gap-2">
                         <button type="button" draggable={false} aria-label={`Drag to reorder key ${index + 1}`} title="Drag this row to reorder keys" className="cursor-grab touch-none text-[var(--text-muted)] active:cursor-grabbing"><GripVertical className="h-4 w-4" /></button>
                         <span className="min-w-0 truncate font-mono text-xs text-[var(--text-primary)]">{masked}</span>
