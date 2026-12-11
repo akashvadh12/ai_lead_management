@@ -323,7 +323,7 @@ export function EditorCanvas({
                     type="button"
                     data-testid="ai-update-badge"
                     title="Compare your version with the new AI version"
-                    style={{ ...chip('#2563eb'), left: 0, top: px(-16), cursor: 'pointer', pointerEvents: 'auto', border: 0 }}
+                    style={{ ...chip('#2563eb'), right: 0, top: px(-16), cursor: 'pointer', pointerEvents: 'auto', border: 0 }}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
