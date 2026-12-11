@@ -1,330 +1,189 @@
 'use client';
 
-import { ArrowUpRight, AudioLines, ClipboardList, FolderKanban, Inbox, Mic, Search, Sparkles, X } from 'lucide-react';
+import {
+  ArrowLeft, ArrowRight, AudioLines, Check, ChevronDown,
+  ClipboardList, GripVertical, LayoutDashboard, Mic, Plus, Search, Settings2, Sparkles,
+  Users, X,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import {
-  ActivityBarChart,
-  PageHeading,
-  Panel,
-  PanelTitle,
-  StatCard,
-  StatusDot,
-  formatDate,
-  formatDuration,
-} from '@/components/briefly/ui';
+import { ActivityBarChart, Panel, StatusDot, formatDate, formatDuration } from '@/components/briefly/ui';
 import { Button } from '@/components/ui/button';
 import { PageLoader } from '@/components/ui/page-loader';
 import { useAuth } from '@/features/auth/useAuth';
 import { useOrg } from '@/features/organizations/useOrg';
-import { brieflyApi, type DashboardData } from '@/lib/briefly/api';
+import { apiGet } from '@/lib/api/client';
+import { brieflyApi, type DashboardData, type SessionRecord } from '@/lib/briefly/api';
 import { subscribeSql } from '@/lib/sqlSync';
 import { cn } from '@/lib/utils';
+
+type WidgetId = 'metrics' | 'pending' | 'sessions' | 'calendar' | 'activity' | 'statuses';
+type WidgetSize = 'wide' | 'half';
+const DEFAULT_WIDGETS: WidgetId[] = ['metrics', 'sessions', 'pending', 'calendar'];
+const DEFAULT_SIZES: Partial<Record<WidgetId, WidgetSize>> = { pending: 'half', calendar: 'half' };
+const WIDGET_LABELS: Record<WidgetId, string> = {
+  metrics: 'Performance metrics', pending: 'Transcripts to review', sessions: 'Recent sessions',
+  calendar: 'Session calendar', activity: 'Monthly activity', statuses: 'Session status',
+};
+const STORAGE_KEY = 'briefly_dashboard_layout_v1';
+
+interface LeadSummary { id: string; name: string; status: string; archived: boolean }
+interface LayoutSetting { widgets: WidgetId[]; sizes: Partial<Record<WidgetId, WidgetSize>> }
+
+function readLayout(): LayoutSetting {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as Partial<LayoutSetting> | null;
+    if (saved && Array.isArray(saved.widgets)) {
+      const widgets = saved.widgets.filter((id): id is WidgetId => id in WIDGET_LABELS);
+      return { widgets: widgets.length ? widgets : DEFAULT_WIDGETS, sizes: saved.sizes ?? DEFAULT_SIZES };
+    }
+  } catch { /* use defaults */ }
+  return { widgets: DEFAULT_WIDGETS, sizes: DEFAULT_SIZES };
+}
+
+function monthLabel(date: Date) {
+  return new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(date);
+}
+
+function CalendarWidget({ sessions }: { sessions: SessionRecord[] }) {
+  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const firstDay = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
+  const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const grouped = useMemo(() => {
+    const map = new Map<string, SessionRecord[]>();
+    sessions.forEach((session) => {
+      const date = new Date(session.createdAt);
+      if (date.getFullYear() !== month.getFullYear() || date.getMonth() !== month.getMonth()) return;
+      const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+      map.set(key, [...(map.get(key) ?? []), session]);
+    });
+    return map;
+  }, [sessions, month]);
+  const selectedSessions = selectedDay ? grouped.get(selectedDay) ?? [] : [];
+  const todayKey = `${new Date().getFullYear()}-${new Date().getMonth()}-${new Date().getDate()}`;
+
+  return (
+    <Panel className="h-full !p-4 sm:!p-5">
+      <div className="mb-4 flex items-center justify-between">
+        <div><h2 className="font-semibold">Session calendar</h2><p className="mt-0.5 text-xs text-[var(--text-muted)]">Hover a marked day for session details</p></div>
+        <div className="flex items-center gap-1">
+          <Button size="icon" variant="ghost" aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><ArrowLeft className="h-4 w-4" /></Button>
+          <span className="min-w-28 text-center text-xs font-semibold">{monthLabel(month)}</span>
+          <Button size="icon" variant="ghost" aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><ArrowRight className="h-4 w-4" /></Button>
+        </div>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-medium text-[var(--text-muted)]">
+        {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((day) => <div key={day} className="py-1">{day}</div>)}
+        {Array.from({ length: firstDay }, (_, i) => <div key={`empty-${i}`} />)}
+        {Array.from({ length: days }, (_, i) => {
+          const n = i + 1;
+          const key = `${month.getFullYear()}-${month.getMonth()}-${n}`;
+          const daySessions = grouped.get(key) ?? [];
+          const details = daySessions.map((session) => `${session.title} · ${session.leadName || 'No lead'} · ${session.projectName || 'No project'} · ${formatDuration(session.durationSeconds)}`).join('\n');
+          return <button key={key} type="button" title={details || `No sessions on ${monthLabel(month)} ${n}`} onClick={() => setSelectedDay(key)} className={cn('relative mx-auto flex h-8 w-8 items-center justify-center rounded-full text-xs hover:bg-[var(--bg-elevated)]', todayKey === key && 'bg-[#111827] text-white hover:bg-[#111827] dark:bg-white dark:text-black', selectedDay === key && todayKey !== key && 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200')}>
+            {n}{daySessions.length > 0 && <span className="absolute -bottom-0.5 h-1 w-1 rounded-full bg-[#2563eb]" />}
+          </button>;
+        })}
+      </div>
+      {selectedDay && <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
+        {selectedSessions.length ? <div className="space-y-2">{selectedSessions.map((s) => <Link key={s.id} href={s.projectId ? `/projects/${s.projectId}?session=${encodeURIComponent(s.id)}` : `/meetings?session=${encodeURIComponent(s.id)}`} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg-elevated)]/70 px-2.5 py-2 text-xs hover:bg-[var(--bg-elevated)]">
+          <span className="min-w-0"><span className="block truncate font-medium">{s.title}</span><span className="block truncate text-[var(--text-muted)]">{s.leadName || 'No lead'} · {s.projectName || 'No project'}</span></span><span className="shrink-0 text-[var(--text-muted)]">{formatDuration(s.durationSeconds)}</span>
+        </Link>)}</div> : <p className="text-xs text-[var(--text-muted)]">No sessions on this day.</p>}
+      </div>}
+    </Panel>
+  );
+}
 
 export function DashboardPage() {
   const { user } = useAuth();
   const { activeOrgId, member, organization, can } = useOrg();
   const [data, setData] = useState<DashboardData | null>(null);
+  const [allSessions, setAllSessions] = useState<SessionRecord[]>([]);
+  const [leads, setLeads] = useState<LeadSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [customizing, setCustomizing] = useState(false);
+  const [layout, setLayout] = useState<LayoutSetting>({ widgets: DEFAULT_WIDGETS, sizes: DEFAULT_SIZES });
+  const [dragging, setDragging] = useState<WidgetId | null>(null);
 
-  const loadDashboard = useCallback(
-    async (opts: { silent?: boolean } = {}) => {
-      if (!activeOrgId) {
-        setData(null);
-        setError(null);
-        setLoading(false);
-        return;
-      }
-      if (!opts.silent) {
-        setData(null);
-        setError(null);
-        setLoading(true);
-      }
-      try {
-        const d = await brieflyApi.dashboard(activeOrgId);
-        setData(d);
-        setError(null);
-      } catch (e: unknown) {
-        if (!opts.silent) {
-          setError(e instanceof Error ? e.message : 'Failed to load dashboard');
-        }
-      } finally {
-        if (!opts.silent) {
-          setLoading(false);
-        }
-      }
-    },
-    [activeOrgId],
-  );
+  useEffect(() => setLayout(readLayout()), []);
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(layout)); } catch { /* storage may be unavailable */ }
+  }, [layout]);
+
+  const loadDashboard = useCallback(async (silent = false) => {
+    if (!activeOrgId) { setData(null); setAllSessions([]); setLeads([]); setLoading(false); return; }
+    if (!silent) { setLoading(true); setError(null); }
+    try {
+      const [dashboard, sessions, leadResult] = await Promise.all([
+        brieflyApi.dashboard(activeOrgId),
+        can('meetings.view') ? brieflyApi.sessions(activeOrgId) : Promise.resolve({ items: [] as SessionRecord[] }),
+        can('leads.view') ? apiGet<{ items: LeadSummary[] }>(`/organizations/${activeOrgId}/leads?archived=false&limit=500`) : Promise.resolve({ items: [] as LeadSummary[] }),
+      ]);
+      setData(dashboard);
+      setAllSessions(sessions.items ?? []);
+      setLeads(leadResult.items ?? []);
+      setError(null);
+    } catch (e) {
+      if (!silent) setError(e instanceof Error ? e.message : 'Could not load your workspace overview.');
+    } finally { if (!silent) setLoading(false); }
+  }, [activeOrgId, can]);
 
   useEffect(() => {
     void loadDashboard();
-    const unsubs = (
-      ['meetings', 'leads', 'projects', 'team', 'dashboard', 'analyses', 'plans'] as const
-    ).map((ch) => subscribeSql(ch, () => void loadDashboard({ silent: true })));
-    return () => {
-      unsubs.forEach((u) => u());
-    };
+    const unsub = (['meetings', 'leads', 'projects', 'dashboard', 'analyses'] as const).map((channel) => subscribeSql(channel, () => void loadDashboard(true)));
+    return () => unsub.forEach((fn) => fn());
   }, [loadDashboard]);
 
   const name = member?.name || user?.displayName || user?.email?.split('@')[0] || 'there';
   const recent = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (data?.recentSessions ?? []).filter(
-      (s) => !q || `${s.title} ${s.projectName} ${s.status}`.toLowerCase().includes(q),
-    );
-  }, [data, query]);
-
-  const st = data?.stats;
-  const totalAudio = st?.totalMinutes ? formatDuration(st.totalMinutes * 60) : '00:00';
+    const sessions = allSessions.length ? allSessions : (data?.recentSessions ?? []);
+    return sessions.filter((s) => !q || `${s.title} ${s.projectName} ${s.leadName} ${s.status}`.toLowerCase().includes(q)).slice(0, 10);
+  }, [allSessions, data, query, activeOrgId]);
+  const pending = useMemo(() => allSessions.filter((s) => Boolean(s.audioStoragePath) && !s.transcript?.fullText && !['transcribing', 'processing'].includes(s.status)).slice(0, 5), [allSessions]);
+  const activeLeads = leads.filter((lead) => !lead.archived && !['converted', 'lost'].includes(lead.status)).length;
+  const stats = data?.stats;
   const statusEntries = Object.entries(data?.statusCounts ?? {});
 
-  return (
-    <div className="space-y-5">
-      <PageHeading
-        title={`Welcome back, ${name}`}
-        subtitle={`Workspace overview for ${organization?.name ?? 'your organization'}.`}
-        actions={
-          <>
-            {can('meetings.record') && (
-              <Link href="/meetings">
-                <Button variant="solid" size="sm">
-                  <Mic className="h-3.5 w-3.5" /> Record or upload session
-                </Button>
-              </Link>
-            )}
-            {can('projects.view') && (
-              <Link href="/projects">
-                <Button variant="outline" size="sm">
-                  <FolderKanban className="h-3.5 w-3.5" /> Projects
-                </Button>
-              </Link>
-            )}
-            <Link href="/plans?tab=inbox">
-              <Button variant="outline" size="sm">
-                <Inbox className="h-3.5 w-3.5" /> Inbox
-              </Button>
-            </Link>
-          </>
-        }
-      />
+  const saveLayout = (next: LayoutSetting) => setLayout(next);
+  const moveWidget = (from: WidgetId, to: WidgetId) => setLayout((current) => {
+    const widgets = [...current.widgets]; const old = widgets.indexOf(from); const target = widgets.indexOf(to);
+    if (old < 0 || target < 0) return current;
+    widgets.splice(old, 1); widgets.splice(target, 0, from); return { ...current, widgets };
+  });
+  const addWidget = (id: WidgetId) => saveLayout({ ...layout, widgets: [...layout.widgets, id] });
+  const removeWidget = (id: WidgetId) => saveLayout({ ...layout, widgets: layout.widgets.filter((item) => item !== id) });
+  const resizeWidget = (id: WidgetId) => saveLayout({ ...layout, sizes: { ...layout.sizes, [id]: layout.sizes[id] === 'half' ? 'wide' : 'half' } });
 
-      {error && (
-        <div
-          role="alert"
-          className="rounded-xl border border-red-500/30 bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-300"
-        >
-          {error}
-        </div>
-      )}
+  const renderWidget = (id: WidgetId) => {
+    const head = <div className="mb-4 flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">{WIDGET_LABELS[id]}</h2>{customizing && <div className="flex items-center gap-1"><button title="Resize widget" onClick={() => resizeWidget(id)} className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]"><Settings2 className="h-3.5 w-3.5" /></button><button title="Remove widget" onClick={() => removeWidget(id)} className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-red-50 hover:text-red-600"><X className="h-3.5 w-3.5" /></button></div>}</div>;
+    if (id === 'metrics') return <Panel className="h-full !p-4 sm:!p-5">{head}<div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      {[
+        { label: 'Active projects', value: stats?.activeProjects ?? 0, note: `${stats?.projects.total ?? 0} total`, Icon: ClipboardList },
+        { label: 'Active leads', value: activeLeads, note: 'In progress pipeline', Icon: Users },
+        { label: 'Sessions recorded', value: stats?.sessions.total ?? 0, note: `${formatDuration((stats?.totalMinutes ?? 0) * 60)} audio`, Icon: AudioLines },
+        { label: 'Transcripts', value: stats?.transcripts.total ?? 0, note: `${pending.length} need attention`, Icon: Sparkles },
+      ].map(({ label, value, note, Icon }) => <div key={label} className="flex min-h-32 flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5"><div className="flex items-center justify-between text-xs font-medium text-[var(--text-muted)]">{label}<Icon className="h-4 w-4" /></div><div className="text-3xl font-semibold tracking-tight tabular-nums">{loading ? '—' : value}</div><div className="text-xs text-[var(--text-muted)]">{note}</div></div>)}
+    </div></Panel>;
+    if (id === 'pending') return <Panel className="h-full !p-4 sm:!p-5">{head}{pending.length ? <div className="space-y-2">{pending.map((s) => <Link key={s.id} href={`/meetings?session=${encodeURIComponent(s.id)}`} className="flex items-center gap-3 rounded-xl bg-amber-50/80 px-3 py-2.5 text-sm hover:bg-amber-100 dark:bg-amber-950/25 dark:hover:bg-amber-950/45"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200"><AudioLines className="h-4 w-4" /></span><span className="min-w-0 flex-1"><span className="block truncate font-medium">{s.title}</span><span className="block truncate text-xs text-[var(--text-muted)]">{s.projectName || 'Unassigned project'} · {formatDate(s.createdAt)}</span></span><span className="shrink-0 rounded-full bg-white px-2 py-1 text-[10px] font-medium text-amber-800 dark:bg-black/20 dark:text-amber-200">Transcript pending</span></Link>)}</div> : <div className="rounded-xl border border-dashed border-[var(--border-strong)] px-4 py-6 text-center text-sm text-[var(--text-muted)]"><Check className="mx-auto mb-2 h-5 w-5 text-emerald-500" />No audio is waiting for a transcript.</div>}</Panel>;
+    if (id === 'sessions') return <Panel className="h-full !p-4 sm:!p-5">{head}<div className="mb-2 flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-[var(--text-muted)]">Latest conversations across your projects</p><div className="relative"><Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search sessions" aria-label="Search sessions" className="h-8 w-44 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] pl-8 pr-3 text-xs" /></div></div><div className="divide-y divide-[var(--border-subtle)]">{recent.slice(0, 4).map((s) => <Link key={s.id} href={s.projectId ? `/projects/${s.projectId}?session=${encodeURIComponent(s.id)}` : `/meetings?session=${encodeURIComponent(s.id)}`} className="flex items-center gap-3 py-2.5 hover:bg-[var(--bg-elevated)]/50"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-elevated)]"><AudioLines className="h-4 w-4" /></span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{s.title}</span><span className="block truncate text-xs text-[var(--text-muted)]">{s.leadName || 'No lead'} · {s.projectName || 'No project'}</span></span><StatusDot status={s.status} /><span className="hidden text-xs text-[var(--text-muted)] sm:block">{formatDate(s.createdAt)}</span><span className="hidden w-12 text-right text-xs tabular-nums text-[var(--text-muted)] sm:block">{formatDuration(s.durationSeconds)}</span></Link>)}{!recent.length && <p className="py-7 text-center text-sm text-[var(--text-muted)]">{loading ? 'Loading sessions…' : 'No sessions recorded yet.'}</p>}</div><Link href="/meetings" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-[#2563eb]">View all sessions <ArrowRight className="h-3.5 w-3.5" /></Link></Panel>;
+    if (id === 'calendar') return <CalendarWidget sessions={allSessions} />;
+    if (id === 'activity') return <Panel className="h-full !p-4 sm:!p-5">{head}<ActivityBarChart data={data?.series ?? []} topKey="analyses" bottomKey="sessions" topLabel="Analyses" bottomLabel="Sessions" height={150} /></Panel>;
+    return <Panel className="h-full !p-4 sm:!p-5">{head}{statusEntries.length ? <div className="space-y-2">{statusEntries.map(([status, count]) => <div key={status} className="flex items-center justify-between rounded-xl bg-[var(--bg-elevated)]/60 px-3 py-2"><StatusDot status={status} /><span className="text-sm font-semibold tabular-nums">{count}</span></div>)}</div> : <p className="text-sm text-[var(--text-muted)]">No session activity yet.</p>}</Panel>;
+  };
 
-      {loading && !data ? (
-        <PageLoader sublabel="Loading workspace metrics and recent sessions" />
-      ) : (
-        <>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Active projects"
-          value={loading ? '—' : (st?.activeProjects ?? 0)}
-          trend={st?.projects.trendPct}
-          footnote={`${st?.projects.total ?? 0} total`}
-          icon={<FolderKanban className="h-4 w-4" />}
-        />
-        <StatCard
-          label="Recorded sessions"
-          value={loading ? '—' : (st?.sessions.total ?? 0)}
-          trend={st?.sessions.trendPct}
-          footnote={`${totalAudio} of audio`}
-          icon={<AudioLines className="h-4 w-4" />}
-        />
-        <StatCard
-          label="AI analyses"
-          value={loading ? '—' : (st?.analyses.total ?? 0)}
-          trend={st?.analyses.trendPct}
-          footnote={`${st?.transcripts.total ?? 0} transcripts`}
-          icon={<Sparkles className="h-4 w-4" />}
-        />
-        <StatCard
-          highlight
-          label="Project plans"
-          value={loading ? '—' : (st?.plans.total ?? 0)}
-          trend={st?.plans.trendPct}
-          footnote={`${st?.plans.thisMonth ?? 0} this month`}
-          icon={<ClipboardList className="h-4 w-4" />}
-        />
-      </div>
-
-      <div className="grid gap-5 xl:grid-cols-[1.1fr_1.9fr]">
-        <div className="space-y-5">
-          <Panel>
-            <PanelTitle right={<span className="text-xs text-[var(--text-muted)]">Last 8 months</span>}>
-              Monthly activity
-            </PanelTitle>
-            <ActivityBarChart
-              data={data?.series ?? []}
-              topKey="analyses"
-              bottomKey="sessions"
-              topLabel="Analyses"
-              bottomLabel="Sessions"
-            />
-          </Panel>
-
-          <Panel>
-            <PanelTitle
-              right={
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)]">
-                  <span
-                    className={cn(
-                      'h-1.5 w-1.5 rounded-full',
-                      data?.delivery.emailConfigured ? 'bg-emerald-500' : 'bg-slate-400',
-                    )}
-                    aria-hidden="true"
-                  />
-                  {data?.delivery.emailConfigured ? 'Email + in-app' : 'In-app only'}
-                </span>
-              }
-            >
-              Session status
-            </PanelTitle>
-            {statusEntries.length > 0 ? (
-              <div className="space-y-2 text-sm">
-                {statusEntries.map(([statusKey, count]) => (
-                  <div
-                    key={statusKey}
-                    className="flex items-center justify-between rounded-xl bg-[var(--bg-elevated)]/60 px-3 py-2"
-                  >
-                    <StatusDot status={statusKey} />
-                    <span className="font-semibold text-[var(--text-primary)] tabular-nums">{count}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-[var(--text-muted)]">
-                {loading ? 'Loading status breakdown…' : 'No sessions recorded yet.'}
-              </p>
-            )}
-          </Panel>
-        </div>
-
-        <Panel className="overflow-hidden">
-          <PanelTitle
-            right={
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search
-                    className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]"
-                    aria-hidden="true"
-                  />
-                  <input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Filter recent sessions…"
-                    aria-label="Filter recent sessions"
-                    className="h-9 w-48 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] pr-8 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#2563eb] focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 sm:w-56"
-                  />
-                  {query && (
-                    <button
-                      type="button"
-                      onClick={() => setQuery('')}
-                      aria-label="Clear search"
-                      className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-md p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-                <Link
-                  href="/meetings"
-                  className="inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--border-strong)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-                >
-                  All sessions <ArrowUpRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
-            }
-          >
-            Recent sessions
-          </PanelTitle>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
-                <tr>
-                  <th className="py-2 pr-3 font-medium">Session</th>
-                  <th className="py-2 pr-3 font-medium">Project</th>
-                  <th className="py-2 pr-3 font-medium">Duration</th>
-                  <th className="py-2 pr-3 font-medium">Status</th>
-                  <th className="py-2 pr-3 font-medium">Date</th>
-                  <th className="py-2 text-right font-medium">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {recent.map((s) => {
-                  const sessionHref = s.projectId
-                    ? `/projects/${s.projectId}?session=${encodeURIComponent(s.id)}`
-                    : `/meetings?session=${encodeURIComponent(s.id)}`;
-                  return (
-                    <tr key={s.id} className="transition-colors hover:bg-[var(--bg-elevated)]/50">
-                      <td className="py-3 pr-3">
-                        <Link
-                          href={sessionHref}
-                          className="inline-flex items-center gap-2 font-medium text-[var(--text-primary)] hover:text-[#2563eb] hover:underline"
-                        >
-                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
-                            <AudioLines className="h-3.5 w-3.5" />
-                          </span>
-                          <span className="truncate">{s.title}</span>
-                        </Link>
-                      </td>
-                      <td className="py-3 pr-3 text-[var(--text-muted)]">
-                        {s.projectId ? (
-                          <Link href={`/projects/${s.projectId}`} className="hover:text-[var(--text-primary)] hover:underline">
-                            {s.projectName || 'Project'}
-                          </Link>
-                        ) : (
-                          'Unassigned'
-                        )}
-                      </td>
-                      <td className="py-3 pr-3 font-mono text-xs text-[var(--text-secondary)] tabular-nums">
-                        {formatDuration(s.durationSeconds)}
-                      </td>
-                      <td className="py-3 pr-3">
-                        <StatusDot status={s.status} />
-                      </td>
-                      <td className="py-3 pr-3 text-xs text-[var(--text-muted)]">{formatDate(s.createdAt)}</td>
-                      <td className="py-3 text-right">
-                        <Link
-                          href={sessionHref}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-                        >
-                          Open <ArrowUpRight className="h-3.5 w-3.5" />
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {!recent.length && (
-                  <tr>
-                    <td colSpan={6} className="py-10 text-center text-sm text-[var(--text-muted)]">
-                      {loading
-                        ? 'Loading recent sessions…'
-                        : query
-                          ? 'No recent sessions match your search.'
-                          : 'No sessions yet. Record or upload audio from Sessions or the mobile app.'}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
-      </div>
-        </>
-      )}
-    </div>
-  );
+  return <div className="space-y-5 sm:space-y-6">
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[var(--bg-elevated)]/80 px-4 py-4 sm:px-6">
+      <div><div className="mb-1 inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"><LayoutDashboard className="h-3 w-3" />Workspace overview</div><h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Good to see you, {name}</h1><p className="mt-0.5 text-xs text-[var(--text-muted)]">{organization?.name ?? 'Your organization'} · Here’s what’s happening today.</p></div>
+      <div className="flex flex-wrap gap-2">{can('meetings.record') && <Link href="/meetings"><Button variant="solid" size="sm"><Mic className="h-3.5 w-3.5" />New session</Button></Link>}{can('leads.view') && <Link href="/leads"><Button variant="outline" size="sm"><Plus className="h-3.5 w-3.5" />Add a lead</Button></Link>}<Button variant={customizing ? 'default' : 'outline'} size="sm" onClick={() => setCustomizing((v) => !v)}><Settings2 className="h-3.5 w-3.5" />{customizing ? 'Done' : 'Customize'}</Button></div>
+    </section>
+    {error && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-300">{error}</div>}
+    {customizing && <section className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 dark:border-blue-900 dark:bg-blue-950/25"><div className="mb-3 flex items-center gap-2 text-sm font-semibold"><Settings2 className="h-4 w-4" />Arrange your dashboard</div><p className="mb-3 text-xs text-[var(--text-muted)]">Drag widgets to reorder. Use the resize control to change width or remove a widget. Your setup is saved on this device.</p><div className="flex flex-wrap gap-2">{layout.widgets.map((id) => <span key={id} draggable onDragStart={() => setDragging(id)} onDragOver={(e) => e.preventDefault()} onDrop={() => { if (dragging) moveWidget(dragging, id); setDragging(null); }} className="inline-flex cursor-grab items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-2 text-xs"><GripVertical className="h-3.5 w-3.5 text-[var(--text-muted)]" />{WIDGET_LABELS[id]}<span className="text-[10px] text-[var(--text-muted)]">{layout.sizes[id] === 'half' ? 'Half' : 'Full'}</span></span>)}<div className="relative"><details><summary className="flex cursor-pointer list-none items-center gap-1 rounded-lg border border-dashed border-[var(--border-strong)] px-3 py-2 text-xs"><Plus className="h-3.5 w-3.5" />Add widget<ChevronDown className="h-3 w-3" /></summary><div className="absolute right-0 z-20 mt-1 min-w-48 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 shadow-lg">{(Object.keys(WIDGET_LABELS) as WidgetId[]).filter((id) => !layout.widgets.includes(id)).map((id) => <button key={id} onClick={() => addWidget(id)} className="block w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-[var(--bg-elevated)]">{WIDGET_LABELS[id]}</button>)}</div></details></div><button onClick={() => saveLayout({ widgets: DEFAULT_WIDGETS, sizes: DEFAULT_SIZES })} className="rounded-lg px-3 py-2 text-xs text-[var(--text-muted)] hover:bg-[var(--bg-card)]">Reset layout</button></div></section>}
+    {loading && !data ? <PageLoader sublabel="Loading your project, lead, and session overview" /> : <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">{layout.widgets.map((id) => <div key={id} draggable={customizing} onDragStart={() => customizing && setDragging(id)} onDragOver={(e) => customizing && e.preventDefault()} onDrop={() => { if (customizing && dragging) moveWidget(dragging, id); setDragging(null); }} className={cn('min-w-0', layout.sizes[id] !== 'half' && 'xl:col-span-2', customizing && 'cursor-grab rounded-2xl ring-1 ring-dashed ring-blue-300 dark:ring-blue-800')}><div className={customizing ? 'p-1' : ''}>{renderWidget(id)}</div></div>)}</div>}
+    {!loading && !data && !error && <div className="rounded-2xl border border-dashed border-[var(--border-strong)] p-8 text-center text-sm text-[var(--text-muted)]">Your dashboard is ready. Add a project or record a session to see activity here.</div>}
+  </div>;
 }

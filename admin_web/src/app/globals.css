@@ -91,12 +91,13 @@ body {
 
 /* Rounded admin canvas inspired by the supplied dashboard reference. */
 .admin-frame {
+  --admin-canvas: #f7f7f6;
   min-height: 100dvh;
   gap: 18px;
   padding: 14px;
   border: 2px solid #090909;
-  border-radius: 32px;
-  background: #f7f7f6;
+  border-radius: 0;
+  background: var(--admin-canvas);
 }
 
 .admin-rail {
@@ -123,21 +124,25 @@ body {
   color: #090909;
 }
 
-.admin-rail nav a:hover {
+.admin-rail nav a:not([aria-current="page"]):hover {
   background: rgb(255 255 255 / 13%);
   color: white;
 }
 
 .admin-workspace {
   min-width: 0;
-  overflow: clip;
   border-radius: 24px;
-  background: #f7f7f6;
+  background: var(--admin-canvas);
 }
 
 .admin-workspace > header {
   border: 0;
-  background: #f7f7f6;
+  background: var(--admin-canvas);
+}
+
+.dark .admin-frame {
+  --admin-canvas: var(--bg-ground);
+  border-color: var(--border-strong);
 }
 
 @media (max-width: 767px) {
@@ -145,7 +150,7 @@ body {
     gap: 0;
     padding: 8px;
     border-width: 1px;
-    border-radius: 20px;
+    border-radius: 0;
   }
 
   .admin-workspace {
