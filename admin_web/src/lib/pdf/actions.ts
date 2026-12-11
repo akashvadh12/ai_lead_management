@@ -10,6 +10,8 @@ import { pdfFileName } from './document.ts';
 import { normalizeDocLanguage, pdfLabels, type DocLanguage } from './labels.ts';
 import { buildMeetingPdfSections } from './meeting.ts';
 import { buildPlanPdfSections } from './plan.ts';
+import { isPageDocPdfEnabled } from '../pdfdoc/flag.ts';
+import type { DocAudience } from '../pdfdoc/types.ts';
 
 const BRAND = AppConfig.appName;
 
@@ -28,6 +30,9 @@ export async function printMeetingPdf(opts: {
   /** Transcript shown in the UI (original language). */
   primaryTranscript?: PdfTranscript | null;
   transcripts?: Partial<Record<string, PdfTranscript>> | null;
+  /** Page-document engine only (feature flag): client or team version. Defaults to team. */
+  audience?: DocAudience;
+  meetingId?: string;
 }): Promise<void> {
   return runPdfJob(async () => {
     const labels = pdfLabels(opts.language);
@@ -40,6 +45,19 @@ export async function printMeetingPdf(opts: {
       transcriptText: transcript?.fullText ?? '',
       transcriptLanguage,
     };
+    if (isPageDocPdfEnabled()) {
+      const { printMeetingPageDoc } = await import('../pdfdoc/actions.ts');
+      await printMeetingPageDoc({
+        meetingId: opts.meetingId ?? pdfFileName(opts.title, 'meeting'),
+        audience: opts.audience ?? 'team',
+        language: opts.language,
+        brand: BRAND,
+        title: opts.title,
+        subtitle: opts.subtitle,
+        content: input,
+      });
+      return;
+    }
     // The analysis is always written in English, so every other language needs a translation.
     const sections = await buildLocalizedSections((tr) => buildMeetingPdfSections(input, labels, opts.language, tr), {
       target: opts.language,
@@ -69,6 +87,22 @@ export async function printPlanPdf(opts: {
     const planLanguage = normalizeDocLanguage(data.language);
     const translate = opts.language !== planLanguage;
     const title = opts.plan.title || data.title;
+    if (isPageDocPdfEnabled()) {
+      const { printPlanPageDoc } = await import('../pdfdoc/actions.ts');
+      await printPlanPageDoc({
+        planId: opts.plan.id,
+        audience: 'team',
+        language: opts.language,
+        brand: BRAND,
+        title,
+        subtitle: [opts.projectName, `${labels.version} ${opts.plan.version}`].filter(Boolean).join(' · '),
+        projectName: opts.projectName,
+        version: opts.plan.version,
+        plan: data,
+        translate,
+      });
+      return;
+    }
     let translatedTitle = title;
     const sections = await buildLocalizedSections(
       (tr) => {

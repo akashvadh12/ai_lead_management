@@ -1,16 +1,16 @@
 'use client';
 
 import {
-  Activity, AlertCircle, CheckCircle2, CircleHelp, Eye, EyeOff, ExternalLink,
+  Activity, AlertCircle, Check, CheckCircle2, ChevronDown, CircleHelp, Eye, EyeOff, ExternalLink,
   GripVertical, KeyRound, Plus, RefreshCw, RotateCcw, Save, ShieldCheck, Sparkles, Trash2,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { Input, Select } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { fetchProviderModels, testAiConnection } from '@/lib/ai/client';
 import {
@@ -25,6 +25,80 @@ import {
   type MaskedAiSettings,
 } from '@/lib/ai/settings';
 import { AI_PROVIDERS } from '@/lib/ai/types';
+
+function ModelPicker({ id, label, value, options, onChange }: {
+  id: string;
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const list = options.includes(value) ? options : [value, ...options];
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        id={id}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={`${id}-options`}
+        onClick={() => setOpen((current) => !current)}
+        className={`group flex min-h-[58px] w-full items-center justify-between gap-3 rounded-xl border bg-[var(--bg-card)] px-3.5 py-2.5 text-left shadow-sm transition-all duration-200 ease-out hover:border-blue-400 hover:shadow-md hover:shadow-blue-500/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 ${open ? 'border-blue-500 ring-2 ring-blue-500/15' : 'border-[var(--border-strong)]'}`}
+      >
+        <span className="min-w-0">
+          <span className="mb-0.5 block text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">{label}</span>
+          <span className="block truncate font-mono text-[13px] font-medium text-[var(--text-primary)]">{value}</span>
+        </span>
+        <ChevronDown className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform duration-200 ${open ? 'rotate-180 text-blue-600' : 'group-hover:text-[var(--text-primary)]'}`} />
+      </button>
+      <div
+        id={`${id}-options`}
+        role="listbox"
+        aria-label={`${label} options`}
+        aria-hidden={!open}
+        className={`absolute inset-x-0 top-[calc(100%+8px)] z-40 origin-top rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1.5 shadow-xl shadow-slate-950/10 transition-all duration-200 ease-out motion-reduce:transition-none ${open ? 'visible translate-y-0 scale-100 opacity-100' : 'invisible -translate-y-1 scale-[0.98] opacity-0'}`}
+      >
+        <div className="max-h-56 space-y-1 overflow-y-auto">
+          {list.map((model) => {
+            const selected = model === value;
+            return <button
+              key={model}
+              type="button"
+              role="option"
+              aria-selected={selected}
+              tabIndex={open ? 0 : -1}
+              onClick={() => { onChange(model); setOpen(false); }}
+              className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-all duration-150 hover:translate-x-0.5 ${selected ? 'bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-200' : 'text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'}`}
+            >
+              <span className="min-w-0"><span className="block truncate font-mono text-xs font-medium">{model}</span><span className="mt-0.5 block text-[10px] text-[var(--text-muted)]">{model === value ? 'Currently selected' : 'Gemini model'}</span></span>
+              {selected && <Check className="h-4 w-4 shrink-0 text-blue-600" />}
+            </button>;
+          })}
+          {list.length === 0 && <p className="px-3 py-4 text-xs text-[var(--text-muted)]">No models available. Use Sync models to refresh.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function AiSettingsPage() {
   const { toast } = useToast();
@@ -253,18 +327,12 @@ export function AiSettingsPage() {
             <CardContent className="space-y-4">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2"><label htmlFor="transcription-model" className="text-xs font-semibold">Transcription model</label><Badge tone="brand">Audio</Badge></div>
-                <Select id="transcription-model" value={settings.transcriptionModel} onChange={(event) => setSettings({ ...settings, transcriptionModel: event.target.value })}>
-                  {models.filter((model) => model.includes('transcribe')).map((model) => <option key={model} value={model}>{model}</option>)}
-                  {!models.includes(settings.transcriptionModel) && <option value={settings.transcriptionModel}>{settings.transcriptionModel}</option>}
-                </Select>
+                <ModelPicker id="transcription-model" label="Selected transcription model" value={settings.transcriptionModel} options={models.filter((model) => model.includes('transcribe'))} onChange={(value) => setSettings((current) => ({ ...current, transcriptionModel: value }))} />
                 <p className="text-[11px] text-[var(--text-muted)]">Used for uploaded and recorded audio transcription.</p>
               </div>
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2"><label htmlFor="analysis-model" className="text-xs font-semibold">Analysis model</label><Badge tone="neutral">Summaries &amp; plans</Badge></div>
-                <Select id="analysis-model" value={settings.analysisModel} onChange={(event) => setSettings({ ...settings, analysisModel: event.target.value })}>
-                  {models.filter((model) => model.includes('flash') && !model.includes('transcribe')).map((model) => <option key={model} value={model}>{model}</option>)}
-                  {!models.filter((model) => model.includes('flash') && !model.includes('transcribe')).includes(settings.analysisModel) && <option value={settings.analysisModel}>{settings.analysisModel}</option>}
-                </Select>
+                <ModelPicker id="analysis-model" label="Selected analysis model" value={settings.analysisModel} options={models.filter((model) => model.includes('flash') && !model.includes('transcribe'))} onChange={(value) => setSettings((current) => ({ ...current, analysisModel: value }))} />
                 <p className="text-[11px] text-[var(--text-muted)]">Used for meeting insights, project plans, and transcript tools.</p>
               </div>
               <div className="rounded-xl bg-[var(--bg-elevated)]/55 p-3 text-[11px] leading-relaxed text-[var(--text-muted)]">Model choices apply to server AI work across workspace applications after you save.</div>

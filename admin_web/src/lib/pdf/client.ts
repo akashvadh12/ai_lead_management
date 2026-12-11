@@ -67,7 +67,11 @@ export async function runPdfJob(work: () => Promise<void>, timeoutMs = 120_000):
  */
 export async function printHtmlInFrame(input: Omit<PdfDocumentInput, 'fontCss'>): Promise<void> {
   const html = buildPdfDocumentHtml({ ...input, fontCss: browserFontCss() });
-  const fileTitle = input.fileTitle || input.title;
+  await printDocumentHtmlInFrame(html, input.fileTitle || input.title);
+}
+
+/** Prints a complete HTML document (e.g. a page document from lib/pdfdoc) through the hidden frame. */
+export async function printDocumentHtmlInFrame(html: string, fileTitle: string): Promise<void> {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.tabIndex = -1;
