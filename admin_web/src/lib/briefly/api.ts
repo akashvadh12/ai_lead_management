@@ -112,7 +112,13 @@ export const brieflyApi = {
   generatePlan: (
     orgId: string,
     projectId: string,
-    body: { instructions?: string; startDate?: string; reviseFromPlanId?: string; meetingIds?: string[] },
+    body: {
+      instructions?: string;
+      startDate?: string;
+      reviseFromPlanId?: string;
+      meetingIds?: string[];
+      language?: 'en' | 'hi' | 'hinglish';
+    },
   ) => apiPost<ProjectPlanRecord>(`${org(orgId)}/projects/${projectId}/plans`, body),
   updatePlan: (
     orgId: string,

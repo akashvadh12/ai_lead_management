@@ -7,7 +7,6 @@ import '../../../app/app_stage.dart';
 import '../../../app/theme/neo.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../shared/widgets/common.dart';
-import '../../../shared/widgets/home_shell.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../../team/presentation/team_cubits.dart';
@@ -24,7 +23,7 @@ class LeadsScreen extends StatelessWidget {
     final orgState = context.watch<OrganizationCubit>().state;
     if (!orgState.permissions.can(AppPermission.leadsView)) {
       return Scaffold(
-        appBar: AppBar(leading: const ShellMenuButton(), title: const Text('Leads')),
+        appBar: AppBar(title: const Text('Leads')),
         body: const EmptyState(
           icon: Icons.lock_outline,
           title: 'No access to leads',
@@ -63,7 +62,6 @@ class _LeadsViewState extends State<_LeadsView> {
     final canDelete = context.select<OrganizationCubit, bool>((c) => c.state.permissions.can(AppPermission.leadsDelete));
     return Scaffold(
       appBar: AppBar(
-        leading: const ShellMenuButton(),
         title: const Text('Leads'),
         actions: [
           BlocBuilder<LeadListCubit, LeadListState>(

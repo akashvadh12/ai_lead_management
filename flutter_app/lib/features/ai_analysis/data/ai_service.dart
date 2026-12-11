@@ -160,6 +160,30 @@ class AiService {
     return analysis;
   }
 
+  /// Translates free-text snippets (`id → text`) into [target] for PDF content.
+  /// Snippets the server could not translate are returned unchanged.
+  Future<Map<String, String>> translateTexts(Map<String, String> texts, MeetingLanguage target) async {
+    final out = <String, String>{};
+    final entries = texts.entries.where((e) => e.value.trim().isNotEmpty).toList();
+    for (var i = 0; i < entries.length; i += 400) {
+      final chunk = entries.sublist(i, i + 400 > entries.length ? entries.length : i + 400);
+      final data = await _api.post('/ai/analyze', {
+        'task': 'translate_texts',
+        'items': [for (final e in chunk) {'id': e.key, 'text': e.value}],
+        'targetLanguage': target == MeetingLanguage.auto ? MeetingLanguage.english.key : target.key,
+      });
+      final items = data['items'];
+      if (items is List) {
+        for (final item in items.whereType<Map>()) {
+          final id = asString(item['id']);
+          final text = asString(item['text']);
+          if (id.isNotEmpty && text.trim().isNotEmpty) out[id] = text;
+        }
+      }
+    }
+    return out;
+  }
+
   Future<String> generateProjectOverview({
     required Map<String, dynamic> project,
     required List<AiAnalysisRecord> analyses,

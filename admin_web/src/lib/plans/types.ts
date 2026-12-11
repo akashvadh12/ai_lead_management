@@ -73,6 +73,8 @@ export interface ProjectPlanData {
   team: PlanTeamRole[];
   assumptions: string[];
   openQuestions: string[];
+  /** Language the free text is written in. Missing means English. */
+  language?: 'en' | 'hi' | 'hinglish';
 }
 
 export interface ProjectPlanRecord {

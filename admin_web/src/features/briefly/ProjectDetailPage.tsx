@@ -33,6 +33,7 @@ import { generateProjectOverviewWithAi } from '@/lib/ai/client';
 import { apiDelete, apiGet, apiPatch } from '@/lib/api/client';
 import { brieflyApi, type SessionRecord } from '@/lib/briefly/api';
 import { formatDate, formatDuration, formatMoney } from '@/lib/formatters';
+import { DOC_LANGUAGES, type DocLanguage } from '@/lib/pdf/labels';
 import type { ProjectPlanRecord } from '@/lib/plans/types';
 import { notifySql, subscribeSql } from '@/lib/sqlSync';
 import { cn } from '@/lib/utils';
@@ -123,6 +124,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const [instructions, setInstructions] = useState('');
   const [startDate, setStartDate] = useState('');
   const [reviseFrom, setReviseFrom] = useState(false);
+  const [planLang, setPlanLang] = useState<DocLanguage>('en');
   const [sendOpen, setSendOpen] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
 
@@ -284,6 +286,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         instructions: instructions.trim() || undefined,
         startDate: startDate || undefined,
         reviseFromPlanId: reviseFrom && plan ? plan.id : undefined,
+        language: planLang,
       });
       setPlans((p) => [created, ...p]);
       setSelectedPlan(created.id);
@@ -627,6 +630,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                 canEdit={canEdit || can('projects.share')}
                 onMarkFinal={canEdit ? () => void markFinal() : undefined}
                 onSend={() => setSendOpen(true)}
+                projectName={project?.name}
               />
             ) : (
               <EmptyState title="Select a plan version" body="Plans are versioned; every regeneration creates a new version." />
@@ -789,6 +793,17 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           <label className="block text-[12px] font-medium text-[var(--text-muted)]">
             Start date
             <Input type="date" className="mt-1" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          </label>
+          <label className="block text-[12px] font-medium text-[var(--text-muted)]">
+            Plan language
+            <Select className="mt-1" value={planLang} onChange={(e) => setPlanLang(e.target.value as DocLanguage)}>
+              {DOC_LANGUAGES.map((l) => (
+                <option key={l.key} value={l.key}>
+                  {l.label}
+                  {l.key === 'hi' ? ' (Devanagari)' : l.key === 'hinglish' ? ' (Roman script)' : ''}
+                </option>
+              ))}
+            </Select>
           </label>
           <label className="block text-[12px] font-medium text-[var(--text-muted)]">
             Instructions (optional)
