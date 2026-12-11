@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { AiStageStepper, type AiStageView } from '@/components/ai/AiStageStepper';
+import { useAiStageStream } from '@/lib/ai/useAiStageStream';
 import { apiGet, apiPost } from '@/lib/api/client';
 import { Countdown, QUEUE_AMBER_CHIP } from '@/features/meetings/QueueCountdown';
 
@@ -42,6 +43,13 @@ export function PlanProgress({
 }) {
   const [job, setJob] = useState<PlanJobView | null>(null);
   const [aiStage, setAiStage] = useState<AiStageView | null>(null);
+  const streamedStage = useAiStageStream({
+    orgId,
+    pipeline: 'plan',
+    entityId: planId,
+    enabled: Boolean(job?.active || aiStage?.active),
+  });
+  const liveStage = streamedStage ?? aiStage;
   const [retrying, setRetrying] = useState(false);
   const doneRef = useRef(-1);
   const cbRef = useRef(onSectionDone);
@@ -97,10 +105,10 @@ export function PlanProgress({
   }
 
   if (!job || job.status === 'completed') {
-    if (!aiStage?.active) return null;
+    if (!liveStage?.active) return null;
     return (
       <div className="mb-4">
-        <AiStageStepper stage={aiStage} />
+        <AiStageStepper stage={liveStage} />
       </div>
     );
   }
@@ -110,7 +118,7 @@ export function PlanProgress({
 
   return (
     <div className="mb-4 space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
-      {aiStage ? <AiStageStepper stage={aiStage} /> : null}
+      {liveStage ? <AiStageStepper stage={liveStage} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-[13px] font-semibold">Writing the plan section by section</div>
         <Badge tone={failed ? 'danger' : 'warning'}>{failed ? (job.quota ? 'AI quota reached' : 'Needs retry') : queued ? 'Queued · AI limit' : 'Draft · in progress'}</Badge>

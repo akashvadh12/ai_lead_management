@@ -5,6 +5,7 @@ import { RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { AiStageStepper, type AiStageView } from '@/components/ai/AiStageStepper';
+import { useAiStageStream } from '@/lib/ai/useAiStageStream';
 import { apiGet, apiPost } from '@/lib/api/client';
 import { Countdown, QUEUE_AMBER_CHIP, QUEUE_BANNER_TEXT } from './QueueCountdown';
 
@@ -100,6 +101,12 @@ export function LongMeetingProgress({
   }, [onFinished]);
   const wasActive = useRef(false);
   const relevant = ['transcribing', 'analyzing', 'queued', 'processing', 'failed'].includes(status);
+  const streamedStage = useAiStageStream({
+    orgId,
+    pipeline: 'meeting',
+    entityId: meetingId,
+    enabled: relevant,
+  });
   const base = `/organizations/${orgId}/meetings/${meetingId}/progress`;
 
   const load = useCallback(async () => {
@@ -135,7 +142,7 @@ export function LongMeetingProgress({
   }, [relevant, load, status]);
 
   const job = data?.job;
-  const aiStage = data?.aiStage;
+  const aiStage = streamedStage ?? data?.aiStage;
   if (!relevant) return null;
   if (!job || job.status === 'completed') {
     if (!aiStage) return null;

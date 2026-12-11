@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Select } from '@/components/ui/input';
+import { ToggleSwitch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/toast';
 import { useOrg } from '@/features/organizations/useOrg';
 import { apiGet, apiPatch } from '@/lib/api/client';
@@ -281,15 +282,15 @@ export function RolePermissionsPage() {
               <div className="divide-y divide-[var(--border-subtle)]">
                 {items.map((perm) => {
                   const checked = draftPerms.has(perm.key);
-                  const id = `permission-${perm.key.replaceAll('.', '-')}`;
-                  return <label key={perm.key} htmlFor={id} className={`flex min-h-[58px] items-center justify-between gap-4 px-3.5 py-2.5 transition-colors ${canEditRole ? 'cursor-pointer hover:bg-[var(--bg-elevated)]/45' : 'opacity-75'}`}>
+                  return <div key={perm.key} className={`flex min-h-[58px] items-center justify-between gap-4 px-3.5 py-2.5 transition-colors ${canEditRole ? 'hover:bg-[var(--bg-elevated)]/45' : 'opacity-75'}`}>
                     <span className="min-w-0"><span className="block text-xs font-medium leading-snug text-[var(--text-primary)]">{perm.label}</span><span className="mt-0.5 block font-mono text-[10px] text-[var(--text-muted)]">{perm.key}</span></span>
-                    <span className="relative inline-flex h-5 w-9 shrink-0 items-center">
-                      <input id={id} type="checkbox" role="switch" checked={checked} disabled={!canEditRole} onChange={() => togglePerm(perm.key)} className="peer sr-only" />
-                      <span aria-hidden="true" className={`absolute inset-0 rounded-full transition-colors duration-200 ${checked ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'} peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500/40 peer-disabled:cursor-not-allowed`} />
-                      <span aria-hidden="true" className={`absolute left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${checked ? 'translate-x-4' : 'translate-x-0'}`} />
-                    </span>
-                  </label>;
+                    <ToggleSwitch
+                      aria-label={`Enable ${perm.label}`}
+                      checked={checked}
+                      disabled={!canEditRole}
+                      onChange={() => togglePerm(perm.key)}
+                    />
+                  </div>;
                 })}
               </div>
             </section>;

@@ -10,8 +10,6 @@ import {
   RefreshCw,
   Search,
   Trash2,
-  UserCheck,
-  UserMinus,
   Users,
   X,
 } from 'lucide-react';
@@ -23,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { ToggleSwitch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
 import type { OrgMemberDoc } from '@/features/organizations/types';
@@ -504,9 +503,19 @@ export function TeamPage() {
                       )}
                     </td>
                     <td className="py-3.5 pr-4">
-                      <Badge tone={m.status === 'active' ? 'success' : 'neutral'}>
-                        {m.status === 'active' ? 'Active' : 'Inactive'}
-                      </Badge>
+                      <div className="flex items-center gap-2.5">
+                        <Badge tone={m.status === 'active' ? 'success' : 'neutral'}>
+                          {m.status === 'active' ? 'Active' : 'Inactive'}
+                        </Badge>
+                        {manageable && (
+                          <ToggleSwitch
+                            aria-label={`${m.status === 'active' ? 'Deactivate' : 'Activate'} ${m.name || m.email}`}
+                            checked={m.status === 'active'}
+                            disabled={busy}
+                            onChange={() => void handleToggleStatus(m)}
+                          />
+                        )}
+                      </div>
                     </td>
                     <td className="py-3.5 pr-4 text-xs tabular-nums text-[var(--text-secondary)]">
                       {formatDate(m.joinedAt)}
@@ -523,19 +532,6 @@ export function TeamPage() {
                             }
                           >
                             Edit Role
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={busy}
-                            onClick={() => void handleToggleStatus(m)}
-                            title={m.status === 'active' ? 'Deactivate member' : 'Activate member'}
-                          >
-                            {m.status === 'active' ? (
-                              <UserMinus className="h-3.5 w-3.5" />
-                            ) : (
-                              <UserCheck className="h-3.5 w-3.5" />
-                            )}
                           </Button>
                           <Button
                             size="sm"

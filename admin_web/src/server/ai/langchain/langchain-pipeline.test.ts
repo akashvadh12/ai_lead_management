@@ -6,7 +6,9 @@ import {
   completeStageRun,
   failStageRun,
   getStageRun,
+  listRecentAiRuns,
   startStageRun,
+  subscribeStageRun,
 } from './stage-tracker.ts';
 import { runMeetingLangGraph } from './meeting-graph.ts';
 import { runPlanVerifyLangGraph } from './plan-graph.ts';
@@ -269,4 +271,67 @@ test('buildMeetingPdfSections renders and toggles gaps, improvements, client Q&A
   assert.ok(!idsSelective.includes('improvements'));
   assert.ok(idsSelective.includes('clientQa'));
   assert.ok(!idsSelective.includes('followUpQuestions'));
+});
+
+test('runMeetingLangGraph quality-gate loops once when confidence < 80 and runs discoverGaps in parallel', async () => {
+  const id = 'test-meeting-quality-gate';
+  clearStageRun('meeting', id);
+  const events: string[] = [];
+  const unsub = subscribeStageRun('meeting', id, (s) => events.push(s.currentStage));
+
+  let verifyCalls = 0;
+  let gapsCalls = 0;
+
+  const result = await runMeetingLangGraph({
+    meetingId: id,
+    requestedPrimary: 'en',
+    requestedExtras: [],
+    shouldAnalyze: true,
+    preFlight: async () => ({
+      hasSpeech: true,
+      spokenLanguage: 'en',
+      complexity: 'standard',
+      reason: 'speech',
+      usedDecisionModel: true,
+    }),
+    transcribePrimary: async () => ({
+      language: 'en',
+      speakers: ['Alice'],
+      segments: [{ start: '00:00', end: '00:10', speaker: 'Alice', text: 'Need mobile app.' }],
+      fullText: 'Alice: Need mobile app.',
+    }),
+    analyzeTranscript: async () => ({
+      title: 'Draft',
+      summary: 'Draft summary',
+      keyPoints: ['Mobile app'],
+      sentiment: { overall: 'positive', notes: '' },
+      requirements: [],
+      decisions: [],
+      actionItems: [],
+      pendingQuestions: [],
+    }),
+    verifyAnalysis: async (_tx, draft, pass) => {
+      verifyCalls++;
+      if ((pass ?? 1) === 1) {
+        return { analysis: draft, confidence: 65, issuesFound: ['Missing owner'] };
+      }
+      return { analysis: { ...draft, title: 'Refined Pass 2' }, confidence: 94, issuesFound: [] };
+    },
+    discoverGaps: async () => {
+      gapsCalls++;
+      return normalizeMeetingInsights({ gaps: [{ title: 'Missing deadline', detail: 'No date' }] });
+    },
+    saveStage1: async () => undefined,
+  });
+
+  unsub();
+  assert.equal(verifyCalls, 2);
+  assert.equal(gapsCalls, 1);
+  assert.equal(result.verifyPasses, 2);
+  assert.equal(result.confidence, 94);
+  assert.equal(result.analysis?.title, 'Refined Pass 2');
+  assert.equal(result.analysis?.insights?.gaps.length, 1);
+  assert.ok(events.includes('verify_and_refine'));
+  assert.ok(listRecentAiRuns().some((r) => r.entityId === id && r.confidence === 94));
+  clearStageRun('meeting', id);
 });

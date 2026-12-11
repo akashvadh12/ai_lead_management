@@ -30,6 +30,7 @@ import { useOrg } from '@/features/organizations/useOrg';
 import { apiGet } from '@/lib/api/client';
 import { cn } from '@/lib/utils';
 import { ErrorBanner, StatCardsSkeleton, TableSkeleton } from './SuperadminShared';
+import { SuperadminAiTelemetryCard } from './SuperadminAiTelemetryCard';
 
 interface OverviewPayload {
   counts: {
@@ -315,6 +316,8 @@ export function SuperadminDashboardPage() {
               )}
             </Panel>
           </div>
+
+          <SuperadminAiTelemetryCard />
         </>
       ) : null}
     </div>

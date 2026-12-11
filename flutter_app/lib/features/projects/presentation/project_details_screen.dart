@@ -28,7 +28,11 @@ import 'project_cubits.dart';
 import 'widgets/project_card.dart';
 
 class ProjectDetailsScreen extends StatelessWidget {
-  const ProjectDetailsScreen({super.key, required this.leadId, required this.projectId});
+  const ProjectDetailsScreen({
+    super.key,
+    required this.leadId,
+    required this.projectId,
+  });
   final String leadId;
   final String projectId;
 
@@ -38,7 +42,14 @@ class ProjectDetailsScreen extends StatelessWidget {
     final canViewAll = canViewAllMeetings(org);
     return MultiBlocProvider(
       providers: [
-        BlocProvider(create: (c) => ProjectCubit(c.read<ProjectRepository>(), org.orgId, leadId, projectId)),
+        BlocProvider(
+          create: (c) => ProjectCubit(
+            c.read<ProjectRepository>(),
+            org.orgId,
+            leadId,
+            projectId,
+          ),
+        ),
         BlocProvider(
           create: (c) => MeetingListCubit(
             c.read<MeetingRepository>(),
@@ -52,23 +63,26 @@ class ProjectDetailsScreen extends StatelessWidget {
       ],
       child: BlocBuilder<ProjectCubit, ViewState<Project?>>(
         builder: (context, state) => switch (state) {
-          ViewData(data: final project?) => _ProjectDetailsView(project: project),
+          ViewData(data: final project?) => _ProjectDetailsView(
+            project: project,
+          ),
           ViewData() => Scaffold(
-              appBar: AppBar(),
-              body: const EmptyState(
-                icon: Icons.search_off,
-                title: 'Project not found',
-                message: 'It may have been deleted, or you no longer have access.',
-              ),
+            appBar: AppBar(),
+            body: const EmptyState(
+              icon: Icons.search_off,
+              title: 'Project not found',
+              message:
+                  'It may have been deleted, or you no longer have access.',
             ),
+          ),
           _ => Scaffold(
-              appBar: AppBar(),
-              body: ViewStateView<Project?>(
-                state: state,
-                onRetry: context.read<ProjectCubit>().retry,
-                data: (_) => const SizedBox(),
-              ),
+            appBar: AppBar(),
+            body: ViewStateView<Project?>(
+              state: state,
+              onRetry: context.read<ProjectCubit>().retry,
+              data: (_) => const SizedBox(),
             ),
+          ),
         },
       ),
     );
@@ -95,9 +109,15 @@ class _ProjectDetailsView extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Flexible(child: Text(project.name, overflow: TextOverflow.ellipsis)),
+                Flexible(
+                  child: Text(project.name, overflow: TextOverflow.ellipsis),
+                ),
                 const SizedBox(width: 4),
-                Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: theme.colorScheme.onSurfaceVariant),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 20,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ],
             ),
           ),
@@ -117,13 +137,17 @@ class _ProjectDetailsView extends StatelessWidget {
           IconButton(
             tooltip: 'Project plans',
             icon: const Icon(Icons.assignment_outlined),
-            onPressed: () => context.push(AppRoutes.projectPlans(project.leadId, project.id)),
+            onPressed: () => context.push(
+              AppRoutes.projectPlans(project.leadId, project.id),
+            ),
           ),
           if (p.can(AppPermission.projectsUpdate))
             IconButton(
               tooltip: 'Edit project',
               icon: const Icon(Icons.edit_outlined),
-              onPressed: () => context.push(AppRoutes.editProject(project.leadId, project.id)),
+              onPressed: () => context.push(
+                AppRoutes.editProject(project.leadId, project.id),
+              ),
             ),
           if (p.can(AppPermission.projectsDelete))
             IconButton(
@@ -135,7 +159,12 @@ class _ProjectDetailsView extends StatelessWidget {
       ),
       floatingActionButton: canRecord
           ? FloatingActionButton.extended(
-              onPressed: () => context.push(AppRoutes.startMeeting(leadId: project.leadId, projectId: project.id)),
+              onPressed: () => context.push(
+                AppRoutes.startMeeting(
+                  leadId: project.leadId,
+                  projectId: project.id,
+                ),
+              ),
               icon: const Icon(Icons.mic_rounded),
               label: const Text('New meeting'),
             )
@@ -144,33 +173,46 @@ class _ProjectDetailsView extends StatelessWidget {
         child: BlocBuilder<MeetingListCubit, ViewState<List<Meeting>>>(
           builder: (context, meetingState) {
             return ListView(
-              padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 12, 16, 88)),
+              padding: scrollPadding(
+                context,
+                const EdgeInsets.fromLTRB(16, 12, 16, 88),
+              ),
               children: [
-                _ProjectHeaderCard(project: project, onTap: () => _openDetailsSheet(context)),
+                _ProjectHeaderCard(
+                  project: project,
+                  onTap: () => _openDetailsSheet(context),
+                ),
                 const SizedBox(height: 16),
                 const SectionLabel('Sessions & meetings'),
                 const SizedBox(height: 4),
                 switch (meetingState) {
-                  ViewLoading() => const Padding(padding: EdgeInsets.symmetric(vertical: 32), child: LoadingView()),
-                  ViewFailure(:final error) => ErrorView(error: error, onRetry: context.read<MeetingListCubit>().retry),
-                  ViewData(data: final meetings) => meetings.isEmpty
-                      ? EmptyState(
-                          icon: Icons.graphic_eq,
-                          title: 'No sessions yet',
-                          message: canRecord
-                              ? 'Tap "New meeting" to record or upload a session for this project.'
-                              : 'Sessions recorded for this project will appear here.',
-                          compact: true,
-                        )
-                      : Column(
-                          children: [
-                            for (final m in meetings)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: MeetingTile(meeting: m),
-                              ),
-                          ],
-                        ),
+                  ViewLoading() => const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 32),
+                    child: LoadingView(),
+                  ),
+                  ViewFailure(:final error) => ErrorView(
+                    error: error,
+                    onRetry: context.read<MeetingListCubit>().retry,
+                  ),
+                  ViewData(data: final meetings) =>
+                    meetings.isEmpty
+                        ? EmptyState(
+                            icon: Icons.graphic_eq,
+                            title: 'No sessions yet',
+                            message: canRecord
+                                ? 'Tap "New meeting" to record or upload a session for this project.'
+                                : 'Sessions recorded for this project will appear here.',
+                            compact: true,
+                          )
+                        : Column(
+                            children: [
+                              for (final m in meetings)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: MeetingTile(meeting: m),
+                                ),
+                            ],
+                          ),
                 },
               ],
             );
@@ -194,12 +236,16 @@ class _ProjectDetailsView extends StatelessWidget {
           initialChildSize: 0.85,
           minChildSize: 0.5,
           maxChildSize: 0.95,
-          builder: (sheetCtx, scrollController) => BlocBuilder<ProjectCubit, ViewState<Project?>>(
-            builder: (ctx, state) {
-              final current = state.dataOrNull ?? project;
-              return _ProjectDetailsSheet(project: current, scrollController: scrollController);
-            },
-          ),
+          builder: (sheetCtx, scrollController) =>
+              BlocBuilder<ProjectCubit, ViewState<Project?>>(
+                builder: (ctx, state) {
+                  final current = state.dataOrNull ?? project;
+                  return _ProjectDetailsSheet(
+                    project: current,
+                    scrollController: scrollController,
+                  );
+                },
+              ),
         ),
       ),
     );
@@ -217,7 +263,11 @@ class _ProjectDetailsView extends StatelessWidget {
     final orgId = context.read<OrganizationCubit>().state.orgId;
     final deleted = await runGuarded(
       context,
-      () => context.read<ProjectRepository>().deleteProject(orgId: orgId, leadId: project.leadId, projectId: project.id),
+      () => context.read<ProjectRepository>().deleteProject(
+        orgId: orgId,
+        leadId: project.leadId,
+        projectId: project.id,
+      ),
       successMessage: 'Project deleted',
     );
     if (deleted && context.mounted) context.go(AppRoutes.projects);
@@ -240,7 +290,11 @@ class _ProjectHeaderCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       child: Row(
         children: [
-          IconBadge(icon: Icons.folder_rounded, color: projectStatusColor(project.status), size: 46),
+          IconBadge(
+            icon: Icons.folder_rounded,
+            color: projectStatusColor(project.status),
+            size: 46,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -257,7 +311,10 @@ class _ProjectHeaderCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    StatusChip(label: project.status.label, color: projectStatusColor(project.status)),
+                    StatusChip(
+                      label: project.status.label,
+                      color: projectStatusColor(project.status),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -274,13 +331,18 @@ class _ProjectHeaderCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   'Tap for full project details & team',
-                  style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.primary),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.primary,
+                  ),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 6),
-          Icon(Icons.chevron_right_rounded, color: theme.colorScheme.onSurfaceVariant),
+          Icon(
+            Icons.chevron_right_rounded,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
         ],
       ),
     );
@@ -288,7 +350,10 @@ class _ProjectHeaderCard extends StatelessWidget {
 }
 
 class _ProjectDetailsSheet extends StatelessWidget {
-  const _ProjectDetailsSheet({required this.project, required this.scrollController});
+  const _ProjectDetailsSheet({
+    required this.project,
+    required this.scrollController,
+  });
   final Project project;
   final ScrollController scrollController;
 
@@ -296,19 +361,27 @@ class _ProjectDetailsSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final orgState = context.watch<OrganizationCubit>().state;
-    final canManageTeam = orgState.permissions.can(AppPermission.projectsManage);
+    final canManageTeam = orgState.permissions.can(
+      AppPermission.projectsManage,
+    );
 
     Widget textSection(String label, String value) => value.isEmpty
         ? const SizedBox.shrink()
         : Padding(
             padding: const EdgeInsets.only(bottom: 16),
-            child: SectionCard(title: label, child: Align(alignment: Alignment.centerLeft, child: Text(value))),
+            child: SectionCard(
+              title: label,
+              child: Align(alignment: Alignment.centerLeft, child: Text(value)),
+            ),
           );
 
     return ContentWidth(
       child: ListView(
         controller: scrollController,
-        padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 4, 16, 32)),
+        padding: scrollPadding(
+          context,
+          const EdgeInsets.fromLTRB(16, 4, 16, 32),
+        ),
         children: [
           SectionCard(
             padding: const EdgeInsets.all(18),
@@ -318,9 +391,17 @@ class _ProjectDetailsSheet extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: Text(project.name, style: theme.textTheme.headlineSmall)),
+                    Expanded(
+                      child: Text(
+                        project.name,
+                        style: theme.textTheme.headlineSmall,
+                      ),
+                    ),
                     const SizedBox(width: 8),
-                    StatusChip(label: project.status.label, color: projectStatusColor(project.status)),
+                    StatusChip(
+                      label: project.status.label,
+                      color: projectStatusColor(project.status),
+                    ),
                   ],
                 ),
                 if (project.leads.isNotEmpty) ...[
@@ -332,7 +413,9 @@ class _ProjectDetailsSheet extends StatelessWidget {
                       for (final lead in project.leads)
                         ActionChip(
                           avatar: const Icon(Icons.person_outline, size: 16),
-                          label: Text(lead.name.isNotEmpty ? lead.name : 'Lead'),
+                          label: Text(
+                            lead.name.isNotEmpty ? lead.name : 'Lead',
+                          ),
                           visualDensity: VisualDensity.compact,
                           onPressed: () {
                             Navigator.of(context).pop();
@@ -350,9 +433,16 @@ class _ProjectDetailsSheet extends StatelessWidget {
                   spacing: 16,
                   runSpacing: 8,
                   children: [
-                    _Meta(icon: Icons.category_outlined, label: project.category.label),
-                    _Meta(icon: Icons.payments_outlined, label: Formatters.money(project.budget, project.currency)),
-                    if (project.timeline.isNotEmpty) _Meta(icon: Icons.schedule, label: project.timeline),
+                    _Meta(
+                      icon: Icons.category_outlined,
+                      label: project.category.label,
+                    ),
+                    _Meta(
+                      icon: Icons.payments_outlined,
+                      label: Formatters.money(project.budget, project.currency),
+                    ),
+                    if (project.timeline.isNotEmpty)
+                      _Meta(icon: Icons.schedule, label: project.timeline),
                   ],
                 ),
               ],
@@ -361,20 +451,38 @@ class _ProjectDetailsSheet extends StatelessWidget {
           const SizedBox(height: 16),
           SectionCard(
             title: 'Details',
-            child: Column(children: [
-              InfoRow(icon: Icons.event_outlined, label: 'Created', value: Formatters.dateTime(project.createdAt)),
-              InfoRow(icon: Icons.update, label: 'Updated', value: Formatters.dateTime(project.updatedAt)),
-              if (project.technologies.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Wrap(spacing: 6, runSpacing: 6, children: [
-                      for (final t in project.technologies) Chip(label: Text(t), visualDensity: VisualDensity.compact),
-                    ]),
-                  ),
+            child: Column(
+              children: [
+                InfoRow(
+                  icon: Icons.event_outlined,
+                  label: 'Created',
+                  value: Formatters.dateTime(project.createdAt),
                 ),
-            ]),
+                InfoRow(
+                  icon: Icons.update,
+                  label: 'Updated',
+                  value: Formatters.dateTime(project.updatedAt),
+                ),
+                if (project.technologies.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final t in project.technologies)
+                            Chip(
+                              label: Text(t),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           textSection('Description', project.description),
@@ -387,9 +495,13 @@ class _ProjectDetailsSheet extends StatelessWidget {
             trailing: canManageTeam
                 ? BlocBuilder<MembersCubit, ViewState<List<OrgMember>>>(
                     builder: (context, state) {
-                      final members = state.dataOrNull?.where((m) => m.isActive).toList() ?? const <OrgMember>[];
+                      final members =
+                          state.dataOrNull?.where((m) => m.isActive).toList() ??
+                          const <OrgMember>[];
                       return TextButton.icon(
-                        onPressed: members.isEmpty ? null : () => _editTeam(context, members),
+                        onPressed: members.isEmpty
+                            ? null
+                            : () => _editTeam(context, members),
                         icon: const Icon(Icons.group_add_outlined, size: 18),
                         label: const Text('Manage'),
                       );
@@ -401,9 +513,14 @@ class _ProjectDetailsSheet extends StatelessWidget {
                 state: state,
                 onRetry: context.read<MembersCubit>().retry,
                 data: (members) {
-                  final assigned = members.where((m) => project.assignedTeam.contains(m.userId)).toList();
+                  final assigned = members
+                      .where((m) => project.assignedTeam.contains(m.userId))
+                      .toList();
                   if (assigned.isEmpty) {
-                    return Text('No team members assigned yet.', style: theme.textTheme.bodySmall);
+                    return Text(
+                      'No team members assigned yet.',
+                      style: theme.textTheme.bodySmall,
+                    );
                   }
                   return Column(
                     children: [
@@ -423,28 +540,37 @@ class _ProjectDetailsSheet extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           SectionCard(
-            title: 'Consolidated overview${project.overviewVersion > 0 ? ' · v${project.overviewVersion}' : ''}',
+            title:
+                'Consolidated overview${project.overviewVersion > 0 ? ' · v${project.overviewVersion}' : ''}',
             icon: Icons.auto_awesome_outlined,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              if (project.overview.isEmpty)
-                const EmptyState(
-                  icon: Icons.auto_awesome_outlined,
-                  title: 'No AI overview yet',
-                  message: 'Record or analyse sessions, then generate the consolidated project overview here.',
-                  compact: true,
-                )
-              else
-                SelectableText(project.overview, style: theme.textTheme.bodyLarge?.copyWith(height: 1.45)),
-              if (orgState.permissions.can(AppPermission.projectsUpdate)) ...[
-                const SizedBox(height: 12),
-                BusyButton(
-                  outlined: true,
-                  icon: Icons.auto_awesome,
-                  label: project.overview.isEmpty ? 'Generate overview with AI' : 'Refresh overview with AI',
-                  onPressed: () => _generateOverview(context),
-                ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (project.overview.isEmpty)
+                  const EmptyState(
+                    icon: Icons.auto_awesome_outlined,
+                    title: 'No AI overview yet',
+                    message: 'Record or analyse sessions, then generate the consolidated project overview here.',
+                    compact: true,
+                  )
+                else
+                  SelectableText(
+                    project.overview,
+                    style: theme.textTheme.bodyLarge?.copyWith(height: 1.45),
+                  ),
+                if (orgState.permissions.can(AppPermission.projectsUpdate)) ...[
+                  const SizedBox(height: 12),
+                  BusyButton(
+                    outlined: true,
+                    icon: Icons.auto_awesome,
+                    label: project.overview.isEmpty
+                        ? 'Generate overview with AI'
+                        : 'Refresh overview with AI',
+                    onPressed: () => _generateOverview(context),
+                  ),
+                ],
               ],
-            ]),
+            ),
           ),
         ],
       ),
@@ -455,37 +581,39 @@ class _ProjectDetailsSheet extends StatelessWidget {
     final orgState = context.read<OrganizationCubit>().state;
     final analysesRepo = context.read<AiAnalysisRepository>();
     final ai = context.read<AiService>();
-    await runGuarded(
-      context,
-      () async {
-        final analyses = await analysesRepo.recentAnalyses(orgState.orgId, project.leadId, project.id);
-        final overview = await ai.generateProjectOverview(
-          project: {
-            'name': project.name,
-            'client': project.leadName,
-            'category': project.category.label,
-            'status': project.status.label,
-            'description': project.description,
-            'objectives': project.objectives,
-            'scope': project.scope,
-            'deliverables': project.deliverables,
-            'budget': project.budget == null ? '' : Formatters.money(project.budget, project.currency),
-            'timeline': project.timeline,
-            'technologies': project.technologies,
-          },
-          analyses: analyses,
-        );
-        await analysesRepo.updateProjectOverview(
-          orgId: orgState.orgId,
-          leadId: project.leadId,
-          projectId: project.id,
-          uid: orgState.uid!,
-          overview: overview,
-          currentVersion: project.overviewVersion,
-        );
-      },
-      successMessage: 'Project overview updated',
-    );
+    await runGuarded(context, () async {
+      final analyses = await analysesRepo.recentAnalyses(
+        orgState.orgId,
+        project.leadId,
+        project.id,
+      );
+      final overview = await ai.generateProjectOverview(
+        project: {
+          'name': project.name,
+          'client': project.leadName,
+          'category': project.category.label,
+          'status': project.status.label,
+          'description': project.description,
+          'objectives': project.objectives,
+          'scope': project.scope,
+          'deliverables': project.deliverables,
+          'budget': project.budget == null
+              ? ''
+              : Formatters.money(project.budget, project.currency),
+          'timeline': project.timeline,
+          'technologies': project.technologies,
+        },
+        analyses: analyses,
+      );
+      await analysesRepo.updateProjectOverview(
+        orgId: orgState.orgId,
+        leadId: project.leadId,
+        projectId: project.id,
+        uid: orgState.uid!,
+        overview: overview,
+        currentVersion: project.overviewVersion,
+      );
+    }, successMessage: 'Project overview updated');
   }
 
   Future<void> _editTeam(BuildContext context, List<OrgMember> members) async {
@@ -504,19 +632,29 @@ class _ProjectDetailsSheet extends StatelessWidget {
                 itemCount: members.length,
                 itemBuilder: (context, i) {
                   final m = members[i];
-                  return CheckboxListTile(
+                  return SwitchListTile(
                     value: selected.contains(m.userId),
                     title: Text(m.displayName),
                     subtitle: Text(m.role.label),
-                    onChanged: (v) => setState(() => v == true ? selected.add(m.userId) : selected.remove(m.userId)),
+                    onChanged: (v) => setState(
+                      () => v == true
+                          ? selected.add(m.userId)
+                          : selected.remove(m.userId),
+                    ),
                   );
                 },
               ),
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.of(context).pop(selected), child: const Text('Save')),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(selected),
+              child: const Text('Save'),
+            ),
           ],
         ),
       ),
@@ -526,12 +664,12 @@ class _ProjectDetailsSheet extends StatelessWidget {
     await runGuarded(
       context,
       () => context.read<ProjectRepository>().setTeam(
-            orgId: orgState.orgId,
-            leadId: project.leadId,
-            projectId: project.id,
-            uid: orgState.uid!,
-            memberIds: result.toList(),
-          ),
+        orgId: orgState.orgId,
+        leadId: project.leadId,
+        projectId: project.id,
+        uid: orgState.uid!,
+        memberIds: result.toList(),
+      ),
       successMessage: 'Team updated',
     );
   }

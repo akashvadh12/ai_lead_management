@@ -29,6 +29,7 @@ export interface AiTraceHandle {
     level?: 'DEFAULT' | 'DEBUG' | 'WARNING' | 'ERROR';
     statusMessage?: string;
   }) => void;
+  score: (opts: { name: string; value: number; comment?: string }) => void;
   flush: () => Promise<void>;
 }
 
@@ -66,6 +67,7 @@ export function startAiTrace(opts: {
       traceId,
       generation: () => undefined,
       span: () => undefined,
+      score: () => undefined,
       flush: async () => undefined,
     };
   }
@@ -116,6 +118,18 @@ export function startAiTrace(opts: {
         });
       } catch {
         // Telemetry must never break AI execution.
+      }
+    },
+    score: (sc) => {
+      try {
+        client.score({
+          traceId,
+          name: sc.name,
+          value: sc.value,
+          comment: sc.comment,
+        });
+      } catch {
+        // Non-fatal.
       }
     },
     flush: async () => {

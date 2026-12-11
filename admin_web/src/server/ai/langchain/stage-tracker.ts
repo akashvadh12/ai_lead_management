@@ -1,10 +1,6 @@
 /**
- * Live AI pipeline stage tracker.
- *
- * Stores human-readable, stage-by-stage narration ("what the AI is fetching,
- * what it is doing right now, and what it will do next") for both Meeting
- * Analysis and Project Plan Generation runs so Web and Flutter can poll and
- * display a compact inline stage stepper.
+ * Live AI pipeline stage tracker with instant Pub/Sub (for SSE streaming)
+ * and a bounded recent-run telemetry buffer (for Superadmin AI Telemetry).
  */
 
 export type AiStageStatus = 'pending' | 'running' | 'done' | 'skipped' | 'failed';
@@ -30,8 +26,26 @@ export interface AiPipelineStageState {
   thinking?: string;
   stages: AiStageStep[];
   model?: string;
+  confidence?: number;
+  verified?: boolean;
   traceId?: string;
   traceUrl?: string;
+  error?: string;
+  startedAt: string;
+  updatedAt: string;
+}
+
+export interface AiRunTelemetryRecord {
+  pipeline: 'meeting' | 'plan';
+  entityId: string;
+  status: 'running' | 'completed' | 'failed';
+  headline: string;
+  model?: string;
+  confidence?: number;
+  verified?: boolean;
+  traceId?: string;
+  traceUrl?: string;
+  durationMs: number;
   error?: string;
   startedAt: string;
   updatedAt: string;
@@ -42,8 +56,7 @@ export const MEETING_PIPELINE_STAGES: ReadonlyArray<{ id: string; label: string 
   { id: 'preflight', label: 'Check' },
   { id: 'transcribe', label: 'Transcribe' },
   { id: 'extract_insights', label: 'Analyze' },
-  { id: 'verify_and_refine', label: 'Verify' },
-  { id: 'discover_gaps', label: 'Gaps & Ideas' },
+  { id: 'verify_and_refine', label: 'Verify & Gaps' },
   { id: 'persist', label: 'Save' },
 ];
 
@@ -55,14 +68,24 @@ export const PLAN_PIPELINE_STAGES: ReadonlyArray<{ id: string; label: string }> 
 ];
 
 const TTL_MS = 30 * 60 * 1000;
+const MAX_RECENT_RUNS = 50;
 
 interface StoreEntry {
   state: AiPipelineStageState;
   expiresAt: number;
 }
 
-const g = globalThis as unknown as { __brieflyAiStages?: Map<string, StoreEntry> };
+type StageListener = (state: AiPipelineStageState) => void;
+
+const g = globalThis as unknown as {
+  __brieflyAiStages?: Map<string, StoreEntry>;
+  __brieflyAiStageListeners?: Map<string, Set<StageListener>>;
+  __brieflyAiRecentRuns?: AiRunTelemetryRecord[];
+};
+
 const store = (g.__brieflyAiStages ??= new Map());
+const listeners = (g.__brieflyAiStageListeners ??= new Map());
+const recentRuns = (g.__brieflyAiRecentRuns ??= []);
 
 function keyOf(pipeline: 'meeting' | 'plan', entityId: string): string {
   return `${pipeline}:${entityId}`;
@@ -72,6 +95,69 @@ function pruneExpired(nowMs: number): void {
   for (const [k, entry] of store.entries()) {
     if (entry.expiresAt <= nowMs) store.delete(k);
   }
+}
+
+function recordTelemetry(state: AiPipelineStageState): void {
+  const startMs = Date.parse(state.startedAt) || Date.now();
+  const endMs = Date.parse(state.updatedAt) || Date.now();
+  const rec: AiRunTelemetryRecord = {
+    pipeline: state.pipeline,
+    entityId: state.entityId,
+    status: state.error ? 'failed' : state.active ? 'running' : 'completed',
+    headline: state.headline,
+    model: state.model,
+    confidence: state.confidence,
+    verified: state.verified,
+    traceId: state.traceId,
+    traceUrl: state.traceUrl,
+    durationMs: Math.max(0, endMs - startMs),
+    error: state.error,
+    startedAt: state.startedAt,
+    updatedAt: state.updatedAt,
+  };
+  const idx = recentRuns.findIndex(
+    (r) => r.pipeline === rec.pipeline && r.entityId === rec.entityId && r.startedAt === rec.startedAt,
+  );
+  if (idx >= 0) recentRuns[idx] = rec;
+  else {
+    recentRuns.unshift(rec);
+    if (recentRuns.length > MAX_RECENT_RUNS) recentRuns.length = MAX_RECENT_RUNS;
+  }
+}
+
+function emitState(state: AiPipelineStageState): void {
+  recordTelemetry(state);
+  const subs = listeners.get(keyOf(state.pipeline, state.entityId));
+  if (!subs?.size) return;
+  for (const fn of subs) {
+    try {
+      fn(state);
+    } catch {
+      // Listener errors must never disrupt pipeline execution.
+    }
+  }
+}
+
+export function subscribeStageRun(
+  pipeline: 'meeting' | 'plan',
+  entityId: string,
+  listener: StageListener,
+): () => void {
+  const k = keyOf(pipeline, entityId);
+  let set = listeners.get(k);
+  if (!set) {
+    set = new Set();
+    listeners.set(k, set);
+  }
+  set.add(listener);
+  return () => {
+    set?.delete(listener);
+    if (set && set.size === 0) listeners.delete(k);
+  };
+}
+
+export function listRecentAiRuns(): AiRunTelemetryRecord[] {
+  return [...recentRuns];
 }
 
 export function startStageRun(opts: {
@@ -112,6 +198,7 @@ export function startStageRun(opts: {
   const nowMs = Date.now();
   pruneExpired(nowMs);
   store.set(keyOf(opts.pipeline, opts.entityId), { state, expiresAt: nowMs + TTL_MS });
+  emitState(state);
   return state;
 }
 
@@ -124,6 +211,8 @@ export function advanceStage(opts: {
   nextUp?: string;
   thinking?: string;
   model?: string;
+  confidence?: number;
+  verified?: boolean;
   traceId?: string;
   traceUrl?: string;
   skippedStageIds?: string[];
@@ -156,12 +245,15 @@ export function advanceStage(opts: {
     thinking: opts.thinking,
     stages,
     model: opts.model ?? existing?.model,
+    confidence: opts.confidence ?? existing?.confidence,
+    verified: opts.verified ?? existing?.verified,
     traceId: opts.traceId ?? existing?.traceId,
     traceUrl: opts.traceUrl ?? existing?.traceUrl,
     startedAt: existing?.startedAt ?? now,
     updatedAt: now,
   };
   store.set(keyOf(opts.pipeline, opts.entityId), { state, expiresAt: Date.now() + TTL_MS });
+  emitState(state);
   return state;
 }
 
@@ -171,6 +263,8 @@ export function completeStageRun(opts: {
   headline?: string;
   detail?: string;
   model?: string;
+  confidence?: number;
+  verified?: boolean;
   now?: string;
 }): AiPipelineStageState | null {
   const existing = getStageRun(opts.pipeline, opts.entityId);
@@ -186,11 +280,15 @@ export function completeStageRun(opts: {
     headline: opts.headline ?? 'Completed',
     detail: opts.detail ?? '',
     nextUp: '',
+    thinking: undefined,
     stages,
     model: opts.model ?? existing.model,
+    confidence: opts.confidence ?? existing.confidence,
+    verified: opts.verified ?? existing.verified,
     updatedAt: now,
   };
   store.set(keyOf(opts.pipeline, opts.entityId), { state, expiresAt: Date.now() + 5 * 60 * 1000 });
+  emitState(state);
   return state;
 }
 
@@ -218,6 +316,7 @@ export function failStageRun(opts: {
     updatedAt: now,
   };
   store.set(keyOf(opts.pipeline, opts.entityId), { state, expiresAt: Date.now() + TTL_MS });
+  emitState(state);
   return state;
 }
 

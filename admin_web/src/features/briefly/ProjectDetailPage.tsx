@@ -25,6 +25,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { SlidingTabs } from '@/components/ui/sliding-tabs';
+import { ToggleSwitch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/toast';
 import { EditPdfButton } from '@/features/documents/EditPdfButton';
 import { openProjectPdfDocument } from '@/features/documents/openers';
@@ -109,6 +110,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
   const [plans, setPlans] = useState<ProjectPlanRecord[]>([]);
   const [members, setMembers] = useState<OrgMemberDoc[]>([]);
+  const [savingTeam, setSavingTeam] = useState(false);
 
   const initialTab = (): DetailTab => {
     const t = search.get('tab');
@@ -392,12 +394,12 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     }
   }
 
-  async function handleToggleTeamMember(memberUid: string) {
-    if (!activeOrgId || !project) return;
-    const exists = project.assignedTeam.includes(memberUid);
-    const nextTeam = exists
-      ? project.assignedTeam.filter((id) => id !== memberUid)
-      : [...project.assignedTeam, memberUid];
+  async function handleToggleTeamMember(memberUid: string, assigned: boolean) {
+    if (!activeOrgId || !project || savingTeam) return;
+    const nextTeam = assigned
+      ? [...new Set([...project.assignedTeam, memberUid])]
+      : project.assignedTeam.filter((id) => id !== memberUid);
+    setSavingTeam(true);
     try {
       await apiPatch(`/organizations/${activeOrgId}/projects/${project.id}`, {
         assignedTeam: nextTeam,
@@ -407,6 +409,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       toast('Project team updated', 'success');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not update team', 'error');
+    } finally {
+      setSavingTeam(false);
     }
   }
 
@@ -780,25 +784,24 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             {members.map((m) => {
               const assigned = project.assignedTeam.includes(m.userId);
               return (
-                <label
+                <div
                   key={m.userId}
                   className={cn(
                     'flex items-center justify-between rounded-xl border border-[var(--border-subtle)] px-3.5 py-2.5 text-sm',
-                    canManageTeam && 'cursor-pointer hover:bg-[var(--bg-elevated)]/50',
+                    canManageTeam && 'hover:bg-[var(--bg-elevated)]/50',
                   )}
                 >
                   <div className="min-w-0">
                     <div className="truncate font-medium text-[var(--text-primary)]">{m.name || m.email}</div>
                     <div className="truncate text-xs text-[var(--text-muted)]">{m.email}</div>
                   </div>
-                  <input
-                    type="checkbox"
+                  <ToggleSwitch
+                    aria-label={`${assigned ? 'Unassign' : 'Assign'} ${m.name || m.email} ${assigned ? 'from' : 'to'} this project`}
                     checked={assigned}
-                    disabled={!canManageTeam}
-                    onChange={() => void handleToggleTeamMember(m.userId)}
-                    className="h-4 w-4 accent-[#2563eb]"
+                    disabled={!canManageTeam || savingTeam}
+                    onChange={(next) => void handleToggleTeamMember(m.userId, next)}
                   />
-                </label>
+                </div>
               );
             })}
             {members.length === 0 && (
@@ -854,15 +857,14 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             />
           </label>
           {plan && (
-            <label className="flex items-center gap-2 text-[13px]">
-              <input
-                type="checkbox"
-                className="accent-[#2563eb]"
+            <div className="flex items-center justify-between gap-4 text-[13px]">
+              <span>Revise from version {plan.version} (keep structure, apply new information)</span>
+              <ToggleSwitch
+                aria-label={`Revise from version ${plan.version}`}
                 checked={reviseFrom}
-                onChange={(e) => setReviseFrom(e.target.checked)}
+                onChange={setReviseFrom}
               />
-              Revise from version {plan.version} (keep structure, apply new information)
-            </label>
+            </div>
           )}
         </div>
       </Modal>

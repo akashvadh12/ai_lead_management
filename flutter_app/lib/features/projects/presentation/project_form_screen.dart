@@ -37,27 +37,56 @@ class ProjectFormScreen extends StatelessWidget {
         create: (c) => LeadCubit(c.read<LeadRepository>(), orgId, leadId!),
         child: BlocBuilder<LeadCubit, ViewState<Lead?>>(
           builder: (context, state) => switch (state) {
-            ViewData(data: final lead?) => _ProjectForm(leadId: leadId, leadName: lead.name, project: null),
-            ViewData() => Scaffold(appBar: AppBar(), body: const EmptyState(icon: Icons.search_off, title: 'Lead not found')),
-            _ => Scaffold(
-                appBar: AppBar(title: const Text('New project')),
-                body: ViewStateView<Lead?>(state: state, onRetry: context.read<LeadCubit>().retry, data: (_) => const SizedBox()),
+            ViewData(data: final lead?) => _ProjectForm(
+              leadId: leadId,
+              leadName: lead.name,
+              project: null,
+            ),
+            ViewData() => Scaffold(
+              appBar: AppBar(),
+              body: const EmptyState(
+                icon: Icons.search_off,
+                title: 'Lead not found',
               ),
+            ),
+            _ => Scaffold(
+              appBar: AppBar(title: const Text('New project')),
+              body: ViewStateView<Lead?>(
+                state: state,
+                onRetry: context.read<LeadCubit>().retry,
+                data: (_) => const SizedBox(),
+              ),
+            ),
           },
         ),
       );
     }
     return BlocProvider(
-      create: (c) => ProjectCubit(c.read<ProjectRepository>(), orgId, leadId!, projectId!),
+      create: (c) =>
+          ProjectCubit(c.read<ProjectRepository>(), orgId, leadId!, projectId!),
       child: BlocBuilder<ProjectCubit, ViewState<Project?>>(
         builder: (context, state) => switch (state) {
-          ViewData(data: final project?) =>
-            _ProjectForm(key: ValueKey(project.id), leadId: leadId, leadName: project.leadName, project: project),
-          ViewData() => Scaffold(appBar: AppBar(), body: const EmptyState(icon: Icons.search_off, title: 'Project not found')),
-          _ => Scaffold(
-              appBar: AppBar(title: const Text('Edit project')),
-              body: ViewStateView<Project?>(state: state, onRetry: context.read<ProjectCubit>().retry, data: (_) => const SizedBox()),
+          ViewData(data: final project?) => _ProjectForm(
+            key: ValueKey(project.id),
+            leadId: leadId,
+            leadName: project.leadName,
+            project: project,
+          ),
+          ViewData() => Scaffold(
+            appBar: AppBar(),
+            body: const EmptyState(
+              icon: Icons.search_off,
+              title: 'Project not found',
             ),
+          ),
+          _ => Scaffold(
+            appBar: AppBar(title: const Text('Edit project')),
+            body: ViewStateView<Project?>(
+              state: state,
+              onRetry: context.read<ProjectCubit>().retry,
+              data: (_) => const SizedBox(),
+            ),
+          ),
         },
       ),
     );
@@ -65,7 +94,12 @@ class ProjectFormScreen extends StatelessWidget {
 }
 
 class _ProjectForm extends StatefulWidget {
-  const _ProjectForm({super.key, this.leadId, this.leadName, required this.project});
+  const _ProjectForm({
+    super.key,
+    this.leadId,
+    this.leadName,
+    required this.project,
+  });
   final String? leadId;
   final String? leadName;
   final Project? project;
@@ -76,17 +110,22 @@ class _ProjectForm extends StatefulWidget {
 
 class _ProjectFormState extends State<_ProjectForm> {
   final _formKey = GlobalKey<FormState>();
-  late final ProjectInput _initial =
-      widget.project == null ? const ProjectInput(name: '') : ProjectInput.fromProject(widget.project!);
+  late final ProjectInput _initial = widget.project == null
+      ? const ProjectInput(name: '')
+      : ProjectInput.fromProject(widget.project!);
   late final _name = TextEditingController(text: _initial.name);
   late final _description = TextEditingController(text: _initial.description);
   late final _objectives = TextEditingController(text: _initial.objectives);
   late final _scope = TextEditingController(text: _initial.scope);
   late final _deliverables = TextEditingController(text: _initial.deliverables);
-  late final _budget = TextEditingController(text: _initial.budget?.toString() ?? '');
+  late final _budget = TextEditingController(
+    text: _initial.budget?.toString() ?? '',
+  );
   late final _currency = TextEditingController(text: _initial.currency);
   late final _timeline = TextEditingController(text: _initial.timeline);
-  late final _technologies = TextEditingController(text: _initial.technologies.join(', '));
+  late final _technologies = TextEditingController(
+    text: _initial.technologies.join(', '),
+  );
   late ProjectCategory _category = _initial.category;
   late ProjectStatus _status = _initial.status;
   late final Stream<List<Lead>> _leadsStream;
@@ -144,7 +183,11 @@ class _ProjectFormState extends State<_ProjectForm> {
   void initState() {
     super.initState();
     final orgId = context.read<OrganizationCubit>().state.orgId;
-    _leadsStream = context.read<LeadRepository>().watchLeads(orgId, const LeadFilter(), limit: 100);
+    _leadsStream = context.read<LeadRepository>().watchLeads(
+      orgId,
+      const LeadFilter(),
+      limit: 100,
+    );
     _selectedLeadIds = {
       ..._initial.leadIds,
       if (widget.leadId != null && widget.leadId!.isNotEmpty) widget.leadId!,
@@ -153,7 +196,17 @@ class _ProjectFormState extends State<_ProjectForm> {
 
   @override
   void dispose() {
-    for (final c in [_name, _description, _objectives, _scope, _deliverables, _budget, _currency, _timeline, _technologies]) {
+    for (final c in [
+      _name,
+      _description,
+      _objectives,
+      _scope,
+      _deliverables,
+      _budget,
+      _currency,
+      _timeline,
+      _technologies,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -164,7 +217,10 @@ class _ProjectFormState extends State<_ProjectForm> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _MultiLeadPickerSheet(leads: leads, initialSelected: _selectedLeadIds),
+      builder: (_) => _MultiLeadPickerSheet(
+        leads: leads,
+        initialSelected: _selectedLeadIds,
+      ),
     );
     if (picked != null && mounted) {
       setState(() {
@@ -180,7 +236,11 @@ class _ProjectFormState extends State<_ProjectForm> {
     if (!_formKey.currentState!.validate()) return;
     final selectedIds = _selectedLeadIds.toList();
     if (selectedIds.isEmpty) {
-      showSnack(context, 'Please select at least one lead for this project.', type: SnackType.warning);
+      showSnack(
+        context,
+        'Please select at least one lead for this project.',
+        type: SnackType.warning,
+      );
       return;
     }
     final orgState = context.read<OrganizationCubit>().state;
@@ -201,7 +261,10 @@ class _ProjectFormState extends State<_ProjectForm> {
       technologies: _technologies.text.split(','),
     );
     final primaryLeadId = selectedIds.first;
-    final primaryLeadName = _allLeads.where((l) => l.id == primaryLeadId).firstOrNull?.name ?? widget.leadName ?? '';
+    final primaryLeadName =
+        _allLeads.where((l) => l.id == primaryLeadId).firstOrNull?.name ??
+        widget.leadName ??
+        '';
     String? newId;
     final ok = await runGuarded(context, () async {
       if (_isEdit) {
@@ -238,7 +301,11 @@ class _ProjectFormState extends State<_ProjectForm> {
       appBar: AppBar(title: Text(_isEdit ? 'Edit project' : 'New project')),
       bottomNavigationBar: AppBottomActionBar(
         maxWidth: AppSizes.formMaxWidth,
-        child: AppButton.primary(label: _isEdit ? 'Save changes' : 'Create project', icon: Icons.check_rounded, onPressed: _save),
+        child: AppButton.primary(
+          label: _isEdit ? 'Save changes' : 'Create project',
+          icon: Icons.check_rounded,
+          onPressed: _save,
+        ),
       ),
       body: Form(
         key: _formKey,
@@ -266,8 +333,11 @@ class _ProjectFormState extends State<_ProjectForm> {
                     _allLeads = leads;
                     final byId = {for (final l in leads) l.id: l};
                     final fallbackNames = {
-                      if (widget.leadId != null && (widget.leadName ?? '').isNotEmpty) widget.leadId!: widget.leadName!,
-                      for (final ref in widget.project?.leads ?? const <ProjectLeadRef>[])
+                      if (widget.leadId != null &&
+                          (widget.leadName ?? '').isNotEmpty)
+                        widget.leadId!: widget.leadName!,
+                      for (final ref
+                          in widget.project?.leads ?? const <ProjectLeadRef>[])
                         if (ref.name.isNotEmpty) ref.id: ref.name,
                     };
                     return Column(
@@ -275,13 +345,28 @@ class _ProjectFormState extends State<_ProjectForm> {
                       children: [
                         Row(
                           children: [
-                            Icon(Icons.people_outline, color: theme.colorScheme.primary, size: 20),
+                            Icon(
+                              Icons.people_outline,
+                              color: theme.colorScheme.primary,
+                              size: 20,
+                            ),
                             const SizedBox(width: 8),
-                            Expanded(child: Text('Leads / Clients *', style: theme.textTheme.titleMedium)),
+                            Expanded(
+                              child: Text(
+                                'Leads / Clients *',
+                                style: theme.textTheme.titleMedium,
+                              ),
+                            ),
                             TextButton.icon(
-                              onPressed: leads.isEmpty ? null : () => _pickLeads(leads),
+                              onPressed: leads.isEmpty
+                                  ? null
+                                  : () => _pickLeads(leads),
                               icon: const Icon(Icons.add, size: 18),
-                              label: Text(_selectedLeadIds.isEmpty ? 'Select leads' : 'Add / Edit'),
+                              label: Text(
+                                _selectedLeadIds.isEmpty
+                                    ? 'Select leads'
+                                    : 'Add / Edit',
+                              ),
                             ),
                           ],
                         ),
@@ -289,7 +374,9 @@ class _ProjectFormState extends State<_ProjectForm> {
                           Padding(
                             padding: const EdgeInsets.only(top: 4),
                             child: Text(
-                              leads.isEmpty ? 'No leads found. Create a lead first.' : 'Tap "Select leads" to link one or more leads.',
+                              leads.isEmpty
+                                  ? 'No leads found. Create a lead first.'
+                                  : 'Tap "Select leads" to link one or more leads.',
                               style: theme.textTheme.bodySmall,
                             ),
                           )
@@ -301,13 +388,20 @@ class _ProjectFormState extends State<_ProjectForm> {
                             children: [
                               for (final id in _selectedLeadIds)
                                 InputChip(
-                                  avatar: const Icon(Icons.person_outline, size: 16),
+                                  avatar: const Icon(
+                                    Icons.person_outline,
+                                    size: 16,
+                                  ),
                                   label: Text(
-                                    byId[id]?.name ?? fallbackNames[id] ?? 'Lead',
+                                    byId[id]?.name ??
+                                        fallbackNames[id] ??
+                                        'Lead',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
-                                  onDeleted: () => setState(() => _selectedLeadIds.remove(id)),
+                                  onDeleted: () => setState(
+                                    () => _selectedLeadIds.remove(id),
+                                  ),
                                 ),
                             ],
                           ),
@@ -325,7 +419,10 @@ class _ProjectFormState extends State<_ProjectForm> {
                   children: [
                     Text('Project', style: theme.textTheme.titleMedium),
                     const SizedBox(height: 4),
-                    Text('Name and a short description are enough to start.', style: theme.textTheme.bodySmall),
+                    Text(
+                      'Name and a short description are enough to start.',
+                      style: theme.textTheme.bodySmall,
+                    ),
                     gap,
                     TextFormField(
                       controller: _name,
@@ -335,7 +432,9 @@ class _ProjectFormState extends State<_ProjectForm> {
                         hintText: 'e.g. Hospital Website',
                         prefixIcon: Icon(Icons.folder_outlined, size: 20),
                       ),
-                      validator: (v) => Validators.required(v, field: 'Project name') ?? Validators.maxLength(v, 200),
+                      validator: (v) =>
+                          Validators.required(v, field: 'Project name') ??
+                          Validators.maxLength(v, 200),
                     ),
                     gap,
                     TextFormField(
@@ -361,27 +460,41 @@ class _ProjectFormState extends State<_ProjectForm> {
               _MoreDetails(
                 initiallyExpanded: _isEdit,
                 children: [
-                  Row(children: [
-                    Expanded(
-                      child: DropdownButtonFormField<ProjectCategory>(
-                        initialValue: _category,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Category'),
-                        items: [for (final c in ProjectCategory.values) DropdownMenuItem(value: c, child: Text(c.label))],
-                        onChanged: (v) => setState(() => _category = v ?? _category),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<ProjectCategory>(
+                          initialValue: _category,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Category',
+                          ),
+                          items: [
+                            for (final c in ProjectCategory.values)
+                              DropdownMenuItem(value: c, child: Text(c.label)),
+                          ],
+                          onChanged: (v) =>
+                              setState(() => _category = v ?? _category),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: DropdownButtonFormField<ProjectStatus>(
-                        initialValue: _status,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Status'),
-                        items: [for (final s in ProjectStatus.values) DropdownMenuItem(value: s, child: Text(s.label))],
-                        onChanged: (v) => setState(() => _status = v ?? _status),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: DropdownButtonFormField<ProjectStatus>(
+                          initialValue: _status,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Status',
+                          ),
+                          items: [
+                            for (final s in ProjectStatus.values)
+                              DropdownMenuItem(value: s, child: Text(s.label)),
+                          ],
+                          onChanged: (v) =>
+                              setState(() => _status = v ?? _status),
+                        ),
                       ),
-                    ),
-                  ]),
+                    ],
+                  ),
                   gap,
                   _multiline(_objectives, 'Client objectives', 5000),
                   gap,
@@ -389,38 +502,55 @@ class _ProjectFormState extends State<_ProjectForm> {
                   gap,
                   _multiline(_deliverables, 'Deliverables', 5000),
                   gap,
-                  Row(children: [
-                    Expanded(
-                      flex: 2,
-                      child: TextFormField(
-                        controller: _budget,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(labelText: 'Budget'),
-                        validator: Validators.budget,
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextFormField(
+                          controller: _budget,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Budget',
+                          ),
+                          validator: Validators.budget,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _currency,
-                        textCapitalization: TextCapitalization.characters,
-                        decoration: const InputDecoration(labelText: 'Currency'),
-                        validator: (v) => (v != null && v.trim().isNotEmpty && !RegExp(r'^[A-Za-z]{3}$').hasMatch(v.trim()))
-                            ? '3-letter code'
-                            : null,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _currency,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: const InputDecoration(
+                            labelText: 'Currency',
+                          ),
+                          validator: (v) =>
+                              (v != null &&
+                                  v.trim().isNotEmpty &&
+                                  !RegExp(r'^[A-Za-z]{3}$').hasMatch(v.trim()))
+                              ? '3-letter code'
+                              : null,
+                        ),
                       ),
-                    ),
-                  ]),
+                    ],
+                  ),
                   gap,
                   TextFormField(
                     controller: _timeline,
-                    decoration: const InputDecoration(labelText: 'Expected timeline', helperText: 'e.g. 6 weeks, launch by March'),
+                    decoration: const InputDecoration(
+                      labelText: 'Expected timeline',
+                      helperText: 'e.g. 6 weeks, launch by March',
+                    ),
                     validator: (v) => Validators.maxLength(v, 200),
                   ),
                   gap,
                   TextFormField(
                     controller: _technologies,
-                    decoration: const InputDecoration(labelText: 'Technologies', helperText: 'Comma separated, e.g. Flutter, Firebase'),
+                    decoration: const InputDecoration(
+                      labelText: 'Technologies',
+                      helperText: 'Comma separated, e.g. Flutter, Firebase',
+                    ),
                   ),
                 ],
               ),
@@ -432,7 +562,8 @@ class _ProjectFormState extends State<_ProjectForm> {
     );
   }
 
-  Widget _multiline(TextEditingController c, String label, int max) => TextFormField(
+  Widget _multiline(TextEditingController c, String label, int max) =>
+      TextFormField(
         controller: c,
         minLines: 2,
         maxLines: 5,
@@ -448,25 +579,28 @@ class _MoreDetails extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => NeoCard(
-        padding: EdgeInsets.zero,
-        child: Theme(
-          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-          child: ExpansionTile(
-            initiallyExpanded: initiallyExpanded,
-            maintainState: true,
-            leading: const Icon(Icons.tune_rounded),
-            title: const Text('More details'),
-            subtitle: const Text('Category, status, scope, budget, timeline…'),
-            tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-            children: children,
-          ),
-        ),
-      );
+    padding: EdgeInsets.zero,
+    child: Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        initiallyExpanded: initiallyExpanded,
+        maintainState: true,
+        leading: const Icon(Icons.tune_rounded),
+        title: const Text('More details'),
+        subtitle: const Text('Category, status, scope, budget, timeline…'),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        children: children,
+      ),
+    ),
+  );
 }
 
 class _MultiLeadPickerSheet extends StatefulWidget {
-  const _MultiLeadPickerSheet({required this.leads, required this.initialSelected});
+  const _MultiLeadPickerSheet({
+    required this.leads,
+    required this.initialSelected,
+  });
   final List<Lead> leads;
   final Set<String> initialSelected;
 
@@ -493,7 +627,12 @@ class _MultiLeadPickerSheetState extends State<_MultiLeadPickerSheet> {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text('Select leads (${_selected.length})', style: theme.textTheme.titleLarge)),
+                    Expanded(
+                      child: Text(
+                        'Select leads (${_selected.length})',
+                        style: theme.textTheme.titleLarge,
+                      ),
+                    ),
                     FilledButton(
                       onPressed: () => Navigator.of(context).pop(_selected),
                       child: const Text('Done'),
@@ -502,7 +641,10 @@ class _MultiLeadPickerSheetState extends State<_MultiLeadPickerSheet> {
                 ),
                 const SizedBox(height: 12),
                 TextField(
-                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 20), hintText: 'Search leads'),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search, size: 20),
+                    hintText: 'Search leads',
+                  ),
                   onChanged: (v) => setState(() => _query = v.trim()),
                 ),
               ],
@@ -510,20 +652,37 @@ class _MultiLeadPickerSheetState extends State<_MultiLeadPickerSheet> {
           ),
           Expanded(
             child: filtered.isEmpty
-                ? const EmptyState(icon: Icons.person_search_outlined, title: 'No matching leads', compact: true)
+                ? const EmptyState(
+                    icon: Icons.person_search_outlined,
+                    title: 'No matching leads',
+                    compact: true,
+                  )
                 : ListView.builder(
-                    padding: scrollPadding(context, const EdgeInsets.fromLTRB(12, 0, 12, 24)),
+                    padding: scrollPadding(
+                      context,
+                      const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                    ),
                     itemCount: filtered.length,
                     itemBuilder: (context, i) {
                       final l = filtered[i];
                       final checked = _selected.contains(l.id);
-                      return CheckboxListTile(
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      return SwitchListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                         secondary: NameAvatar(name: l.name, radius: 18),
-                        title: Text(l.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        title: Text(
+                          l.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         subtitle: l.companyName.isEmpty
                             ? null
-                            : Text(l.companyName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            : Text(
+                                l.companyName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                         value: checked,
                         onChanged: (v) => setState(() {
                           if (v == true) {
