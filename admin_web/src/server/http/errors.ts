@@ -7,6 +7,7 @@ export type ErrorCode =
   | 'RATE_LIMITED'
   | 'BAD_REQUEST'
   | 'SERVICE_UNAVAILABLE'
+  | 'ACCOUNT_DELETE_INCOMPLETE'
   | 'INTERNAL_ERROR';
 
 export class ApiError extends Error {

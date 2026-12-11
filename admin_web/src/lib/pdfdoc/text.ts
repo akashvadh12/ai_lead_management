@@ -1,5 +1,6 @@
 /** Text-box HTML and CSS shared by the renderer and the measurers (pure). */
 
+import { fontStack } from './branding.ts';
 import { escapeHtmlText } from '../pdf/document.ts';
 import type { TextBlock, TextElement, TextRun, TextStyle } from './types.ts';
 
@@ -83,7 +84,7 @@ export function textStyleCss(style: TextStyle, fontFamily?: string): string {
     `font-weight:${style.fontWeight}`,
     `text-align:${style.align}`,
   ];
-  if (fontFamily) css.push(`font-family:'${fontFamily}','Noto Sans','Noto Sans Devanagari',Arial,sans-serif`);
+  if (fontFamily) css.push(`font-family:${fontStack(fontFamily)}`);
   if (style.letterSpacing) css.push(`letter-spacing:${style.letterSpacing}em`);
   if (style.uppercase) css.push('text-transform:uppercase');
   return css.join(';');

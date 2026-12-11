@@ -1,26 +1,39 @@
 'use client';
 
 import {
-  Activity, ArrowRight, Building2, Check, CreditCard, LockKeyhole, Save, Settings2, Sparkles, Users,
+  Activity, AlertTriangle, ArrowRight, Building2, Check, CreditCard, LockKeyhole, Save, Settings2, Sparkles, Trash2, Users,
 } from 'lucide-react';
 import Link from 'next/link';
-import { updateProfile } from 'firebase/auth';
+import {
+  EmailAuthProvider, FacebookAuthProvider, GithubAuthProvider, GoogleAuthProvider, OAuthProvider,
+  reauthenticateWithCredential, reauthenticateWithPopup, signOut, updateProfile,
+} from 'firebase/auth';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input, Textarea } from '@/components/ui/input';
+import { Input, Select, Textarea } from '@/components/ui/input';
+import { Modal } from '@/components/ui/modal';
 import { SlidingTabs, type SlidingTabItem } from '@/components/ui/sliding-tabs';
 import { useAuth } from '@/features/auth/useAuth';
 import { useToast } from '@/components/ui/toast';
-import { apiGet, apiPatch } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost, invalidateApiCache } from '@/lib/api/client';
+import { auth } from '@/app/firebase';
 import { notifySql } from '@/lib/sqlSync';
 import { cn } from '@/lib/utils';
 import { useOrg } from './useOrg';
 
 type SettingsTab = 'general' | 'ai' | 'billing' | 'administration';
-type MyProfile = { profile?: { name?: string; email?: string; phone?: string } | null };
+type MyProfile = {
+  profile?: { name?: string; email?: string; phone?: string } | null;
+  memberships?: Array<{ organizationId: string; organizationName: string; role: string }>;
+};
+type OwnedWorkspace = {
+  organizationId: string;
+  name: string;
+  candidates: Array<{ userId: string; name: string; email: string }>;
+};
 
 const SETTINGS_TABS: SlidingTabItem<SettingsTab>[] = [
   { id: 'general', label: 'General Profile', icon: <Building2 className="h-3.5 w-3.5" /> },
@@ -56,6 +69,15 @@ export function OrganizationSettingsPage() {
 
   const [managerDraft, setManagerDraft] = useState<{ uid: string; name: string; email: string; phone: string } | null>(null);
   const [managerSaving, setManagerSaving] = useState(false);
+  const [ownedWorkspaces, setOwnedWorkspaces] = useState<OwnedWorkspace[]>([]);
+  const [ownedWorkspacesLoadedUid, setOwnedWorkspacesLoadedUid] = useState<string | null>(null);
+  const [ownedWorkspacesErrorUid, setOwnedWorkspacesErrorUid] = useState<string | null>(null);
+  const [ownershipTransfers, setOwnershipTransfers] = useState<Record<string, string>>({});
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [deleteAccountEmail, setDeleteAccountEmail] = useState('');
+  const [deleteAccountPassword, setDeleteAccountPassword] = useState('');
+  const [deleteAccountError, setDeleteAccountError] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   const orgValues = orgDraft?.orgId === activeOrgId ? orgDraft.values : {
     name: organization?.name ?? '', industry: organization?.industry ?? '', website: organization?.website ?? '',
@@ -66,18 +88,40 @@ export function OrganizationSettingsPage() {
     setOrgDraft({ orgId: activeOrgId ?? '', values: { ...orgValues, [field]: value } });
   }
 
-  const managerValues = managerDraft?.uid === user?.uid
+  const managerValues = user && managerDraft?.uid === user.uid
     ? managerDraft
     : { uid: user?.uid ?? '', name: user?.displayName ?? '', email: user?.email ?? '', phone: '' };
   const { name: managerName, email: managerEmail, phone: managerPhone } = managerValues;
+  const ownedWorkspacesLoaded = Boolean(user && ownedWorkspacesLoadedUid === user.uid);
+  const ownedWorkspacesError = Boolean(user && ownedWorkspacesErrorUid === user.uid);
 
   useEffect(() => {
     let current = true;
     if (!user) return () => { current = false; };
-    void apiGet<MyProfile>('/me').then((profile) => {
+    void apiGet<MyProfile>('/me').then(async (profile) => {
       if (!current) return;
       setManagerDraft((current) => current?.uid === user.uid ? current : { uid: user.uid, name: profile.profile?.name ?? user.displayName ?? '', email: profile.profile?.email ?? user.email ?? '', phone: profile.profile?.phone ?? '' });
-    }).catch(() => undefined);
+      const owned = (profile.memberships ?? []).filter((item) => item.role === 'owner');
+      const rows = await Promise.all(owned.map(async (item) => {
+        try {
+          const team = await apiGet<{ members: Array<{ userId: string; name: string; email: string; role: string; status: string }> }>(`/organizations/${item.organizationId}/members`);
+          return {
+            organizationId: item.organizationId,
+            name: item.organizationName,
+            candidates: (team.members ?? []).filter((candidate) => candidate.userId !== user.uid && candidate.status === 'active').map((candidate) => ({ userId: candidate.userId, name: candidate.name, email: candidate.email })),
+          };
+        } catch {
+          return { organizationId: item.organizationId, name: item.organizationName, candidates: [] };
+        }
+      }));
+      if (!current) return;
+      setOwnedWorkspaces(rows);
+      setOwnedWorkspacesLoadedUid(user.uid);
+    }).catch(() => {
+      if (!current) return;
+      setOwnedWorkspacesErrorUid(user.uid);
+      setOwnedWorkspacesLoadedUid(user.uid);
+    });
     return () => { current = false; };
   }, [user]);
 
@@ -85,6 +129,9 @@ export function OrganizationSettingsPage() {
   const maxMembers = organization?.usageLimits?.maxMembers ?? 25;
   const maxLeads = organization?.usageLimits?.maxLeads ?? 5000;
   const memberCount = organization?.memberCount ?? 0;
+  const hasPasswordAuth = user?.providerData.some((provider) => provider.providerId === 'password') ?? false;
+  const canPopupReauthenticate = user?.providerData.some((provider) => ['google.com', 'facebook.com', 'github.com', 'microsoft.com', 'apple.com'].includes(provider.providerId) || provider.providerId.startsWith('oidc.')) ?? false;
+  const accountDeleteReady = Boolean(user?.email && ownedWorkspacesLoaded && !ownedWorkspacesError && (!hasPasswordAuth || deleteAccountPassword.length > 0) && (hasPasswordAuth || canPopupReauthenticate) && ownedWorkspaces.every((workspace) => workspace.candidates.length > 0 && Boolean(ownershipTransfers[workspace.organizationId])));
 
   async function handleOrganizationSave(event: FormEvent) {
     event.preventDefault();
@@ -117,7 +164,56 @@ export function OrganizationSettingsPage() {
     } finally { setManagerSaving(false); }
   }
 
-  return <div className="mx-auto w-full max-w-[1500px] space-y-5 pb-12">
+  async function reauthenticateAccount() {
+    if (!user) throw new Error('Sign in again before deleting this account.');
+    const providers = user.providerData.map((entry) => entry.providerId);
+    if (providers.includes('password')) {
+      if (!deleteAccountPassword) throw new Error('Enter your password to reauthenticate.');
+      if (!user.email) throw new Error('This account has no email address for password verification.');
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, deleteAccountPassword));
+      return;
+    }
+    const providerId = providers.find((id) => ['google.com', 'facebook.com', 'github.com', 'microsoft.com', 'apple.com'].includes(id) || id.startsWith('oidc.'));
+    if (!providerId) throw new Error('This sign-in method cannot reauthenticate here. Sign out and sign back in, then retry.');
+    const provider = providerId === 'google.com' ? new GoogleAuthProvider()
+      : providerId === 'facebook.com' ? new FacebookAuthProvider()
+        : providerId === 'github.com' ? new GithubAuthProvider()
+          : new OAuthProvider(providerId);
+    await reauthenticateWithPopup(user, provider);
+  }
+
+  async function handleAccountDeletion(event: FormEvent) {
+    event.preventDefault();
+    if (!user?.email || deleteAccountEmail.trim().toLowerCase() !== user.email.toLowerCase()) {
+      setDeleteAccountError('Enter the signed-in account email exactly to confirm.');
+      return;
+    }
+    if (ownedWorkspacesError || !ownedWorkspacesLoaded) {
+      setDeleteAccountError('Could not load organization ownership. Refresh and try again.');
+      return;
+    }
+    if (ownedWorkspaces.some((workspace) => !ownershipTransfers[workspace.organizationId])) {
+      setDeleteAccountError('Select a new owner for every organization you own.');
+      return;
+    }
+    setDeletingAccount(true);
+    setDeleteAccountError('');
+    try {
+      await reauthenticateAccount();
+      await apiPost('/me/delete', {
+        confirmation: deleteAccountEmail.trim(),
+        ownershipTransfers: ownedWorkspaces.map((workspace) => ({ organizationId: workspace.organizationId, newOwnerUid: ownershipTransfers[workspace.organizationId] })),
+      });
+      invalidateApiCache();
+      await signOut(auth);
+      window.location.assign('/login?accountDeleted=1');
+    } catch (error) {
+      setDeleteAccountError(error instanceof Error ? error.message : 'Account deletion could not be completed.');
+    } finally { setDeletingAccount(false); }
+  }
+
+  return <>
+  <div className="mx-auto w-full max-w-[1500px] space-y-5 pb-12">
     <header>
       <div className="mb-1 flex flex-wrap items-center gap-2.5">
         <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">Organization Settings</h1>
@@ -193,8 +289,48 @@ export function OrganizationSettingsPage() {
         <SectionLink href="/team" icon={<Users className="h-4 w-4" />} title="Team members" description="Invite members, update roles, and manage access." />
         <SectionLink href="/roles" icon={<LockKeyhole className="h-4 w-4" />} title="Roles & permissions" description="Review capability access for each organization role." />
         <SectionLink href="/activity" icon={<Activity className="h-4 w-4" />} title="Activity history" description="Review recorded changes across the workspace." />
+        <SectionLink href="/projects" icon={<Building2 className="h-4 w-4" />} title="Projects" description="Manage project records and use their existing delete confirmations." />
+        <SectionLink href="/leads" icon={<Users className="h-4 w-4" />} title="Leads" description="Manage lead records and use their existing delete confirmations." />
       </CardContent></Card>
       <Card><CardHeader><CardTitle>Administrator details</CardTitle><CardDescription>The signed-in account managing this settings session.</CardDescription></CardHeader><CardContent className="space-y-3 text-sm"><div className="flex justify-between gap-3"><span className="text-[var(--text-muted)]">Name</span><span className="font-medium text-[var(--text-primary)]">{managerName || '—'}</span></div><div className="flex justify-between gap-3"><span className="text-[var(--text-muted)]">Email</span><span className="truncate font-medium text-[var(--text-primary)]">{managerEmail || '—'}</span></div><div className="flex justify-between gap-3"><span className="text-[var(--text-muted)]">Organization ID</span><span className="max-w-[60%] truncate font-mono text-xs text-[var(--text-secondary)]">{organization?.id ?? '—'}</span></div></CardContent></Card>
+      <Card className="border-red-300/70 dark:border-red-900/70 lg:col-span-2">
+        <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-red-700 dark:text-red-300"><Trash2 className="h-4 w-4" />Delete account</CardTitle><CardDescription>Permanently remove your sign-in and personal profile. Your organizations, leads, projects, sessions, and files are kept.</CardDescription></CardHeader>
+        <CardContent className="flex flex-wrap items-center justify-between gap-4">
+          <div className="max-w-2xl text-xs leading-relaxed text-[var(--text-muted)]">If you own organizations, transfer each one to an active member before deleting your account. Organization data stays with the workspace. Individual leads and projects can still be deleted from their own pages.</div>
+          <Button type="button" variant="destructive" disabled={!ownedWorkspacesLoaded || ownedWorkspacesError} onClick={() => { setDeleteAccountOpen(true); setDeleteAccountError(''); }}><Trash2 className="h-3.5 w-3.5" />Delete my account</Button>
+        </CardContent>
+      </Card>
     </div>}
-  </div>;
+  </div>
+
+  <Modal
+    open={deleteAccountOpen}
+    onClose={() => { if (!deletingAccount) setDeleteAccountOpen(false); }}
+    title="Permanently delete your account?"
+    subtitle="This removes your login and personal profile. Organization data remains in place."
+    maxWidth="max-w-2xl"
+    footer={<>
+      <Button type="button" variant="outline" disabled={deletingAccount} onClick={() => setDeleteAccountOpen(false)}>Cancel</Button>
+      <Button type="submit" form="delete-account-form" variant="destructive" disabled={deletingAccount || !accountDeleteReady || deleteAccountEmail.trim().toLowerCase() !== (user?.email ?? '').toLowerCase()}><Trash2 className="h-3.5 w-3.5" />{deletingAccount ? 'Deleting account…' : 'Delete account permanently'}</Button>
+    </>}
+  >
+    <form id="delete-account-form" onSubmit={(event) => void handleAccountDeletion(event)} className="space-y-4">
+      <div className="flex items-start gap-2.5 rounded-xl border border-amber-300/70 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/25 dark:text-amber-200"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>Your organization records remain. If you own a workspace, select an active member to take ownership before continuing.</span></div>
+      {ownedWorkspacesError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700 dark:bg-red-950/30 dark:text-red-300">Could not load your workspace memberships. Close this dialog and retry.</p>}
+      {ownedWorkspaces.length > 0 && <div className="space-y-3">
+        <h3 className="text-xs font-semibold text-[var(--text-primary)]">Transfer ownership</h3>
+        {ownedWorkspaces.map((workspace) => <div key={workspace.organizationId} className="grid gap-2 rounded-xl border border-[var(--border-subtle)] p-3 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.9fr)] sm:items-center">
+          <span className="min-w-0"><span className="block truncate text-xs font-semibold text-[var(--text-primary)]">{workspace.name}</span><span className="block truncate text-[10px] text-[var(--text-muted)]">{workspace.organizationId}</span></span>
+          {workspace.candidates.length > 0 ? <Select aria-label={`New owner for ${workspace.name}`} value={ownershipTransfers[workspace.organizationId] ?? ''} onChange={(event) => setOwnershipTransfers((current) => ({ ...current, [workspace.organizationId]: event.target.value }))}>
+            <option value="">Choose an active member…</option>{workspace.candidates.map((candidate) => <option key={candidate.userId} value={candidate.userId}>{candidate.name || candidate.email}</option>)}
+          </Select> : <span className="text-xs text-amber-700 dark:text-amber-300">Add another active member before deleting your account.</span>}
+        </div>)}
+      </div>}
+      <div className="space-y-1.5"><label htmlFor="delete-account-email" className="text-xs font-medium text-[var(--text-secondary)]">Type your account email to confirm</label><Input id="delete-account-email" type="email" autoComplete="email" value={deleteAccountEmail} onChange={(event) => setDeleteAccountEmail(event.target.value)} /></div>
+      {hasPasswordAuth && <div className="space-y-1.5"><label htmlFor="delete-account-password" className="text-xs font-medium text-[var(--text-secondary)]">Password (required to reauthenticate)</label><Input id="delete-account-password" type="password" autoComplete="current-password" value={deleteAccountPassword} onChange={(event) => setDeleteAccountPassword(event.target.value)} /></div>}
+      {!hasPasswordAuth && !canPopupReauthenticate && <p className="text-xs text-[var(--text-muted)]">Your sign-in provider cannot reauthenticate in this dialog. Sign out and sign back in before retrying.</p>}
+      {deleteAccountError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700 dark:bg-red-950/30 dark:text-red-300">{deleteAccountError}</p>}
+    </form>
+  </Modal>
+  </>;
 }

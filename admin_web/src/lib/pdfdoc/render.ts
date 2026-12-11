@@ -4,6 +4,7 @@
  * editor exactly. Uses the same Noto (BrieflyNoto) font CSS as today's PDFs.
  */
 
+import { fontStack } from './branding.ts';
 import { escapeHtmlText } from '../pdf/document.ts';
 import { safeUrl, textBlocksHtml, textBoxAttrs, textBoxCss, textStyleCss, runsHtml } from './text.ts';
 import type { DocTheme, ImageSource, PageDoc, PageElement } from './types.ts';
@@ -15,6 +16,19 @@ export interface RenderOptions {
   resolveAsset?: (assetId: string) => string | undefined;
   /** Adds grey gaps between pages for on-screen previews. */
   screenPreview?: boolean;
+  /** Page number and page count for `{page}` / `{pages}` fields (headers and footers). */
+  pageNumber?: { page: number; pages: number };
+}
+
+const PAGE_FIELD = /\{(page|pages)\}/g;
+
+/** Text with `{page}` / `{pages}` replaced (page numbering in headers and footers). */
+export function fillPageFields<T extends PageElement>(el: T, page: number, pages: number): T {
+  if (el.type !== 'text' || !el.blocks.some((b) => b.runs.some((r) => r.text.includes('{page')))) return el;
+  return {
+    ...el,
+    blocks: el.blocks.map((b) => ({ ...b, runs: b.runs.map((r) => ({ ...r, text: r.text.replace(PAGE_FIELD, (_, k: string) => String(k === 'page' ? page : pages)) })) })),
+  };
 }
 
 const n = (v: number) => `${Math.round(v * 100) / 100}mm`;
@@ -35,8 +49,9 @@ function box(el: PageElement, auto = false): string {
   return css.join(';');
 }
 
-export function renderElementHtml(el: PageElement, theme: DocTheme, opts: RenderOptions = {}): string {
-  if (el.hidden) return '';
+export function renderElementHtml(source: PageElement, theme: DocTheme, opts: RenderOptions = {}): string {
+  if (source.hidden) return '';
+  const el = opts.pageNumber ? fillPageFields(source, opts.pageNumber.page, opts.pageNumber.pages) : source;
   const data = `data-id="${escapeHtmlText(el.id)}"`;
   switch (el.type) {
     case 'text':
@@ -88,9 +103,9 @@ function htmlLang(language: PageDoc['language']): string {
 export function renderPageDocHtml(doc: PageDoc, opts: RenderOptions = {}): string {
   const t = doc.theme;
   const pages = doc.pages
-    .map((p) => {
+    .map((p, i) => {
       const bg = p.background ? `;background:${p.background}` : '';
-      const els = p.elements.map((el) => renderElementHtml(el, t, opts)).join('');
+      const els = p.elements.map((el) => renderElementHtml(el, t, { ...opts, pageNumber: { page: i + 1, pages: doc.pages.length } })).join('');
       return `<div class="page" data-page="${escapeHtmlText(p.id)}" style="width:${n(p.w)};height:${n(p.h)}${bg}">${els}</div>`;
     })
     .join('\n');
@@ -104,7 +119,7 @@ export function renderPageDocHtml(doc: PageDoc, opts: RenderOptions = {}): strin
 ${opts.fontCss ?? ''}
 @page { size: ${n(first.w)} ${n(first.h)}; margin: 0; }
 html, body { margin: 0; padding: 0; }
-body { font-family: '${t.fontFamily}', 'Noto Sans', 'Noto Sans Devanagari', 'Roboto', Arial, sans-serif; color: ${t.text}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font-family: ${fontStack(t.fontFamily)}; color: ${t.text}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .page { position: relative; overflow: hidden; background: #fff; break-after: page; page-break-after: always; box-sizing: border-box; }
 .page:last-child { break-after: auto; page-break-after: auto; }
 .el { position: absolute; box-sizing: border-box; display: block; }

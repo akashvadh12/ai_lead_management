@@ -203,6 +203,8 @@ export const docThemeSchema = z.object({
   muted: color,
   faint: color,
   rule: color,
+  /** Organisation accent colour (cover bars, highlights); falls back to `primary`. */
+  accent: color.optional(),
   /** Organisation logo used by logo elements. */
   logo: imageSourceSchema.optional(),
   /** Page margins in millimetres (used by auto-layout). */

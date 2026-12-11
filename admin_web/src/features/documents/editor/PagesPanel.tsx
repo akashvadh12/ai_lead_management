@@ -84,7 +84,7 @@ export function PagesPanel({
                 i === pageIndex ? 'border-[#2563eb] shadow-md' : 'border-transparent shadow-sm hover:border-[#93c5fd]',
               )}
             >
-              <PagePreview page={page} theme={doc.theme} width={THUMB_W} resolveAsset={resolveAsset} />
+              <PagePreview page={page} theme={doc.theme} width={THUMB_W} resolveAsset={resolveAsset} pageNumber={{ page: i + 1, pages: doc.pages.length }} />
             </button>
             <div className="mt-1 flex items-center justify-between px-1 text-[11px] text-[var(--text-muted)]">
               <span className="font-medium">{i + 1}</span>

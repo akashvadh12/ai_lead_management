@@ -105,8 +105,8 @@ export function EditorCanvas({
   const px = (n: number) => `${n / zoom}px`;
 
   const html = useMemo(
-    () => pageElementsHtml(page, doc.theme, { resolveAsset, excludeId: editingId, showHidden: true }),
-    [page, doc.theme, resolveAsset, editingId],
+    () => pageElementsHtml(page, doc.theme, { resolveAsset, excludeId: editingId, showHidden: true, pageNumber: { page: doc.pages.indexOf(page) + 1, pages: doc.pages.length } }),
+    [page, doc.theme, doc.pages, resolveAsset, editingId],
   );
 
   // Text boxes that grow and tables are taller than their stored height; measure what was drawn.

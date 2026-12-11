@@ -31,6 +31,7 @@ export interface AuthContext {
   email: string;
   name: string;
   emailVerified?: boolean;
+  authTime?: number;
   superadmin: boolean;
   authSource: 'session_cookie' | 'bearer_token';
 }
@@ -41,6 +42,7 @@ function toAuthContext(
     email?: string;
     name?: string;
     email_verified?: boolean;
+    auth_time?: number;
     superadmin?: unknown;
   },
   authSource: 'session_cookie' | 'bearer_token',
@@ -50,6 +52,7 @@ function toAuthContext(
     email: (decoded.email || '').toLowerCase(),
     name: decoded.name || decoded.email?.split('@')[0] || 'User',
     emailVerified: decoded.email_verified === true,
+    authTime: typeof decoded.auth_time === 'number' ? decoded.auth_time : undefined,
     superadmin: decoded.superadmin === true,
     authSource,
   };

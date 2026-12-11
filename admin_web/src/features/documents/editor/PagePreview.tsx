@@ -11,14 +11,18 @@ export const PagePreview = memo(function PagePreview({
   theme,
   width,
   resolveAsset,
+  pageNumber,
 }: {
   page: DocPage;
   theme: DocTheme;
   width: number;
   resolveAsset?: (assetId: string) => string | undefined;
+  pageNumber?: { page: number; pages: number };
 }) {
   const scale = width / (page.w * MM_PX);
-  const html = useMemo(() => pageElementsHtml(page, theme, { resolveAsset }), [page, theme, resolveAsset]);
+  const pn = pageNumber?.page;
+  const pc = pageNumber?.pages;
+  const html = useMemo(() => pageElementsHtml(page, theme, { resolveAsset, pageNumber: pn && pc ? { page: pn, pages: pc } : undefined }), [page, theme, resolveAsset, pn, pc]);
   return (
     <div className="overflow-hidden bg-white" style={{ width, height: page.h * MM_PX * scale }} aria-hidden="true">
       <div

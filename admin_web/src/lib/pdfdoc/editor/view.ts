@@ -3,6 +3,7 @@
  * print renderer's element HTML and text CSS, scoped under `.pdoc`, so what you see is what prints.
  */
 
+import { fontStack } from '../branding.ts';
 import { renderElementHtml } from '../render.ts';
 import { textBoxCss } from '../text.ts';
 import type { DocPage, DocTheme } from '../types.ts';
@@ -13,7 +14,7 @@ export const MM_PX = 96 / 25.4;
 /** Scoped copy of the print CSS for pages shown inside the app. */
 export function editorPageCss(fontFamily: string): string {
   const tb = textBoxCss().replace(/(^|[,}\n])\.tb/g, '$1.pdoc .tb');
-  return `.pdoc{position:relative;overflow:hidden;background:#fff;box-sizing:border-box;color:#1b1428;font-family:'${fontFamily}','Noto Sans','Noto Sans Devanagari',Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  return `.pdoc{position:relative;overflow:hidden;background:#fff;box-sizing:border-box;color:#1b1428;font-family:${fontStack(fontFamily)};-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .pdoc *{box-sizing:border-box}
 .pdoc ul{list-style:disc outside}.pdoc ol{list-style:decimal outside}.pdoc li{display:list-item}
 .pdoc img.el{max-width:none}
@@ -29,6 +30,8 @@ export interface PageHtmlOptions {
   excludeId?: string | null;
   /** Show hidden elements faded instead of leaving them out (editor only). */
   showHidden?: boolean;
+  /** Fills `{page}` / `{pages}` fields. */
+  pageNumber?: { page: number; pages: number };
 }
 
 /** Inner HTML of one page: every element, absolutely positioned in millimetres. */
@@ -37,7 +40,7 @@ export function pageElementsHtml(page: DocPage, theme: DocTheme, opts: PageHtmlO
     .filter((el) => el.id !== opts.excludeId)
     .map((el) => {
       const shown = el.hidden && opts.showHidden ? ({ ...el, hidden: false, opacity: Math.min(el.opacity ?? 1, 0.3) } as typeof el) : el;
-      return renderElementHtml(shown, theme, { resolveAsset: opts.resolveAsset });
+      return renderElementHtml(shown, theme, { resolveAsset: opts.resolveAsset, pageNumber: opts.pageNumber });
     })
     .join('');
 }
