@@ -94,7 +94,7 @@ class ProfileScreen extends StatelessWidget {
               title: 'Appearance',
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   child: ThemeModeToggle(
                     value: themeMode,
                     onChanged: (mode) => context.read<ThemeCubit>().setMode(mode),

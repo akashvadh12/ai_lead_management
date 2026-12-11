@@ -597,7 +597,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               <ChevronRight className="h-4 w-4" />
             </button>
           ) : (
-            <div className="flex items-center justify-between gap-3 px-1 py-2">
+            <div className="flex items-center justify-between gap-3 overflow-hidden px-1">
               <span className="text-[10px] font-medium tracking-wide text-[var(--text-muted)]">
                 Appearance
               </span>

@@ -19,70 +19,124 @@ type ThemeModeToggleProps = {
   onThemeChange?: (change: { theme: ThemePreference; resolvedTheme: ResolvedTheme }) => void;
   /** Matches the always-dark admin navigation rail. */
   surface?: 'default' | 'sidebar';
+  /** "compact" is a smaller icon and drop zone for tight spots like the login page. */
+  size?: ToggleSize;
   className?: string;
 };
 
 const modes: ThemePreference[] = ['dark', 'system', 'light'];
 
+/** 16x16 sharp dot-matrix glyphs. Only "#" pixels are ever drawn. */
 const matrices: Record<ThemePreference, string[]> = {
   dark: [
-    '.......#.',
-    '....#....',
-    '...#####.',
-    '..######.',
-    '.#######.',
-    '.#####...',
-    '..####...',
-    '...##....',
-    '.........',
+    '................',
+    '................',
+    '....#####.......',
+    '...#######...#..',
+    '..#####.....###.',
+    '..####.......#..',
+    '.#####..........',
+    '.#####..........',
+    '.#####.......#..',
+    '.#####..........',
+    '..#####.........',
+    '..#######...#...',
+    '...#########....',
+    '....#######.....',
+    '................',
+    '................',
   ],
   system: [
-    '.........',
-    '.#######.',
-    '.#.....#.',
-    '.#.....#.',
-    '.#.....#.',
-    '.#######.',
-    '...###...',
-    '..#####..',
-    '.........',
+    '................',
+    '................',
+    '.##############.',
+    '.#............#.',
+    '.#............#.',
+    '.#............#.',
+    '.#............#.',
+    '.#............#.',
+    '.#............#.',
+    '.#............#.',
+    '.##############.',
+    '.......##.......',
+    '.......##.......',
+    '....########....',
+    '................',
+    '................',
   ],
   light: [
-    '....#....',
-    '...#.#...',
-    '..#####..',
-    '.##...##.',
-    '.##...##.',
-    '..#####..',
-    '...#.#...',
-    '....#....',
-    '.........',
+    '.......##.......',
+    '.......##.......',
+    '..#....##....#..',
+    '...#........#...',
+    '.....######.....',
+    '.....######.....',
+    '....########....',
+    '##..########..##',
+    '##..########..##',
+    '....########....',
+    '.....######.....',
+    '.....######.....',
+    '...#........#...',
+    '..#....##....#..',
+    '.......##.......',
+    '.......##.......',
   ],
 };
 
-type Particle = { x: number; y: number; vx: number; vy: number; tx: number; ty: number };
+const GRID = 16;
 
-function pointsFor(mode: ThemePreference) {
-  const points: Array<{ x: number; y: number }> = [];
-  matrices[mode].forEach((row, y) => {
-    [...row].forEach((cell, x) => {
-      if (cell === '#') points.push({ x: (x + 0.5) / 9, y: (y + 0.5) / 9 });
+type ToggleSize = 'default' | 'compact';
+
+/** step = pitch of one dot (dot + gap). Gap is ~1/4 of the dot. */
+const sizes: Record<ToggleSize, { step: number; zoneW: number; zoneH: number }> = {
+  default: { step: 2.125, zoneW: 44, zoneH: 48 }, // 34px icon in a 44x48 drop zone
+  compact: { step: 1.75, zoneW: 36, zoneH: 40 }, // 28px icon in a 36x40 drop zone
+};
+
+type Pixel = { col: number; row: number; x: number; y: number; jitter: number; drift: number };
+
+// Timings (ms)
+const OUT_ROW_STAGGER = 13; // bottom rows leave first
+const OUT_FADE = 300;
+const OUT_GRAVITY = 1800; // px/s^2
+const IN_BASE = 330; // landing time of the bottom row
+const IN_ROW_STAGGER = 13; // upper rows land a bit later
+const IN_GRAVITY = 2200;
+const TOTAL_MS = 660;
+
+function pixelsFor(mode: ThemePreference, step: number, zoneW: number, zoneH: number): Pixel[] {
+  const originX = (zoneW - step * GRID) / 2;
+  const originY = (zoneH - step * GRID) / 2;
+  const pixels: Pixel[] = [];
+  matrices[mode].forEach((line, row) => {
+    [...line].forEach((cell, col) => {
+      if (cell !== '#') return;
+      pixels.push({
+        col,
+        row,
+        x: originX + col * step,
+        y: originY + row * step,
+        jitter: Math.random(),
+        drift: (Math.random() - 0.5) * 7,
+      });
     });
   });
-  return points;
+  return pixels;
 }
 
-function PixelParticleCanvas({
+function PixelSandCanvas({
   mode,
   resolvedTheme,
   darkSurface,
+  size,
 }: {
   mode: ThemePreference;
   resolvedTheme: ResolvedTheme;
   darkSurface: boolean;
+  size: ToggleSize;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const particlesRef = useRef<Particle[]>([]);
   const lastMode = useRef<ThemePreference | null>(null);
 
   useEffect(() => {
@@ -90,110 +144,113 @@ function PixelParticleCanvas({
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
-    const bounds = canvas.getBoundingClientRect();
+    const { step, zoneW, zoneH } = sizes[size];
+    const cell = step * 0.8;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    canvas.width = Math.round(bounds.width * dpr);
-    canvas.height = Math.round(bounds.height * dpr);
+    canvas.width = Math.round(zoneW * dpr);
+    canvas.height = Math.round(zoneH * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const width = bounds.width;
-    const height = bounds.height;
-    const inset = 3;
-    const targets = pointsFor(mode);
-    const previous = particlesRef.current;
-    const reduceMotion = window.matchMedia
-      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      : false;
-    const shouldAnimate = lastMode.current !== null && lastMode.current !== mode && !reduceMotion;
-    lastMode.current = mode;
-    const particles: Particle[] = targets.map((target, index) => {
-      const source = previous[index % Math.max(previous.length, 1)];
-      const angle = Math.random() * Math.PI * 2;
-      const spread = 0.2 + Math.random() * 0.38;
-      const start = !shouldAnimate || !source
-        ? { x: target.x, y: target.y }
-        : { x: source.x + Math.cos(angle) * spread, y: source.y + Math.sin(angle) * spread };
-      return {
-        x: start.x,
-        y: start.y,
-        vx: shouldAnimate ? (Math.random() - 0.5) * 0.045 : 0,
-        vy: shouldAnimate ? (Math.random() - 0.5) * 0.045 : 0,
-        tx: target.x,
-        ty: target.y,
-      };
-    });
-    particlesRef.current = particles;
+    const lightInk = darkSurface || resolvedTheme === 'dark';
+    const color = lightInk ? '#ffffff' : '#15130e';
+    // Glow only for white pixels on a dark theme; the sun stays matte.
+    const glow = lightInk && mode !== 'light';
 
-    const color = darkSurface || resolvedTheme === 'dark' ? '#f5f3ef' : '#3f3a31';
-    const draw = (motion = 0) => {
-      ctx.clearRect(0, 0, width, height);
+    const snap = (v: number) => Math.round(v * dpr) / dpr;
+    const drawPixel = (x: number, y: number, alpha: number, still: boolean) => {
+      if (alpha <= 0.01) return;
+      ctx.globalAlpha = Math.min(alpha, 1);
+      ctx.fillRect(still ? snap(x) : x, still ? snap(y) : y, cell, cell);
+    };
+    const begin = () => {
+      ctx.clearRect(0, 0, zoneW, zoneH);
       ctx.fillStyle = color;
-      ctx.strokeStyle = color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 1.2 + motion * 7;
-      ctx.lineWidth = 1.2;
-      if (motion > 0.03) {
-        ctx.globalAlpha = motion * 0.3;
-        for (const particle of particlesRef.current) {
-          const x = inset + particle.x * (width - inset * 2);
-          const y = inset + particle.y * (height - inset * 2);
-          ctx.beginPath();
-          ctx.moveTo(x - particle.vx * width * 25, y - particle.vy * height * 25);
-          ctx.lineTo(x, y);
-          ctx.stroke();
-        }
-      }
+      ctx.shadowColor = glow ? 'rgba(255,255,255,0.65)' : 'transparent';
+      ctx.shadowBlur = glow ? 3.5 : 0;
+    };
+    const end = () => {
       ctx.globalAlpha = 1;
-      for (const particle of particlesRef.current) {
-        const x = inset + particle.x * (width - inset * 2);
-        const y = inset + particle.y * (height - inset * 2);
-        ctx.fillRect(x - 1, y - 1, 2, 2);
-      }
       ctx.shadowBlur = 0;
     };
 
-    let startTime = 0;
+    const incoming = pixelsFor(mode, step, zoneW, zoneH);
+    const drawStatic = () => {
+      begin();
+      for (const p of incoming) drawPixel(p.x, p.y, 1, true);
+      end();
+    };
+
+    const reduceMotion = window.matchMedia
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false;
+    const previousMode = lastMode.current;
+    lastMode.current = mode;
+
+    if (previousMode === null || previousMode === mode || reduceMotion) {
+      drawStatic();
+      return;
+    }
+
+    const outgoing = pixelsFor(previousMode, step, zoneW, zoneH);
     let frame = 0;
+    let startTime = 0;
+
     const animate = (time: number) => {
       if (!startTime) startTime = time;
       const elapsed = time - startTime;
-      if (elapsed >= 780) {
-        for (const particle of particlesRef.current) {
-          particle.x = particle.tx;
-          particle.y = particle.ty;
-          particle.vx = 0;
-          particle.vy = 0;
-        }
-        canvas.classList.remove('is-morphing');
-        draw();
+      if (elapsed >= TOTAL_MS) {
+        drawStatic();
         return;
       }
-      const energy = 1 - elapsed / 780;
-      for (const particle of particlesRef.current) {
-        const jitter = 0.0022 * energy;
-        particle.vx = (particle.vx + (particle.tx - particle.x) * 0.12 + (Math.random() - 0.5) * jitter) * 0.77;
-        particle.vy = (particle.vy + (particle.ty - particle.y) * 0.12 + (Math.random() - 0.5) * jitter) * 0.77;
-        particle.x += particle.vx;
-        particle.y += particle.vy;
+      begin();
+
+      // Phase 1: old pixels let go bottom-first, fall like sand and switch off.
+      for (const p of outgoing) {
+        const delay = (GRID - 1 - p.row) * OUT_ROW_STAGGER + p.jitter * 50;
+        const t = (elapsed - delay) / 1000;
+        if (t < 0) {
+          drawPixel(p.x, p.y, 1, true);
+          continue;
+        }
+        const y = p.y + 0.5 * OUT_GRAVITY * t * t;
+        const x = p.x + p.drift * t;
+        if (y > zoneH) continue;
+        drawPixel(x, y, 1 - (t * 1000) / OUT_FADE, false);
       }
-      draw(energy);
+
+      // Phase 2: new pixels drop in from the top edge of the drop zone only.
+      for (const p of incoming) {
+        const fall = Math.sqrt((2 * (p.y + cell + 2)) / IN_GRAVITY) * 1000;
+        const land = IN_BASE + p.row * IN_ROW_STAGGER + p.jitter * 45;
+        const t = elapsed - (land - fall);
+        if (t < 0) continue;
+        if (t >= fall) {
+          drawPixel(p.x, p.y, 1, true);
+          continue;
+        }
+        // Constant gravity from just above the top edge down to the target row.
+        const seconds = t / 1000;
+        const startY = -(cell + 2);
+        const y = startY + 0.5 * IN_GRAVITY * seconds * seconds;
+        drawPixel(p.x, y, Math.min(1, t / (fall * 0.4)), false);
+      }
+
+      end();
       frame = requestAnimationFrame(animate);
     };
+    frame = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frame);
+  }, [mode, resolvedTheme, darkSurface, size]);
 
-    if (shouldAnimate && previous.length > 0) {
-      canvas.classList.add('is-morphing');
-      frame = requestAnimationFrame(animate);
-    } else {
-      canvas.classList.remove('is-morphing');
-      draw();
-    }
-    return () => {
-      cancelAnimationFrame(frame);
-      canvas.classList.remove('is-morphing');
-    };
-  }, [mode, resolvedTheme, darkSurface]);
-
-  return <canvas ref={canvasRef} className="theme-mode-toggle__glyph" aria-hidden="true" />;
+  const { zoneW, zoneH } = sizes[size];
+  return (
+    <canvas
+      ref={canvasRef}
+      className="theme-mode-toggle__glyph"
+      style={{ width: zoneW, height: zoneH }}
+      aria-hidden="true"
+    />
+  );
 }
 
 export function ThemeModeToggle({
@@ -203,6 +260,7 @@ export function ThemeModeToggle({
   resolvedTheme,
   onThemeChange,
   surface = 'default',
+  size = 'default',
   className,
 }: ThemeModeToggleProps) {
   const [uncontrolledValue, setUncontrolledValue] = useState(defaultValue);
@@ -242,10 +300,11 @@ export function ThemeModeToggle({
         title={`Current theme: ${selected}. Switch to ${next}.`}
         onClick={activate}
       >
-        <PixelParticleCanvas
+        <PixelSandCanvas
           mode={selected}
           resolvedTheme={resolve(selected)}
           darkSurface={surface === 'sidebar'}
+          size={size}
         />
       </button>
     </div>
