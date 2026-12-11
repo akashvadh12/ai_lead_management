@@ -86,28 +86,28 @@ const glyphs: Record<ThemePreference, number[][]> = {
   ],
 };
 
-/** Dot-matrix mode labels (mostly 3x5 letters, 1 column gap), shade 0.85. */
+/** Bold dot-matrix mode labels: 4x5 letters (I is 3, M is 5 wide), 1 column gap. */
 const labelFont: Record<ThemePreference, string[]> = {
-  dark: ['110001001100101', '101010101010101', '101011101100110', '101010101010101', '110010101010101'],
+  dark: ['###...##..###..#..#', '#..#.#..#.#..#.#.#.', '#..#.####.###..##..', '#..#.#..#.#.#..#.#.', '###..#..#.#..#.#..#'],
   system: [
-    '011101010011101110111010001',
-    '100001010100000100100011011',
-    '001000100001000100110010101',
-    '000100100000100100100010001',
-    '111000100111000100111010001',
+    '.###.#..#..###.####.####.#...#',
+    '#....#..#.#.....##..#....##.##',
+    '.##...##...##...##..###..#.#.#',
+    '...#...#.....#..##..#....#...#',
+    '###....#..###...##..####.#...#',
   ],
-  light: ['10001001101010111', '10001010001010010', '10001010101110010', '10001010101010010', '11101001101010010'],
+  light: ['#....###..###.#..#.####', '#.....#..#....#..#..##.', '#.....#..#.##.####..##.', '#.....#..#..#.#..#..##.', '####.###..###.#..#..##.'],
 };
-const LABEL_SHADE = 0.85;
+const LABEL_SHADE = 1;
 
 const GRID = 16;
 
 type SizeSpec = { step: number; labelStep: number; zoneW: number; zoneH: number; iconTop: number; labelTop: number };
 const sizes: Record<ToggleSize, SizeSpec> = {
-  // 16 x 1.5625 = 25px icon, label dots 0.8px
-  default: { step: 1.5625, labelStep: 1.0, zoneW: 38, zoneH: 40, iconTop: 2, labelTop: 30 },
-  // 16 x 1.3125 = 21px icon, label dots 0.68px
-  compact: { step: 1.3125, labelStep: 0.85, zoneW: 34, zoneH: 34, iconTop: 1.5, labelTop: 25.5 },
+  // 16 x 1.5625 = 25px icon; label pitch 1.8px (1.45px dots), SYSTEM = 54px wide
+  default: { step: 1.5625, labelStep: 1.8, zoneW: 58, zoneH: 46, iconTop: 1.5, labelTop: 33 },
+  // 16 x 1.3125 = 21px icon; label pitch 1.4px (1.12px dots), SYSTEM = 42px wide
+  compact: { step: 1.3125, labelStep: 1.4, zoneW: 46, zoneH: 38, iconTop: 1, labelTop: 27.5 },
 };
 
 type Pixel = {
@@ -117,36 +117,60 @@ type Pixel = {
   y: number;
   size: number;
   shade: number;
-  jitter: number;
-  drift: number;
   label: boolean;
+  /** Per-tap random motion, re-rolled on every change. */
+  outDelay: number;
+  outSpeed: number;
+  drift: number;
+  inDelay: number;
+  inSpeed: number;
+  inLift: number;
 };
 type RGB = [number, number, number];
 
 // Timings (ms)
-const TOTAL_MS = 600;
-const OUT_ROW_STAGGER = 9; // bottom rows let go first
+const TOTAL_MS = 700;
+const OUT_RANDOM_DELAY = 160; // wide random start per grain
+const OUT_BOTTOM_BIAS = 25; // only a gentle bias: lower grains let go slightly sooner
 const OUT_DURATION = 300; // fade-out length of one falling grain
 const OUT_GRAVITY = 1500; // px/s^2
 const IN_START = 150; // fall-in overlaps the fall-out
-const IN_ROW_STAGGER = 9; // bottom rows settle first
+const IN_RANDOM_DELAY = 220; // wide random arrival per grain (no row wipe)
 const IN_DURATION = 260; // flight time of one incoming grain
 const IN_MIN_DISTANCE = 20;
+const LAST_ROW = GRID + 4;
 const COLOR_EASE_MS = 350;
 
-function pixelsFor(mode: ThemePreference, spec: SizeSpec): Pixel[] {
+function pixelsFor(mode: ThemePreference, spec: SizeSpec, seed: number): Pixel[] {
   const { step, labelStep, zoneW, iconTop, labelTop } = spec;
   const dot = step * 0.8;
   const labelDot = labelStep * 0.8;
   const originX = (zoneW - step * GRID) / 2;
   const pixels: Pixel[] = [];
   let id = 0;
+  // Seeded PRNG: stable across frames of one transition, fresh on every tap.
+  const rand = (salt: number) => {
+    const v = Math.sin((id + 1) * 12.9898 + salt * 78.233 + seed * 37.719) * 43758.5453;
+    return v - Math.floor(v);
+  };
   const push = (col: number, row: number, x: number, y: number, size: number, shade: number, label: boolean) => {
     id += 1;
-    // Deterministic jitter so a grain falls the same way every time it is drawn.
-    const jitter = Math.abs(Math.sin(id * 12.9898 + 78.233) * 43758.5453) % 1;
-    const drift = ((Math.abs(Math.sin(id * 4.1414 + 11.7) * 24634.6345) % 1) - 0.5) * 6;
-    pixels.push({ col, row, x, y, size, shade, jitter, drift, label });
+    const depth = row / LAST_ROW; // 0 at the top, 1 at the bottom
+    pixels.push({
+      col,
+      row,
+      x,
+      y,
+      size,
+      shade,
+      label,
+      outDelay: rand(1) * OUT_RANDOM_DELAY + (1 - depth) * OUT_BOTTOM_BIAS,
+      outSpeed: 0.75 + rand(2) * 0.6,
+      drift: (rand(3) - 0.5) * 3,
+      inDelay: IN_START + rand(4) * IN_RANDOM_DELAY,
+      inSpeed: 0.8 + rand(5) * 0.45,
+      inLift: rand(6) * 8,
+    });
   };
   glyphs[mode].forEach((line, row) => {
     line.forEach((shade, col) => {
@@ -159,8 +183,8 @@ function pixelsFor(mode: ThemePreference, spec: SizeSpec): Pixel[] {
   const labelX = (zoneW - cols * labelStep) / 2;
   font.forEach((line, row) => {
     [...line].forEach((cell, col) => {
-      if (cell !== '1') return;
-      push(col, GRID + row, labelX + col * labelStep, labelTop + row * labelStep, labelDot, LABEL_SHADE, true);
+      if (cell !== '#') return;
+      push(col, GRID + row, labelX + col * labelStep + labelStep * 0.1, labelTop + row * labelStep, labelDot, LABEL_SHADE, true);
     });
   });
   return pixels;
@@ -190,6 +214,7 @@ function PixelSandCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const lastMode = useRef<ThemePreference | null>(null);
   const colorRef = useRef<RGB | null>(null);
+  const seedRef = useRef(1);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -234,29 +259,27 @@ function PixelSandCanvas({
       if (outgoing) {
         // Phase 1: old pixels (icon + label) let go bottom-first, fall like sand and switch off.
         for (const p of outgoing) {
-          const delay = (GRID + 4 - p.row) * OUT_ROW_STAGGER + p.jitter * 30;
-          const t = (elapsed - delay) / OUT_DURATION;
+          const t = (elapsed - p.outDelay) / OUT_DURATION;
           if (t < 0) {
             drawPixel(p, p.x, p.y, 1, true);
             continue;
           }
           if (t >= 1) continue;
           const seconds = (t * OUT_DURATION) / 1000;
-          const y = p.y + 0.5 * OUT_GRAVITY * seconds * seconds * 1.6;
+          const y = p.y + 0.5 * OUT_GRAVITY * p.outSpeed * seconds * seconds * 1.6;
           if (y > zoneH) continue;
-          drawPixel(p, p.x + p.drift * seconds, y, 1 - easeOutQuad(t) * 0.35 - t * t * 0.65, false);
+          drawPixel(p, p.x + p.drift * t, y, 1 - easeOutQuad(t) * 0.35 - t * t * 0.65, false);
         }
 
         // Phase 2: new pixels drop in from the top edge of the drop zone and settle with ease-out.
         for (const p of incoming) {
-          const delay = IN_START + p.row * IN_ROW_STAGGER + p.jitter * 25;
-          const t = (elapsed - delay) / IN_DURATION;
+          const t = (elapsed - p.inDelay) / (IN_DURATION / p.inSpeed);
           if (t < 0) continue;
           if (t >= 1) {
             drawPixel(p, p.x, p.y, 1, true);
             continue;
           }
-          const distance = Math.max(IN_MIN_DISTANCE, p.y + p.size + 2);
+          const distance = Math.max(IN_MIN_DISTANCE, p.y + p.size + 2) + p.inLift;
           const y = p.y - distance * (1 - easeOutCubic(t));
           drawPixel(p, p.x, y, easeOutQuad(clamp01(t / 0.45)), false);
         }
@@ -267,7 +290,9 @@ function PixelSandCanvas({
       ctx.shadowBlur = 0;
     };
 
-    const incoming = pixelsFor(mode, spec);
+    seedRef.current = (seedRef.current * 9301 + 49297 + Math.floor(Math.random() * 1000)) % 233280;
+    const seed = seedRef.current;
+    const incoming = pixelsFor(mode, spec, seed);
     const reduceMotion = window.matchMedia
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
       : false;
@@ -295,7 +320,7 @@ function PixelSandCanvas({
       return () => cancelAnimationFrame(frame);
     }
 
-    const outgoing = pixelsFor(previousMode, spec);
+    const outgoing = pixelsFor(previousMode, spec, seed + 17);
     let startTime = 0;
     const animate = (time: number) => {
       if (!startTime) startTime = time;

@@ -25,8 +25,8 @@ class ThemeModeToggle extends StatefulWidget {
   static const labels = <String>['Dark', 'System', 'Light'];
 
   /// 25px icon (16x16 grid) + dot-matrix label inside a 38x40 drop zone.
-  static const double zoneWidth = 38;
-  static const double zoneHeight = 40;
+  static const double zoneWidth = 58;
+  static const double zoneHeight = 46;
 
   @override
   State<ThemeModeToggle> createState() => _ThemeModeToggleState();
@@ -45,6 +45,8 @@ class _ThemeModeToggleState extends State<ThemeModeToggle>
     value: 1,
   );
   late ThemeMode _previous = widget.value;
+  final math.Random _random = math.Random();
+  double _seed = 1;
   Color? _fromColor;
   Brightness? _brightness;
 
@@ -68,6 +70,7 @@ class _ThemeModeToggleState extends State<ThemeModeToggle>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.value != widget.value) {
       _previous = oldWidget.value;
+      _seed = _random.nextDouble() * 1000 + 1; // fresh randomness on every tap
       _fromColor = _inkFor(Theme.of(context).brightness == Brightness.dark);
       if (MediaQuery.disableAnimationsOf(context)) {
         _motion.value = 1;
@@ -121,6 +124,7 @@ class _ThemeModeToggleState extends State<ThemeModeToggle>
                       painter: _SandPainter(
                         mode: widget.value,
                         previous: _previous,
+                        seed: _seed,
                         dark: isDark,
                         fromColor: _fromColor,
                         animation: _motion,
@@ -139,22 +143,27 @@ class _ThemeModeToggleState extends State<ThemeModeToggle>
 }
 
 class _Pixel {
-  _Pixel(this.row, this.x, this.y, this.size, this.shade, this.jitter,
-      this.drift);
+  _Pixel(this.row, this.x, this.y, this.size, this.shade, this.outDelay,
+      this.outSpeed, this.drift, this.inDelay, this.inSpeed, this.inLift);
 
   final int row;
   final double x;
   final double y;
   final double size;
   final double shade;
-  final double jitter;
+  final double outDelay;
+  final double outSpeed;
   final double drift;
+  final double inDelay;
+  final double inSpeed;
+  final double inLift;
 }
 
 class _SandPainter extends CustomPainter {
   _SandPainter({
     required this.mode,
     required this.previous,
+    required this.seed,
     required this.dark,
     required this.fromColor,
     required this.animation,
@@ -163,28 +172,31 @@ class _SandPainter extends CustomPainter {
 
   final ThemeMode mode;
   final ThemeMode previous;
+  final double seed;
   final bool dark;
   final Color? fromColor;
   final Animation<double> animation;
   final Animation<double> colorFade;
 
   // Timings (ms), identical to the web toggle.
-  static const int totalMs = 600;
+  static const int totalMs = 700;
   static const int colorEaseMs = 350;
-  static const double _outRowStagger = 9;
+  static const double _outRandomDelay = 160;
+  static const double _outBottomBias = 25;
   static const double _outDuration = 300;
   static const double _outGravity = 1500; // px/s^2
   static const double _inStart = 150;
-  static const double _inRowStagger = 9;
+  static const double _inRandomDelay = 220;
   static const double _inDuration = 260;
   static const double _inMinDistance = 20;
 
   static const int _grid = 16;
   static const double _step = 1.5625; // 25px icon
-  static const double _labelStep = 1.0; // 0.8px label dots
-  static const double _iconTop = 2;
-  static const double _labelTop = 30;
-  static const double _labelShade = 0.85;
+  static const double _labelStep = 1.8; // 1.45px label dots
+  static const double _iconTop = 1.5;
+  static const double _labelTop = 33;
+  static const double _labelShade = 1;
+  static const int _lastRow = _grid + 4;
 
   /// 16x16 shaded dot-matrix glyphs: each value is the pixel's base shade [0, 1].
   static const _glyphs = <ThemeMode, List<List<double>>>{
@@ -245,33 +257,38 @@ class _SandPainter extends CustomPainter {
   };
 
   /// Dot-matrix mode labels (mostly 3x5 letters, 1 column gap).
+  /// Bold dot-matrix mode labels: 4x5 letters (I is 3, M is 5 wide), 1 column gap.
   static const _labelFont = <ThemeMode, List<String>>{
     ThemeMode.dark: [
-      '110001001100101',
-      '101010101010101',
-      '101011101100110',
-      '101010101010101',
-      '110010101010101',
+      '###...##..###..#..#',
+      '#..#.#..#.#..#.#.#.',
+      '#..#.####.###..##..',
+      '#..#.#..#.#.#..#.#.',
+      '###..#..#.#..#.#..#',
     ],
     ThemeMode.system: [
-      '011101010011101110111010001',
-      '100001010100000100100011011',
-      '001000100001000100110010101',
-      '000100100000100100100010001',
-      '111000100111000100111010001',
+      '.###.#..#..###.####.####.#...#',
+      '#....#..#.#.....##..#....##.##',
+      '.##...##...##...##..###..#.#.#',
+      '...#...#.....#..##..#....#...#',
+      '###....#..###...##..####.#...#',
     ],
     ThemeMode.light: [
-      '10001001101010111',
-      '10001010001010010',
-      '10001010101110010',
-      '10001010101010010',
-      '11101001101010010',
+      '#....###..###.#..#.####',
+      '#.....#..#....#..#..##.',
+      '#.....#..#.##.####..##.',
+      '#.....#..#..#.#..#..##.',
+      '####.###..###.#..#..##.',
     ],
   };
 
+  /// Seeded pseudo-random in [0, 1): stable across frames, fresh per tap.
+  static double _rand(int id, int salt, double seed) => _frac(
+      math.sin((id + 1) * 12.9898 + salt * 78.233 + seed * 37.719) * 43758.5453);
+
   static double _frac(double v) => v - v.floorToDouble();
 
-  List<_Pixel> _pixels(ThemeMode m, Size size) {
+  List<_Pixel> _pixels(ThemeMode m, Size size, double seed) {
     final glyph = _glyphs[m] ?? _glyphs[ThemeMode.system]!;
     final dot = _step * 0.8;
     final labelDot = _labelStep * 0.8;
@@ -280,10 +297,20 @@ class _SandPainter extends CustomPainter {
     var id = 0;
     void add(int row, double x, double y, double s, double shade) {
       id += 1;
-      final jitter = _frac(math.sin(id * 12.9898 + 78.233) * 43758.5453).abs();
-      final drift =
-          (_frac(math.sin(id * 4.1414 + 11.7) * 24634.6345).abs() - 0.5) * 6;
-      pixels.add(_Pixel(row, x, y, s, shade, jitter, drift));
+      final depth = row / _lastRow; // 0 at the top, 1 at the bottom
+      pixels.add(_Pixel(
+        row,
+        x,
+        y,
+        s,
+        shade,
+        _rand(id, 1, seed) * _outRandomDelay + (1 - depth) * _outBottomBias,
+        0.75 + _rand(id, 2, seed) * 0.6,
+        (_rand(id, 3, seed) - 0.5) * 3,
+        _inStart + _rand(id, 4, seed) * _inRandomDelay,
+        0.8 + _rand(id, 5, seed) * 0.45,
+        _rand(id, 6, seed) * 8,
+      ));
     }
 
     for (var r = 0; r < _grid; r++) {
@@ -297,8 +324,8 @@ class _SandPainter extends CustomPainter {
     final labelX = (size.width - font[0].length * _labelStep) / 2;
     for (var r = 0; r < font.length; r++) {
       for (var c = 0; c < font[r].length; c++) {
-        if (font[r][c] != '1') continue;
-        add(_grid + r, labelX + c * _labelStep, _labelTop + r * _labelStep,
+        if (font[r][c] != '#') continue;
+        add(_grid + r, labelX + c * _labelStep + _labelStep * 0.1, _labelTop + r * _labelStep,
             labelDot, _labelShade);
       }
     }
@@ -337,7 +364,7 @@ class _SandPainter extends CustomPainter {
       canvas.drawRect(rect, paint);
     }
 
-    final incoming = _pixels(mode, size);
+    final incoming = _pixels(mode, size, seed);
     if (!animating) {
       for (final p in incoming) {
         draw(p, p.x, p.y, 1);
@@ -346,31 +373,30 @@ class _SandPainter extends CustomPainter {
     }
 
     // Phase 1: old pixels (icon + label) let go bottom-first, fall and switch off.
-    for (final p in _pixels(previous, size)) {
-      final delay = (_grid + 4 - p.row) * _outRowStagger + p.jitter * 30;
-      final t = (elapsed - delay) / _outDuration;
+    for (final p in _pixels(previous, size, seed + 17)) {
+      final t = (elapsed - p.outDelay) / _outDuration;
       if (t < 0) {
         draw(p, p.x, p.y, 1);
         continue;
       }
       if (t >= 1) continue;
       final seconds = t * _outDuration / 1000;
-      final y = p.y + 0.5 * _outGravity * seconds * seconds * 1.6;
+      final y = p.y + 0.5 * _outGravity * p.outSpeed * seconds * seconds * 1.6;
       if (y > size.height) continue;
-      draw(p, p.x + p.drift * seconds,
+      draw(p, p.x + p.drift * t,
           y, 1 - _easeOutQuad(t) * 0.35 - t * t * 0.65);
     }
 
     // Phase 2: new pixels drop in from the top edge and settle with ease-out.
     for (final p in incoming) {
-      final delay = _inStart + p.row * _inRowStagger + p.jitter * 25;
-      final t = (elapsed - delay) / _inDuration;
+      final t = (elapsed - p.inDelay) / (_inDuration / p.inSpeed);
       if (t < 0) continue;
       if (t >= 1) {
         draw(p, p.x, p.y, 1);
         continue;
       }
-      final distance = math.max(_inMinDistance, p.y + p.size + 2);
+      final distance =
+          math.max(_inMinDistance, p.y + p.size + 2) + p.inLift;
       final y = p.y - distance * (1 - _easeOutCubic(t));
       draw(p, p.x, y, _easeOutQuad(_clamp01(t / 0.45)));
     }
@@ -380,6 +406,7 @@ class _SandPainter extends CustomPainter {
   bool shouldRepaint(covariant _SandPainter old) =>
       mode != old.mode ||
       previous != old.previous ||
+      seed != old.seed ||
       dark != old.dark ||
       fromColor != old.fromColor;
 }
