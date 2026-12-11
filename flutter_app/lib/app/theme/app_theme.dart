@@ -387,10 +387,11 @@ class AppTheme {
       popupMenuTheme: PopupMenuThemeData(
         color: card,
         surfaceTintColor: Colors.transparent,
-        elevation: 3,
+        elevation: 8,
+        menuPadding: const EdgeInsets.symmetric(vertical: 6),
         textStyle: text.bodyMedium,
         shape: RoundedRectangleBorder(
-          borderRadius: sm,
+          borderRadius: md,
           side: BorderSide(color: scheme.outlineVariant),
         ),
       ),
@@ -411,6 +412,14 @@ class AppTheme {
         menuStyle: MenuStyle(
           backgroundColor: WidgetStatePropertyAll(card),
           surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          elevation: const WidgetStatePropertyAll(8),
+          padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 6)),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: md,
+              side: BorderSide(color: scheme.outlineVariant),
+            ),
+          ),
         ),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(

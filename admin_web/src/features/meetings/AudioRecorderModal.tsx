@@ -13,7 +13,7 @@ import { useOrg } from '@/features/organizations/useOrg';
 import { analyzeTranscriptWithAi, buildTranscriptFromText } from '@/lib/ai/client';
 import { loadAiSettings } from '@/lib/ai/settings';
 import { MEETING_LANGUAGES, type MeetingLanguage } from '@/lib/ai/types';
-import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
+import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { formatDuration } from '@/lib/formatters';
 import { notifySql } from '@/lib/sqlSync';
 
@@ -28,6 +28,29 @@ interface ProjectOption {
 
 const ACCEPTED_AUDIO = '.wav,.mp3,.aiff,.aif,.aac,.ogg,.oga,.opus,.flac,.m4a,.mp4,.webm';
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024;
+
+function readAudioDurationSeconds(file: Blob): Promise<number> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+      resolve(0);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const audio = new Audio();
+    audio.preload = 'metadata';
+    const done = (sec: number) => {
+      window.clearTimeout(timer);
+      audio.onloadedmetadata = null;
+      audio.onerror = null;
+      URL.revokeObjectURL(url);
+      resolve(Number.isFinite(sec) && sec > 0 ? Math.round(sec) : 0);
+    };
+    const timer = window.setTimeout(() => done(0), 5000);
+    audio.onloadedmetadata = () => done(audio.duration);
+    audio.onerror = () => done(0);
+    audio.src = url;
+  });
+}
 
 export function AudioRecorderModal({
   open,
@@ -291,69 +314,83 @@ export function AudioRecorderModal({
 
       const fileName = tab === 'upload' && pickedFile ? pickedFile.name : `recording_${Date.now()}.webm`;
       const mimeType = audioBlob.type || 'audio/webm';
+      const durationSeconds = tab === 'record' ? elapsedSec : await readAudioDurationSeconds(audioBlob);
 
-      setBusyLabel('Creating session record…');
-      const created = await apiPost<{ id: string }>(`/organizations/${orgId}/meetings`, {
-        leadId: selectedProject?.leadId ?? null,
-        leadName: selectedProject?.leadName ?? '',
-        projectId: selectedProject?.id ?? null,
-        projectName: selectedProject?.name ?? '',
-        title: cleanTitle,
-        source: tab === 'record' ? 'recording' : 'upload',
-        language,
-        durationSeconds: tab === 'record' ? elapsedSec : 0,
-        provider: settings.provider,
-        transcriptionModel: settings.transcriptionModel,
-        analysisModel: settings.analysisModel,
-      });
-      const meetingId = created.id;
-
-      setBusyLabel('Preparing secure upload…');
-      const uploadSpec = await apiPost<{
-        url: string;
-        method: 'PUT' | 'POST';
-        storagePath: string;
-        fileName: string;
-        contentType: string;
-      }>(`/organizations/${orgId}/meetings/${meetingId}/recording/upload-url`, {
-        fileName,
-        mimeType,
-        sizeBytes: audioBlob.size,
-      });
-
-      setBusyLabel('Uploading audio…');
-      const uploadRes = await fetch(uploadSpec.url, {
-        method: uploadSpec.method,
-        headers: { 'Content-Type': uploadSpec.contentType },
-        body: audioBlob,
-      });
-      if (!uploadRes.ok) {
-        throw new Error(`Audio upload failed (${uploadRes.status}).`);
-      }
-
-      setBusyLabel('Saving recording details…');
-      await apiPost(`/organizations/${orgId}/meetings/${meetingId}/recording/confirm`, {
-        storagePath: uploadSpec.storagePath,
-        fileName: uploadSpec.fileName,
-        mimeType: uploadSpec.contentType,
-        durationSeconds: tab === 'record' ? elapsedSec : 0,
-      });
-
-      if (runAiNow) {
-        setBusyLabel('Queuing fast AI transcription & report…');
-        await apiPost(`/organizations/${orgId}/meetings/${meetingId}/process`, {
+      let createdMeetingId: string | null = null;
+      let uploadConfirmed = false;
+      try {
+        setBusyLabel('Creating session record…');
+        const created = await apiPost<{ id: string }>(`/organizations/${orgId}/meetings`, {
+          leadId: selectedProject?.leadId ?? null,
+          leadName: selectedProject?.leadName ?? '',
+          projectId: selectedProject?.id ?? null,
+          projectName: selectedProject?.name ?? '',
+          title: cleanTitle,
+          source: tab === 'record' ? 'recording' : 'upload',
           language,
-          languages: ['en', 'hi', 'hinglish'],
-          analyze: true,
+          durationSeconds,
+          provider: settings.provider,
+          transcriptionModel: settings.transcriptionModel,
+          analysisModel: settings.analysisModel,
         });
-        toast('Recording uploaded — fast AI report & transcription started', 'success');
-      } else {
-        toast('Recording uploaded', 'success');
-      }
+        const meetingId = created.id;
+        createdMeetingId = meetingId;
 
-      notifySql('meetings', 'analyses');
-      onCreated?.(meetingId);
-      onClose();
+        setBusyLabel('Preparing secure upload…');
+        const uploadSpec = await apiPost<{
+          url: string;
+          method: 'PUT' | 'POST';
+          storagePath: string;
+          fileName: string;
+          contentType: string;
+        }>(`/organizations/${orgId}/meetings/${meetingId}/recording/upload-url`, {
+          fileName,
+          mimeType,
+          sizeBytes: audioBlob.size,
+        });
+
+        setBusyLabel('Uploading audio…');
+        const uploadRes = await fetch(uploadSpec.url, {
+          method: uploadSpec.method,
+          headers: { 'Content-Type': uploadSpec.contentType },
+          body: audioBlob,
+        });
+        if (!uploadRes.ok) {
+          throw new Error(`Audio upload failed (${uploadRes.status}).`);
+        }
+
+        setBusyLabel('Saving recording details…');
+        await apiPost(`/organizations/${orgId}/meetings/${meetingId}/recording/confirm`, {
+          storagePath: uploadSpec.storagePath,
+          fileName: uploadSpec.fileName,
+          mimeType: uploadSpec.contentType,
+          durationSeconds,
+        });
+        uploadConfirmed = true;
+
+        if (runAiNow) {
+          setBusyLabel('Queuing fast AI transcription & report…');
+          await apiPost(`/organizations/${orgId}/meetings/${meetingId}/process`, {
+            language,
+            languages: ['en', 'hi', 'hinglish'],
+            analyze: true,
+          });
+          toast('Recording uploaded — fast AI report & transcription started', 'success');
+        } else {
+          toast('Recording uploaded', 'success');
+        }
+
+        notifySql('meetings', 'analyses');
+        onCreated?.(meetingId);
+        onClose();
+      } catch (uploadErr) {
+        // Avoid leaving orphaned "Audio: — / Audio ready" duplicate rows if upload failed
+        if (createdMeetingId && !uploadConfirmed) {
+          await apiDelete(`/organizations/${orgId}/meetings/${createdMeetingId}`).catch(() => {});
+          notifySql('meetings');
+        }
+        throw uploadErr;
+      }
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not save meeting', 'error');
     } finally {
