@@ -8,6 +8,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../../core/errors/app_exception.dart';
+import 'pdf_raster.dart';
 
 /// One block of a PDF. [text] is editable before export; lines starting with
 /// "• " become a bulleted list.
@@ -192,20 +193,66 @@ Future<String?> loadPdfLogoBase64() async {
 /// How long the phone's PDF renderer may take before the export gives up.
 const pdfRenderTimeout = Duration(seconds: 40);
 
+Set<int>? _coveredRunes;
+
+/// Whether the bundled font has a glyph for every character in [texts] (spaces
+/// and control characters aside), so the plain Dart PDF writer can draw them.
+Future<bool> _fontCovers(Iterable<String> texts) async {
+  try {
+    _coveredRunes ??= TtfParser(await rootBundle.load(PdfFonts.regularAsset)).charToGlyphIndexMap.keys.toSet();
+    final covered = _coveredRunes!;
+    for (final t in texts) {
+      for (final r in t.runes) {
+        if (r > 0x20 && r != 0xA0 && !covered.contains(r)) return false;
+      }
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Builds the PDF bytes for [sections] without any WebView, so it takes a
+/// fraction of a second instead of many seconds.
+///
+/// Latin text (English, Hinglish) is written as a real, selectable Dart PDF.
+/// Devanagari (Hindi) needs correct shaping, which the Dart writer lacks, so it
+/// is painted with Flutter's own text engine instead (see `pdf_raster.dart`).
+Future<Uint8List> buildPdfBytes({
+  required String title,
+  required String subtitle,
+  required String brandName,
+  required String footer,
+  required List<ExportSection> sections,
+  String? logoBase64Png,
+}) async {
+  final texts = _documentTexts([title, subtitle, brandName, footer], sections);
+  final logo = logoBase64Png == null ? null : base64Decode(logoBase64Png);
+  if (!containsDevanagari(texts) && await _fontCovers(texts)) {
+    return buildFallbackPdf(title: title, subtitle: subtitle, brandName: brandName, footer: footer, sections: sections, logoPng: logo);
+  }
+  return buildRasterPdf(title: title, subtitle: subtitle, brandName: brandName, footer: footer, sections: sections, logoPng: logo);
+}
+
 /// A plain Dart PDF of [sections] with the bundled font. It does not shape
 /// Devanagari (conjuncts and vowel signs come out wrong), so use it only for
-/// Latin text; it is the fallback when the platform renderer fails or hangs.
+/// Latin text.
 Future<Uint8List> buildFallbackPdf({
   required String title,
   required String footer,
   required List<ExportSection> sections,
+  String subtitle = '',
+  String brandName = '',
+  Uint8List? logoPng,
 }) async {
   final regular = pw.Font.ttf(await rootBundle.load(PdfFonts.regularAsset));
   final bold = pw.Font.ttf(await rootBundle.load(PdfFonts.boldAsset));
   final accent = PdfColor.fromHex('#6a2de0');
   final doc = pw.Document(
+    title: title,
     theme: pw.ThemeData.withFont(base: regular, bold: bold),
   );
+  final logo = logoPng == null ? null : pw.MemoryImage(logoPng);
   doc.addPage(
     pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
@@ -215,7 +262,25 @@ Future<Uint8List> buildFallbackPdf({
         style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
       ),
       build: (c) => [
-        pw.Text(title, style: pw.TextStyle(font: bold, fontSize: 20)),
+        pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.center,
+          children: [
+            if (logo != null) ...[pw.Image(logo, width: 40, height: 40), pw.SizedBox(width: 12)],
+            pw.Expanded(
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  if (brandName.isNotEmpty)
+                    pw.Text(brandName.toUpperCase(), style: pw.TextStyle(font: bold, fontSize: 9, color: accent)),
+                  pw.Text(title, style: pw.TextStyle(font: bold, fontSize: 19)),
+                  if (subtitle.trim().isNotEmpty)
+                    pw.Text(subtitle, style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700)),
+                ],
+              ),
+            ),
+          ],
+        ),
+        pw.SizedBox(height: 6),
         pw.Divider(color: accent, thickness: 2),
         for (final s in sections)
           if (s.enabled && s.text.trim().isNotEmpty) ...[

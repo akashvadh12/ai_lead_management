@@ -5,6 +5,7 @@ import '../../../app/app_config.dart';
 import '../../../shared/pdf/pdf_document.dart';
 import '../../../shared/pdf/pdf_labels.dart';
 import '../../../shared/pdf/pdf_translator.dart';
+import '../../../shared/pdf/pdf_viewer_screen.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/scroll_padding.dart';
@@ -106,24 +107,21 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
     }
     setState(() => _exporting = true);
     try {
-      final heading = [widget.meeting.title, widget.meeting.link.projectName, widget.meeting.link.leadName, AppConfig.appName];
-      final fonts = await loadFontsForDocument(heading, _sections);
-      final html = buildExportHtml(
-        meeting: widget.meeting,
-        version: _version,
-        sections: _sections,
+      final head = meetingPdfHeader(widget.meeting, _version, AppConfig.appName, _language);
+      final bytes = await buildPdfBytes(
+        title: head.title,
+        subtitle: head.subtitle,
         brandName: AppConfig.appName,
-        language: _language,
+        footer: head.footer,
+        sections: _sections,
         logoBase64Png: await loadPdfLogoBase64(),
-        fonts: fonts,
       );
-      await shareHtmlAsPdf(
-        html: html,
+      if (!mounted) return;
+      await PdfViewerScreen.open(
+        context,
+        bytes: bytes,
         fileName: exportFileName(widget.meeting, _version, _language),
-        // The plain Dart PDF cannot shape Devanagari, so Hindi has no fallback.
-        fallback: fonts != null
-            ? null
-            : () => buildFallbackPdf(title: widget.meeting.title, footer: AppConfig.appName, sections: _sections),
+        title: '${_version.label} · ${_language.label}',
       );
     } catch (e) {
       if (mounted) showSnack(context, 'Could not create the PDF: ${describeError(e)}', isError: true);
@@ -140,7 +138,7 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
       bottomNavigationBar: AppBottomActionBar(
         maxWidth: 720,
         child: AppButton.primary(
-          label: 'Export & share PDF',
+          label: _exporting ? 'Creating PDF…' : 'Create & preview PDF',
           icon: Icons.picture_as_pdf_outlined,
           loading: _exporting,
           onPressed: _translating ? null : _export,
