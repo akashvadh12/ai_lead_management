@@ -88,7 +88,7 @@ export function SlidingTabs<T extends string>({
         }}
       />
 
-      {items.map((item) => {
+      {items.map((item, idx) => {
         const active = item.id === value;
         return (
           <button
@@ -99,7 +99,22 @@ export function SlidingTabs<T extends string>({
             type="button"
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
             onClick={() => onChange(item.id)}
+            onKeyDown={(e) => {
+              if (items.length <= 1) return;
+              let nextIdx: number | null = null;
+              if (e.key === 'ArrowRight') nextIdx = (idx + 1) % items.length;
+              else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + items.length) % items.length;
+              else if (e.key === 'Home') nextIdx = 0;
+              else if (e.key === 'End') nextIdx = items.length - 1;
+              if (nextIdx !== null) {
+                e.preventDefault();
+                const nextItem = items[nextIdx];
+                onChange(nextItem.id);
+                buttonRefs.current[nextItem.id]?.focus();
+              }
+            }}
             className={cn(
               'relative z-10 inline-flex shrink-0 cursor-pointer items-center gap-2 font-medium whitespace-nowrap transition-colors duration-200',
               isPill ? 'rounded-full px-4 py-1.5 text-[13px]' : 'rounded-xl px-3.5 py-2 text-xs',

@@ -1,7 +1,5 @@
-'use client';
+import { redirect } from 'next/navigation';
 
-import { AiSettingsPage } from '@/features/ai/AiSettingsPage';
-
-export default function AdminSettingsRoute() {
-  return <AiSettingsPage />;
+export default function AdminSettingsRedirect() {
+  redirect('/ai-settings');
 }

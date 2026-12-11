@@ -4,7 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useAuth } from '@/features/auth/useAuth';
-import { apiGet, apiPatch } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { getMeCached, invalidateMeCache } from '@/lib/api/meCache';
 import { hasPermission, type OrgRoleKey } from '@/lib/permissions';
 import { useRealtimeSync } from '@/lib/realtime/client';
@@ -13,6 +13,7 @@ import type { MembershipSummary, OrganizationDoc, OrgMemberDoc } from './types';
 import { OrgContext, type OrgContextValue } from './useOrg';
 
 const INSPECT_STORAGE_KEY = 'briefly_inspect_org_id';
+const INSPECT_RETURN_KEY = 'briefly_inspect_return_to';
 
 interface OrgDetailResponse {
   id: string;
@@ -213,18 +214,37 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     [pathname, router],
   );
 
-  const inspectOrg = useCallback((orgId: string) => {
+  const inspectOrg = useCallback((orgId: string, returnTo?: string) => {
     writeStoredInspectOrg(orgId);
+    try {
+      if (returnTo && returnTo.startsWith('/admin')) {
+        window.sessionStorage.setItem(INSPECT_RETURN_KEY, returnTo);
+      } else {
+        window.sessionStorage.setItem(INSPECT_RETURN_KEY, '/admin/organizations');
+      }
+    } catch {
+      // ignore storage errors
+    }
     setInspectOrgIdState(orgId);
     setOrganization(null);
     setMember(null);
+    void apiPost(`/superadmin/organizations/${orgId}/inspect`, {}).catch(() => undefined);
   }, []);
 
   const exitInspectOrg = useCallback(() => {
     writeStoredInspectOrg(null);
+    let returnTo = '/admin/organizations';
+    try {
+      const saved = window.sessionStorage.getItem(INSPECT_RETURN_KEY);
+      if (saved && saved.startsWith('/admin')) returnTo = saved;
+      window.sessionStorage.removeItem(INSPECT_RETURN_KEY);
+    } catch {
+      // ignore storage errors
+    }
     setInspectOrgIdState(null);
     setOrganization(null);
     setMember(null);
+    return returnTo;
   }, []);
 
   const permissions = useMemo<readonly string[]>(() => {

@@ -2,16 +2,25 @@
 
 import { ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
-import { type ReactNode } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, type ReactNode } from 'react';
 
 import { AdminShell } from '@/components/layout/AdminShell';
-import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button';
 import { useAuth } from '@/features/auth/useAuth';
 
 export default function AdminConsoleLayout({ children }: { children: ReactNode }) {
   const { user, isSuperadmin, loading } = useAuth();
+  const pathname = usePathname() || '/admin';
+  const router = useRouter();
 
-  if (loading) {
+  useEffect(() => {
+    if (!loading && !user) {
+      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+    }
+  }, [loading, user, pathname, router]);
+
+  if (loading || !user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg-ground)] text-sm text-[var(--text-muted)]">
         Loading Superadmin console…
@@ -19,7 +28,7 @@ export default function AdminConsoleLayout({ children }: { children: ReactNode }
     );
   }
 
-  if (user && !isSuperadmin) {
+  if (!isSuperadmin) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg-ground)] px-4">
         <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 text-center shadow-sm">
@@ -31,8 +40,8 @@ export default function AdminConsoleLayout({ children }: { children: ReactNode }
             Your account ({user.email}) does not have platform superadmin privileges. Contact a platform superadmin to grant access.
           </p>
           <div className="mt-5 flex justify-center">
-            <Link href="/">
-              <Button size="sm">Return to Workspace</Button>
+            <Link href="/" className={buttonVariants({ size: 'sm' })}>
+              Return to Workspace
             </Link>
           </div>
         </div>

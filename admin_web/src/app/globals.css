@@ -4,11 +4,11 @@
 
 /* Briefly AI — Operate-mode neutral palette with restrained blue accent */
 :root {
-  --bg-ground: #f1f3f6;
-  --bg-surface: #f8f9fb;
+  --bg-ground: #f4f4f3;
+  --bg-surface: #f8f8f7;
   --bg-card: #ffffff;
-  --bg-elevated: #f3f5f8;
-  --bg-muted: #e8ecf2;
+  --bg-elevated: #efefee;
+  --bg-muted: #e7e7e5;
   --text-primary: #111827;
   --text-secondary: #374151;
   --text-muted: #525866;
@@ -87,4 +87,68 @@ body {
 .pill {
   background: var(--bg-card);
   border-radius: 9999px;
+}
+
+/* Rounded admin canvas inspired by the supplied dashboard reference. */
+.admin-frame {
+  min-height: 100dvh;
+  gap: 18px;
+  padding: 14px;
+  border: 2px solid #090909;
+  border-radius: 32px;
+  background: #f7f7f6;
+}
+
+.admin-rail {
+  align-self: stretch;
+  margin: 16px 0;
+  border: 0;
+  border-radius: 24px;
+  background: #080808;
+  color: white;
+}
+
+.admin-rail > div:first-child,
+.admin-rail > div:last-child {
+  border-color: rgb(255 255 255 / 13%);
+}
+
+.admin-rail a,
+.admin-rail button {
+  color: #f4f4f4;
+}
+
+.admin-rail nav a[aria-current="page"] {
+  background: #fff;
+  color: #090909;
+}
+
+.admin-rail nav a:hover {
+  background: rgb(255 255 255 / 13%);
+  color: white;
+}
+
+.admin-workspace {
+  min-width: 0;
+  overflow: clip;
+  border-radius: 24px;
+  background: #f7f7f6;
+}
+
+.admin-workspace > header {
+  border: 0;
+  background: #f7f7f6;
+}
+
+@media (max-width: 767px) {
+  .admin-frame {
+    gap: 0;
+    padding: 8px;
+    border-width: 1px;
+    border-radius: 20px;
+  }
+
+  .admin-workspace {
+    border-radius: 14px;
+  }
 }

@@ -41,6 +41,7 @@ export const superadminUpdateOrgSchema = z.object({
   website: z.string().trim().max(200).optional(),
   maxMembers: z.number().int().min(1).max(5000).optional(),
   maxLeads: z.number().int().min(1).max(500000).optional(),
+  transferOwnerUid: z.string().trim().min(1).max(128).optional(),
 });
 
 export const superadminCreateUserSchema = z.object({
@@ -57,6 +58,8 @@ export const superadminManageUserSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('disable') }),
   z.object({ action: z.literal('enable') }),
   z.object({ action: z.literal('verify_email') }),
+  z.object({ action: z.literal('revoke_sessions') }),
+  z.object({ action: z.literal('send_password_reset') }),
   z.object({
     action: z.literal('assign_to_org'),
     organizationId: dcUuidSchema,
@@ -88,6 +91,7 @@ export const superadminUpdateOrgAccessSchema = z.discriminatedUnion('target', [
     target: z.literal('role'),
     role: z.enum(['admin', 'manager', 'sales', 'developer', 'tester', 'designer', 'viewer']),
     permissions: z.array(z.string()).max(64),
+    resetCustomOverrides: z.boolean().optional().default(false),
   }),
   z.object({
     target: z.literal('member'),
@@ -122,6 +126,7 @@ export async function getSuperadminOverview(ctx: AuthContext) {
     aiAnalyses: Array<{ _count: number }>;
     meetings: Array<{ _count: number }>;
     completedMeetings: Array<{ _count: number }>;
+    failedMeetings: Array<{ _count: number }>;
     recentOrgs: Array<{
       id: string;
       name: string;
@@ -160,6 +165,7 @@ export async function getSuperadminOverview(ctx: AuthContext) {
       aiAnalyses { _count }
       meetings { _count }
       completedMeetings: meetings(where: { status: { eq: "completed" } }) { _count }
+      failedMeetings: meetings(where: { status: { eq: "failed" } }) { _count }
       recentOrgs: organizations(orderBy: [{ createdAt: DESC }], limit: 15) {
         id name slug plan status industry maxMembers maxLeads createdAt
         organizationMembers_on_organization { userUid }
@@ -185,6 +191,7 @@ export async function getSuperadminOverview(ctx: AuthContext) {
       projects: counts.projects?.[0]?._count ?? 0,
       meetings: counts.meetings?.[0]?._count ?? 0,
       completedMeetings: counts.completedMeetings?.[0]?._count ?? 0,
+      failedMeetings: counts.failedMeetings?.[0]?._count ?? 0,
       aiAnalyses: counts.aiAnalyses?.[0]?._count ?? 0,
     },
     planCounts: {
@@ -231,6 +238,21 @@ export async function listSuperadminOrganizations(
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
   const offset = Math.max(opts.offset ?? 0, 0);
 
+  const whereParts: string[] = [];
+  const vars: Record<string, unknown> = { limit: limit + 1, offset };
+  const varDecls = ['$limit: Int!', '$offset: Int!'];
+  if (opts.status) {
+    whereParts.push('status: { eq: $status }');
+    vars.status = opts.status;
+    varDecls.push('$status: String!');
+  }
+  if (opts.plan) {
+    whereParts.push('plan: { eq: $plan }');
+    vars.plan = opts.plan;
+    varDecls.push('$plan: String!');
+  }
+  const whereClause = whereParts.length > 0 ? `where: { ${whereParts.join(', ')} }, ` : '';
+
   const res = await gqlRead<{
     organizations: Array<{
       id: string;
@@ -250,22 +272,20 @@ export async function listSuperadminOrganizations(
       meetings_on_organization: Array<{ _count: number }>;
     }>;
   }>(
-    `query ServerSuperadminOrgsPage($limit: Int!, $offset: Int!) {
-      organizations(orderBy: [{ createdAt: DESC }], limit: $limit, offset: $offset) {
+    `query ServerSuperadminOrgsPage(${varDecls.join(', ')}) {
+      organizations(${whereClause}orderBy: [{ createdAt: DESC }], limit: $limit, offset: $offset) {
         id name slug ownerUid plan status industry website maxMembers maxLeads createdAt updatedAt
         organizationMembers_on_organization { userUid }
         leads_on_organization { _count }
         meetings_on_organization { _count }
       }
     }`,
-    { limit: limit + 1, offset },
+    vars,
   );
 
   let rows = res.organizations ?? [];
   const hasMore = rows.length > limit;
   if (hasMore) rows = rows.slice(0, limit);
-  if (opts.status) rows = rows.filter((o) => o.status === opts.status);
-  if (opts.plan) rows = rows.filter((o) => o.plan === opts.plan);
   if (opts.search) {
     const q = opts.search.trim().toLowerCase();
     rows = rows.filter(
@@ -417,22 +437,111 @@ export async function superadminUpdateOrganization(
   input: z.infer<typeof superadminUpdateOrgSchema>,
 ) {
   await requireSuperadmin(ctx);
+  const prevRes = await gqlRead<{
+    organization: {
+      id: string;
+      name: string;
+      ownerUid: string;
+      plan: string;
+      status: string;
+      industry: string;
+      website: string;
+      maxMembers: number;
+      maxLeads: number;
+    } | null;
+  }>(
+    `query ServerLoadOrgBeforeUpdate($id: UUID!) {
+      organization(id: $id) {
+        id name ownerUid plan status industry website maxMembers maxLeads
+      }
+    }`,
+    { id: organizationId },
+  );
+  const prev = prevRes.organization;
+  if (!prev) {
+    throw new ApiError(404, 'NOT_FOUND', 'Organization not found.');
+  }
+
   const vars: Record<string, unknown> = { id: organizationId, updatedByUid: ctx.uid };
-  if (input.name !== undefined) vars.name = input.name;
-  if (input.plan !== undefined) vars.plan = input.plan;
-  if (input.status !== undefined) vars.status = input.status;
-  if (input.industry !== undefined) vars.industry = input.industry;
-  if (input.website !== undefined) vars.website = input.website;
-  if (input.maxMembers !== undefined) vars.maxMembers = input.maxMembers;
-  if (input.maxLeads !== undefined) vars.maxLeads = input.maxLeads;
+  const diffs: string[] = [];
+  if (input.name !== undefined && input.name !== prev.name) {
+    vars.name = input.name;
+    diffs.push(`name: "${prev.name}" -> "${input.name}"`);
+  }
+  if (input.plan !== undefined && input.plan !== prev.plan) {
+    vars.plan = input.plan;
+    diffs.push(`plan: ${prev.plan} -> ${input.plan}`);
+  }
+  if (input.status !== undefined && input.status !== prev.status) {
+    vars.status = input.status;
+    diffs.push(`status: ${prev.status} -> ${input.status}`);
+  }
+  if (input.industry !== undefined && input.industry !== prev.industry) {
+    vars.industry = input.industry;
+    diffs.push(`industry: "${prev.industry}" -> "${input.industry}"`);
+  }
+  if (input.website !== undefined && input.website !== prev.website) {
+    vars.website = input.website;
+    diffs.push(`website updated`);
+  }
+  if (input.maxMembers !== undefined && input.maxMembers !== prev.maxMembers) {
+    vars.maxMembers = input.maxMembers;
+    diffs.push(`maxMembers: ${prev.maxMembers} -> ${input.maxMembers}`);
+  }
+  if (input.maxLeads !== undefined && input.maxLeads !== prev.maxLeads) {
+    vars.maxLeads = input.maxLeads;
+    diffs.push(`maxLeads: ${prev.maxLeads} -> ${input.maxLeads}`);
+  }
+
+  if (input.transferOwnerUid && input.transferOwnerUid !== prev.ownerUid) {
+    const newOwner = await resolveTargetUserProfile(input.transferOwnerUid);
+    await ensureUserProfileRow(input.transferOwnerUid, {
+      email: newOwner.email,
+      name: newOwner.name,
+    });
+    vars.ownerUid = input.transferOwnerUid;
+    diffs.push(`owner transferred to ${newOwner.email || input.transferOwnerUid}`);
+    const ownerPerms = ALL_PERMISSIONS.map((permission) => ({
+      organizationId,
+      userUid: input.transferOwnerUid!,
+      permission,
+      allowed: true,
+    }));
+    await gqlWrite(
+      `mutation ServerSuperadminTransferOwnerTx(
+        $orgId: UUID!
+        $prevOwnerUid: String!
+        $newOwnerUid: String!
+        $ownerPerms: [OrganizationMemberPermission_Data!]!
+      ) @transaction {
+        organizationMember_update(
+          key: { organizationId: $orgId, userUid: $prevOwnerUid }
+          data: { role: "admin", updatedAt_expr: "request.time" }
+        )
+        organizationMember_upsert(
+          data: { organizationId: $orgId, userUid: $newOwnerUid, role: "owner", status: "active" }
+        )
+        organizationMemberPermission_deleteMany(
+          where: { organizationId: $orgId, userUid: $newOwnerUid }
+        )
+        organizationMemberPermission_insertMany(data: $ownerPerms)
+      }`,
+      {
+        orgId: organizationId,
+        prevOwnerUid: prev.ownerUid,
+        newOwnerUid: input.transferOwnerUid,
+        ownerPerms,
+      },
+    );
+  }
 
   await gqlWrite(
     `mutation ServerSuperadminUpdateOrg(
-      $id: UUID! $name: String $plan: String $status: String $industry: String
+      $id: UUID! $name: String $ownerUid: String $plan: String $status: String $industry: String
       $website: String $maxMembers: Int $maxLeads: Int $updatedByUid: String!
     ) {
       organization_update(id: $id, data: {
-        name: $name plan: $plan status: $status industry: $industry
+        name: $name ownerUid: $ownerUid plan: $plan status: $status industry: $industry
         website: $website maxMembers: $maxMembers maxLeads: $maxLeads
         updatedByUid: $updatedByUid updatedAt_expr: "request.time"
       })
@@ -440,12 +549,24 @@ export async function superadminUpdateOrganization(
     vars,
   );
 
+  const action =
+    input.status && input.status !== prev.status
+      ? input.status === 'suspended'
+        ? 'organization.suspended'
+        : 'organization.reactivated'
+      : input.transferOwnerUid && input.transferOwnerUid !== prev.ownerUid
+        ? 'organization.ownership_transferred'
+        : 'organization.updated';
+
   await recordActivity(organizationId, {
-    action: 'organization.updated',
+    action,
     entityType: 'organization',
     entityId: organizationId,
     actorUid: ctx.uid,
-    summary: `Superadmin updated organization settings`,
+    summary:
+      diffs.length > 0
+        ? `Superadmin updated "${prev.name}": ${diffs.join(', ')}`
+        : `Superadmin saved settings for "${prev.name}"`,
   });
   await syncOrganizationArchive(organizationId);
   return { updated: true, organizationId };
@@ -727,6 +848,33 @@ async function assignUserToOrganizationInternal(
   }
 }
 
+async function resolveAuditOrgIdForUser(targetUid: string, actorUid: string): Promise<string | null> {
+  const res = await gqlRead<{
+    targetMemberships: Array<{ organizationId: string }>;
+    actorMemberships: Array<{ organizationId: string }>;
+    fallbackOrg: Array<{ id: string }>;
+  }>(
+    `query ServerResolveAuditOrg($targetUid: String!, $actorUid: String!) {
+      targetMemberships: organizationMembers(where: { userUid: { eq: $targetUid } }, limit: 1) {
+        organizationId
+      }
+      actorMemberships: organizationMembers(where: { userUid: { eq: $actorUid } }, limit: 1) {
+        organizationId
+      }
+      fallbackOrg: organizations(orderBy: [{ createdAt: DESC }], limit: 1) {
+        id
+      }
+    }`,
+    { targetUid, actorUid },
+  ).catch(() => null);
+  return (
+    res?.targetMemberships?.[0]?.organizationId ??
+    res?.actorMemberships?.[0]?.organizationId ??
+    res?.fallbackOrg?.[0]?.id ??
+    null
+  );
+}
+
 export async function superadminCreateUser(
   ctx: AuthContext,
   input: z.infer<typeof superadminCreateUserSchema>,
@@ -747,6 +895,17 @@ export async function superadminCreateUser(
   if (input.organizationId) {
     const role = isOrgRole(input.role) && input.role !== 'owner' ? input.role : 'sales';
     await assignUserToOrganizationInternal(ctx, userRecord.uid, input.organizationId, role, 'active');
+  }
+
+  const auditOrgId = input.organizationId ?? (await resolveAuditOrgIdForUser(userRecord.uid, ctx.uid));
+  if (auditOrgId) {
+    await recordActivity(auditOrgId, {
+      action: 'user.created',
+      entityType: 'member',
+      entityId: userRecord.uid,
+      actorUid: ctx.uid,
+      summary: `Superadmin created platform user ${userRecord.email || input.email}${input.organizationId ? ` (${input.role})` : ''}`,
+    }).catch(() => undefined);
   }
 
   return { uid: userRecord.uid, email: userRecord.email || input.email };
@@ -786,6 +945,16 @@ export async function superadminManageUser(
       }`,
       { uid: targetUid, isPlatformAdmin: grant },
     );
+    const auditOrgId = await resolveAuditOrgIdForUser(targetUid, ctx.uid);
+    if (auditOrgId) {
+      await recordActivity(auditOrgId, {
+        action: grant ? 'superadmin.granted' : 'superadmin.revoked',
+        entityType: 'member',
+        entityId: targetUid,
+        actorUid: ctx.uid,
+        summary: `Superadmin ${grant ? 'granted' : 'revoked'} platform superadmin privileges for ${target.email || target.name}`,
+      }).catch(() => undefined);
+    }
     return { uid: targetUid, isSuperadmin: grant };
   }
 
@@ -804,6 +973,16 @@ export async function superadminManageUser(
       }`,
       { uid: targetUid, status: disabled ? 'disabled' : 'active' },
     );
+    const auditOrgId = await resolveAuditOrgIdForUser(targetUid, ctx.uid);
+    if (auditOrgId) {
+      await recordActivity(auditOrgId, {
+        action: disabled ? 'user.disabled' : 'user.enabled',
+        entityType: 'member',
+        entityId: targetUid,
+        actorUid: ctx.uid,
+        summary: `Superadmin ${disabled ? 'disabled' : 're-enabled'} account ${target.email || target.name}`,
+      }).catch(() => undefined);
+    }
     return { uid: targetUid, disabled };
   }
 
@@ -812,7 +991,53 @@ export async function superadminManageUser(
       throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'Email verification requires Firebase Admin service account credentials.');
     }
     await adminAuth.updateUser(targetUid, { emailVerified: true });
+    const auditOrgId = await resolveAuditOrgIdForUser(targetUid, ctx.uid);
+    if (auditOrgId) {
+      await recordActivity(auditOrgId, {
+        action: 'user.email_verified',
+        entityType: 'member',
+        entityId: targetUid,
+        actorUid: ctx.uid,
+        summary: `Superadmin marked email verified for ${target.email || target.name}`,
+      }).catch(() => undefined);
+    }
     return { uid: targetUid, emailVerified: true };
+  }
+
+  if (input.action === 'revoke_sessions') {
+    if (!target.fromAuth) {
+      throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'Session revocation requires Firebase Admin service account credentials.');
+    }
+    await adminAuth.revokeRefreshTokens(targetUid);
+    const auditOrgId = await resolveAuditOrgIdForUser(targetUid, ctx.uid);
+    if (auditOrgId) {
+      await recordActivity(auditOrgId, {
+        action: 'user.sessions_revoked',
+        entityType: 'member',
+        entityId: targetUid,
+        actorUid: ctx.uid,
+        summary: `Superadmin revoked all active sessions for ${target.email || target.name}`,
+      }).catch(() => undefined);
+    }
+    return { uid: targetUid, sessionsRevoked: true };
+  }
+
+  if (input.action === 'send_password_reset') {
+    if (!target.fromAuth || !target.email) {
+      throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'Password reset link requires Firebase Admin service account credentials and a valid email.');
+    }
+    const resetLink = await adminAuth.generatePasswordResetLink(target.email);
+    const auditOrgId = await resolveAuditOrgIdForUser(targetUid, ctx.uid);
+    if (auditOrgId) {
+      await recordActivity(auditOrgId, {
+        action: 'user.password_reset_generated',
+        entityType: 'member',
+        entityId: targetUid,
+        actorUid: ctx.uid,
+        summary: `Superadmin generated password reset link for ${target.email}`,
+      }).catch(() => undefined);
+    }
+    return { uid: targetUid, resetLink };
   }
 
   if (input.action === 'set_member_permissions') {
@@ -859,6 +1084,16 @@ export async function superadminManageUser(
 
   if (input.action === 'assign_to_org' || input.action === 'update_org_role') {
     await assignUserToOrganizationInternal(ctx, targetUid, input.organizationId, input.role, 'active');
+    await recordActivity(input.organizationId, {
+      action: input.action === 'assign_to_org' ? 'member.assigned' : 'member.role_updated',
+      entityType: 'member',
+      entityId: targetUid,
+      actorUid: ctx.uid,
+      summary:
+        input.action === 'assign_to_org'
+          ? `Superadmin assigned ${target.email || target.name} as ${input.role}`
+          : `Superadmin changed ${target.email || target.name}'s role to ${input.role}`,
+    }).catch(() => undefined);
     return { uid: targetUid, organizationId: input.organizationId, role: input.role };
   }
 
@@ -934,6 +1169,13 @@ export async function superadminManageUser(
         { orgId: input.organizationId, uid: targetUid, status: input.status },
       );
     }
+    await recordActivity(input.organizationId, {
+      action: 'member.status_updated',
+      entityType: 'member',
+      entityId: targetUid,
+      actorUid: ctx.uid,
+      summary: `Superadmin set ${target.email || target.name}'s membership status to ${input.status}`,
+    }).catch(() => undefined);
     return { uid: targetUid, organizationId: input.organizationId, status: input.status };
   }
 
@@ -958,6 +1200,13 @@ export async function superadminManageUser(
       actorUid: ctx.uid,
     },
   );
+  await recordActivity(input.organizationId, {
+    action: 'member.removed',
+    entityType: 'member',
+    entityId: targetUid,
+    actorUid: ctx.uid,
+    summary: `Superadmin removed ${target.email || target.name} from organization`,
+  }).catch(() => undefined);
   return { uid: targetUid, organizationId: input.organizationId, removed: true };
 }
 
@@ -969,11 +1218,26 @@ export async function listSuperadminMeetings(
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
   const offset = Math.max(opts.offset ?? 0, 0);
 
+  const whereParts: string[] = [];
+  const vars: Record<string, unknown> = { limit: limit + 1, offset };
+  const varDecls = ['$limit: Int!', '$offset: Int!'];
+  if (opts.organizationId) {
+    whereParts.push('organizationId: { eq: $organizationId }');
+    vars.organizationId = opts.organizationId;
+    varDecls.push('$organizationId: UUID!');
+  }
+  if (opts.status) {
+    whereParts.push('status: { eq: $status }');
+    vars.status = opts.status;
+    varDecls.push('$status: String!');
+  }
+  const whereClause = whereParts.length > 0 ? `where: { ${whereParts.join(', ')} }, ` : '';
+
   const res = await gqlRead<{
     meetings: Array<RawMeetingRow & { organization: { name: string } | null }>;
   }>(
-    `query ServerSuperadminMeetingsPage($limit: Int!, $offset: Int!) {
-      meetings(orderBy: [{ createdAt: DESC }], limit: $limit, offset: $offset) {
+    `query ServerSuperadminMeetingsPage(${varDecls.join(', ')}) {
+      meetings(${whereClause}orderBy: [{ createdAt: DESC }], limit: $limit, offset: $offset) {
         id
         organizationId
         organization { name }
@@ -1011,14 +1275,12 @@ export async function listSuperadminMeetings(
         }
       }
     }`,
-    { limit: limit + 1, offset },
+    vars,
   );
 
   let rows = res.meetings ?? [];
   const hasMore = rows.length > limit;
   if (hasMore) rows = rows.slice(0, limit);
-  if (opts.organizationId) rows = rows.filter((m) => m.organizationId === opts.organizationId);
-  if (opts.status) rows = rows.filter((m) => m.status === opts.status);
 
   return {
     items: rows.map((m) => ({
@@ -1093,8 +1355,23 @@ export async function getSuperadminOrgAccess(ctx: AuthContext, organizationId: s
     permsByUid.set(row.userUid, list);
   }
 
+  const samePermSet = (a: string[], b: string[]) => {
+    if (a.length !== b.length) return false;
+    const sa = [...a].sort();
+    const sb = [...b].sort();
+    return sa.every((v, idx) => v === sb[idx]);
+  };
+
   const members = (res.organizationMembers ?? []).map((m) => {
     const customRows = permsByUid.get(m.userUid) ?? [];
+    const roleTemplate =
+      m.role === 'owner'
+        ? [...ALL_PERMISSIONS]
+        : resolveEffectivePermissions({
+            role: m.role,
+            status: 'active',
+            orgRoleOverrides: overrides,
+          });
     const effective =
       m.role === 'owner'
         ? [...ALL_PERMISSIONS]
@@ -1105,6 +1382,8 @@ export async function getSuperadminOrgAccess(ctx: AuthContext, organizationId: s
               status: m.status,
               orgRoleOverrides: overrides,
             });
+    const hasCustomOverride =
+      m.role !== 'owner' && m.status === 'active' && customRows.length > 0 && !samePermSet(effective, roleTemplate);
     return {
       uid: m.userUid,
       name: m.user?.name || m.user?.email?.split('@')[0] || 'User',
@@ -1113,6 +1392,7 @@ export async function getSuperadminOrgAccess(ctx: AuthContext, organizationId: s
       role: m.role,
       status: m.status,
       permissions: effective,
+      hasCustomOverride,
     };
   });
 
@@ -1152,19 +1432,63 @@ export async function updateSuperadminOrgAccess(
   }));
 
   const membersRes = await gqlRead<{
+    organization: {
+      organizationRolePermissions_on_organization: RawRolePermRow[];
+    } | null;
     organizationMembers: Array<{ userUid: string; status: string }>;
+    organizationMemberPermissions: Array<{ userUid: string; permission: string; allowed: boolean }>;
   }>(
     `query ServerSuperadminRoleMembers($orgId: UUID!, $role: String!) {
+      organization(id: $orgId) {
+        organizationRolePermissions_on_organization { role permission allowed }
+      }
       organizationMembers(where: { organizationId: { eq: $orgId }, role: { eq: $role } }) {
         userUid status
+      }
+      organizationMemberPermissions(where: { organizationId: { eq: $orgId } }) {
+        userUid permission allowed
       }
     }`,
     { orgId: organizationId, role: input.role },
   );
 
+  const prevOverrides = roleRowsToOverrideMap(
+    membersRes.organization?.organizationRolePermissions_on_organization ?? [],
+  );
+  const prevRolePerms = resolveEffectivePermissions({
+    role: input.role,
+    status: 'active',
+    orgRoleOverrides: prevOverrides,
+  });
+  const permsByUid = new Map<string, Array<{ permission: string; allowed: boolean }>>();
+  for (const row of membersRes.organizationMemberPermissions ?? []) {
+    const list = permsByUid.get(row.userUid) ?? [];
+    list.push({ permission: row.permission, allowed: row.allowed });
+    permsByUid.set(row.userUid, list);
+  }
+  const samePermSet = (a: string[], b: string[]) => {
+    if (a.length !== b.length) return false;
+    const sa = [...a].sort();
+    const sb = [...b].sort();
+    return sa.every((v, idx) => v === sb[idx]);
+  };
+
   const activeUids = (membersRes.organizationMembers ?? [])
     .filter((m) => m.status === 'active')
     .map((m) => m.userUid);
+
+  const uidsToUpdate: string[] = [];
+  let preservedCustomOverrides = 0;
+  for (const uid of activeUids) {
+    const rows = permsByUid.get(uid) ?? [];
+    const hasCustomOverride =
+      rows.length > 0 && !samePermSet(memberRowsToPermissions(rows), prevRolePerms);
+    if (hasCustomOverride && !input.resetCustomOverrides) {
+      preservedCustomOverrides += 1;
+    } else {
+      uidsToUpdate.push(uid);
+    }
+  }
 
   if (roleRows.length > 0) {
     await gqlWrite(
@@ -1191,8 +1515,8 @@ export async function updateSuperadminOrgAccess(
     );
   }
 
-  // Propagate updated role template to active members of that role
-  for (const uid of activeUids) {
+  // Propagate updated role template to active members (preserving custom overrides unless resetCustomOverrides is true)
+  for (const uid of uidsToUpdate) {
     const memberRows = clean.map((permission) => ({
       organizationId,
       userUid: uid,
@@ -1230,18 +1554,36 @@ export async function updateSuperadminOrgAccess(
     entityType: 'role',
     entityId: input.role,
     actorUid: ctx.uid,
-    summary: `Superadmin updated "${input.role}" role permissions (${clean.length} enabled)`,
+    summary: `Superadmin updated "${input.role}" role permissions (${clean.length} enabled, ${uidsToUpdate.length} members synced${preservedCustomOverrides > 0 ? `, ${preservedCustomOverrides} custom overrides preserved` : ''})`,
   }).catch(() => undefined);
 
-  return { organizationId, role: input.role, permissions: clean, updatedMembers: activeUids.length };
+  return {
+    organizationId,
+    role: input.role,
+    permissions: clean,
+    updatedMembers: uidsToUpdate.length,
+    preservedCustomOverrides,
+  };
 }
 
 export async function listSuperadminActivity(
   ctx: AuthContext,
-  opts: { limit?: number; organizationId?: string; search?: string } = {},
+  opts: { limit?: number; offset?: number; organizationId?: string; action?: string; search?: string } = {},
 ) {
   await requireSuperadmin(ctx);
   const limit = Math.min(Math.max(opts.limit ?? 100, 1), 300);
+  const offset = Math.max(opts.offset ?? 0, 0);
+
+  const whereParts: string[] = [];
+  const vars: Record<string, unknown> = { limit: limit + 1, offset };
+  const varDecls = ['$limit: Int!', '$offset: Int!'];
+  if (opts.organizationId) {
+    whereParts.push('organizationId: { eq: $organizationId }');
+    vars.organizationId = opts.organizationId;
+    varDecls.push('$organizationId: UUID!');
+  }
+  const whereClause = whereParts.length > 0 ? `where: { ${whereParts.join(', ')} }, ` : '';
+
   const res = await gqlRead<{
     activityLogs: Array<{
       id: string;
@@ -1256,8 +1598,8 @@ export async function listSuperadminActivity(
       createdAt: string;
     }>;
   }>(
-    `query ServerSuperadminActivity($limit: Int!) {
-      activityLogs(orderBy: [{ createdAt: DESC }], limit: $limit) {
+    `query ServerSuperadminActivity(${varDecls.join(', ')}) {
+      activityLogs(${whereClause}orderBy: [{ createdAt: DESC }], limit: $limit, offset: $offset) {
         id organizationId
         organization { name }
         action entityType entityId summary actorUid
@@ -1265,10 +1607,14 @@ export async function listSuperadminActivity(
         createdAt
       }
     }`,
-    { limit },
+    vars,
   );
 
-  let items = (res.activityLogs ?? []).map((row) => ({
+  let rows = res.activityLogs ?? [];
+  const hasMore = rows.length > limit;
+  if (hasMore) rows = rows.slice(0, limit);
+
+  let items = rows.map((row) => ({
     id: row.id,
     organizationId: row.organizationId,
     organizationName: row.organization?.name ?? 'Organization',
@@ -1281,8 +1627,9 @@ export async function listSuperadminActivity(
     createdAt: row.createdAt,
   }));
 
-  if (opts.organizationId) {
-    items = items.filter((i) => i.organizationId === opts.organizationId);
+  if (opts.action?.trim()) {
+    const prefix = opts.action.trim().toLowerCase();
+    items = items.filter((i) => i.action.toLowerCase().startsWith(prefix));
   }
   if (opts.search?.trim()) {
     const q = opts.search.trim().toLowerCase();
@@ -1295,5 +1642,17 @@ export async function listSuperadminActivity(
     );
   }
 
-  return { items };
+  return { items, nextCursor: hasMore ? String(offset + limit) : null };
+}
+
+export async function superadminLogInspection(ctx: AuthContext, organizationId: string) {
+  await requireSuperadmin(ctx);
+  await recordActivity(organizationId, {
+    action: 'inspection.started',
+    entityType: 'organization',
+    entityId: organizationId,
+    actorUid: ctx.uid,
+    summary: `Superadmin ${ctx.email || ctx.name} entered workspace inspection mode`,
+  }).catch(() => undefined);
+  return { logged: true, organizationId };
 }

@@ -40,7 +40,7 @@ import { Modal } from '@/components/ui/modal';
 import { useAuth } from '@/features/auth/useAuth';
 import { NoOrganizationView } from '@/features/organizations/NoOrganizationView';
 import { useOrg } from '@/features/organizations/useOrg';
-import { prefetchApiGet } from '@/lib/api/client';
+import { apiGet, prefetchApiGet } from '@/lib/api/client';
 import { brieflyApi } from '@/lib/briefly/api';
 import { formatDate } from '@/lib/formatters';
 import { ROLE_LABELS, type AppPermission } from '@/lib/permissions';
@@ -53,7 +53,7 @@ interface NavItem {
   icon: typeof LayoutGrid;
   permission?: AppPermission;
   end?: boolean;
-  group: 'workspace' | 'admin' | 'platform';
+  group: 'workspace' | 'admin' | 'tenants' | 'governance';
 }
 
 const WORKSPACE_NAV: NavItem[] = [
@@ -70,13 +70,12 @@ const WORKSPACE_NAV: NavItem[] = [
 ];
 
 const SUPERADMIN_NAV: NavItem[] = [
-  { to: '/admin', label: 'Platform Overview', icon: Globe2, end: true, group: 'platform' },
-  { to: '/admin/organizations', label: 'Organizations', icon: Building2, group: 'platform' },
-  { to: '/admin/users', label: 'People & Admins', icon: Users, group: 'platform' },
-  { to: '/admin/access', label: 'Access & Permissions', icon: Shield, group: 'platform' },
-  { to: '/admin/recordings', label: 'Recordings', icon: AudioLines, group: 'platform' },
-  { to: '/admin/activity', label: 'Audit Activity', icon: Activity, group: 'platform' },
-  { to: '/admin/settings', label: 'AI Settings', icon: Bot, group: 'platform' },
+  { to: '/admin', label: 'Platform Overview', icon: Globe2, end: true, group: 'tenants' },
+  { to: '/admin/organizations', label: 'Organizations', icon: Building2, group: 'tenants' },
+  { to: '/admin/users', label: 'People & Admins', icon: Users, group: 'tenants' },
+  { to: '/admin/access', label: 'Access & Permissions', icon: Shield, group: 'governance' },
+  { to: '/admin/recordings', label: 'Recordings', icon: AudioLines, group: 'governance' },
+  { to: '/admin/activity', label: 'Audit Activity', icon: Activity, group: 'governance' },
 ];
 
 type NotificationItem = Awaited<ReturnType<typeof brieflyApi.notifications>>['items'][number];
@@ -102,11 +101,16 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() || '/';
   const router = useRouter();
 
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<null | 'org' | 'notifications' | 'profile'>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
+  const [activeCmdIndex, setActiveCmdIndex] = useState(0);
+  const [cmdEntities, setCmdEntities] = useState<
+    Array<{ id: string; to: string; label: string; meta: string; kind: 'org' | 'user' }>
+  >([]);
+  const [cmdSearching, setCmdSearching] = useState(false);
 
   const [unread, setUnread] = useState(0);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -211,7 +215,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
   );
   const workspaceItems = useMemo(() => navItems.filter((i) => i.group === 'workspace'), [navItems]);
   const adminItems = useMemo(() => navItems.filter((i) => i.group === 'admin'), [navItems]);
-  const platformItems = useMemo(() => navItems.filter((i) => i.group === 'platform'), [navItems]);
+  const tenantItems = useMemo(() => navItems.filter((i) => i.group === 'tenants'), [navItems]);
+  const governanceItems = useMemo(() => navItems.filter((i) => i.group === 'governance'), [navItems]);
 
   const activeNavTo = useMemo(() => navItems.find((i) => isActive(pathname, i))?.to ?? null, [navItems, pathname]);
 
@@ -273,17 +278,76 @@ export function AdminShell({ children }: { children: ReactNode }) {
     [activeOrgId],
   );
 
+  // Live entity search (Organizations & Users) inside Cmd+K when in Superadmin mode
+  useEffect(() => {
+    const trimmed = cmdQuery.trim();
+    if (!cmdOpen || !inSuperadminMode || trimmed.length < 2) {
+      setCmdEntities([]);
+      setCmdSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setCmdSearching(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const [orgsRes, usersRes] = await Promise.all([
+          apiGet<{ items: Array<{ id: string; name: string; slug: string; plan: string }> }>(
+            `/superadmin/organizations?q=${encodeURIComponent(trimmed)}&limit=5`,
+          ).catch(() => ({ items: [] })),
+          apiGet<{ items: Array<{ uid: string; displayName?: string | null; email?: string | null }> }>(
+            `/superadmin/users?q=${encodeURIComponent(trimmed)}&limit=5`,
+          ).catch(() => ({ items: [] })),
+        ]);
+        if (cancelled) return;
+        const orgResults = (orgsRes.items ?? []).map((o) => ({
+          id: `org:${o.id}`,
+          to: `/admin/organizations?q=${encodeURIComponent(o.name)}`,
+          label: o.name,
+          meta: `Organization · ${o.plan}`,
+          kind: 'org' as const,
+        }));
+        const userResults = (usersRes.items ?? []).map((u) => ({
+          id: `user:${u.uid}`,
+          to: `/admin/users?q=${encodeURIComponent(u.email || u.displayName || u.uid)}`,
+          label: u.displayName || u.email || u.uid,
+          meta: u.email ? `User · ${u.email}` : 'User',
+          kind: 'user' as const,
+        }));
+        setCmdEntities([...orgResults, ...userResults]);
+      } finally {
+        if (!cancelled) setCmdSearching(false);
+      }
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [cmdOpen, cmdQuery, inSuperadminMode]);
+
   const filteredCmdItems = useMemo(() => {
     const q = cmdQuery.trim().toLowerCase();
     const extra = inSuperadminMode
-      ? [{ to: '/', label: 'Switch to Organization Workspace', icon: Building2 }]
+      ? [{ id: 'switch:workspace', to: '/', label: 'Switch to Organization Workspace', icon: Building2, meta: '/' }]
       : isSuperadmin
-        ? [{ to: '/admin', label: 'Switch to Superadmin Console', icon: Globe2 }]
+        ? [{ id: 'switch:admin', to: '/admin', label: 'Switch to Superadmin Console', icon: Globe2, meta: '/admin' }]
         : [];
-    const all = [...navItems.map((n) => ({ to: n.to, label: n.label, icon: n.icon })), ...extra];
-    if (!q) return all;
-    return all.filter((i) => i.label.toLowerCase().includes(q) || i.to.toLowerCase().includes(q));
-  }, [cmdQuery, navItems, inSuperadminMode, isSuperadmin]);
+    const routes = [...navItems.map((n) => ({ id: `nav:${n.to}`, to: n.to, label: n.label, icon: n.icon, meta: n.to })), ...extra];
+    const matchedRoutes = !q
+      ? routes
+      : routes.filter((i) => i.label.toLowerCase().includes(q) || i.to.toLowerCase().includes(q));
+    const entityItems = cmdEntities.map((e) => ({
+      id: e.id,
+      to: e.to,
+      label: e.label,
+      icon: e.kind === 'org' ? Building2 : Users,
+      meta: e.meta,
+    }));
+    return [...matchedRoutes, ...entityItems];
+  }, [cmdQuery, navItems, inSuperadminMode, isSuperadmin, cmdEntities]);
+
+  useEffect(() => {
+    setActiveCmdIndex(0);
+  }, [cmdQuery, cmdOpen, cmdEntities.length]);
 
   if (authLoading || (!user && typeof window !== 'undefined')) {
     return (
@@ -378,7 +442,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-screen w-full bg-[var(--bg-ground)] text-[var(--text-primary)]">
+    <div className="admin-frame flex min-h-screen w-full bg-[var(--bg-ground)] text-[var(--text-primary)]">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-[#2563eb] focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
@@ -390,8 +454,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
       <aside
         aria-label="Primary navigation"
         className={cn(
-          'hidden shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-card)] transition-[width] duration-150 md:flex',
-          collapsed ? 'w-[68px]' : 'w-[232px]',
+          'admin-rail hidden shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-card)] transition-[width] duration-150 md:flex',
+          collapsed ? 'w-[88px]' : 'w-[232px]',
         )}
       >
         <div className={cn('flex h-15 items-center border-b border-[var(--border-subtle)] px-3', collapsed ? 'justify-center' : 'justify-between')}>
@@ -437,7 +501,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
             }}
           />
           {inSuperadminMode ? (
-            renderNavGroup('Platform', platformItems, !collapsed, true)
+            <>
+              {renderNavGroup('Tenants', tenantItems, !collapsed, true)}
+              {renderNavGroup('Governance', governanceItems, !collapsed, true)}
+            </>
           ) : (
             <>
               {renderNavGroup('Workspace', workspaceItems, !collapsed, true)}
@@ -525,7 +592,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </div>
             <nav className="flex-1 space-y-3 overflow-y-auto px-3 py-4">
               {inSuperadminMode ? (
-                renderNavGroup('Platform', platformItems, true)
+                <>
+                  {renderNavGroup('Tenants', tenantItems, true)}
+                  {renderNavGroup('Governance', governanceItems, true)}
+                </>
               ) : (
                 <>
                   {renderNavGroup('Workspace', workspaceItems, true)}
@@ -557,7 +627,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       )}
 
       {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="admin-workspace flex min-w-0 flex-1 flex-col">
         {/* Top Header */}
         <header
           ref={headerControlsRef}
@@ -660,10 +730,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="hidden sm:inline-flex"
                   onClick={() => router.push('/')}
                 >
-                  Back to Workspace
+                  <span className="sm:hidden">Workspace</span>
+                  <span className="hidden sm:inline">Back to Workspace</span>
                 </Button>
               </div>
             ) : null}
@@ -728,6 +798,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                         <button
                           key={n.id}
                           type="button"
+                          role="menuitem"
                           onClick={() => void handleNotificationClick(n)}
                           className="flex w-full cursor-pointer items-start gap-2.5 rounded-xl px-2.5 py-2 text-left hover:bg-[var(--bg-elevated)]"
                         >
@@ -804,12 +875,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
                       role="menuitem"
                       onClick={() => {
                         setOpenDropdown(null);
-                        router.push(inSuperadminMode ? '/admin/settings' : '/ai-settings');
+                        router.push('/ai-settings');
                       }}
                       className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] hover:bg-[var(--bg-elevated)]"
                     >
                       <Bot className="h-4 w-4 text-[var(--text-muted)]" />
-                      AI Settings
+                      Personal AI Settings
                     </button>
                     <button
                       type="button"
@@ -836,21 +907,24 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main id="main-content" className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6 sm:py-6">
+        <main id="main-content" className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-5 sm:px-6 sm:py-6">
           {isInspectingAsSuperadmin && !inSuperadminMode && organization && (
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2563eb]/25 bg-[#eff6ff] px-4 py-3 text-xs dark:border-[#3b82f6]/30 dark:bg-[#172554]/60">
-              <div className="flex items-center gap-2 font-medium">
-                <Badge tone="brand">Superadmin inspection</Badge>
+            <div
+              role="status"
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-50 px-4 py-3 text-xs text-amber-950 dark:border-amber-400/35 dark:bg-amber-950/40 dark:text-amber-100"
+            >
+              <div className="flex flex-wrap items-center gap-2 font-medium">
+                <Badge tone="warning">Superadmin inspection</Badge>
                 <span>
-                  Viewing organization <strong>{organization.name}</strong>
+                  Viewing organization <strong>{organization.name}</strong> — actions taken here modify live tenant data.
                 </span>
               </div>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  exitInspectOrg();
-                  router.push('/admin/organizations');
+                  const returnTo = exitInspectOrg();
+                  router.push(returnTo);
                 }}
               >
                 Exit inspection
@@ -866,42 +940,70 @@ export function AdminShell({ children }: { children: ReactNode }) {
         open={cmdOpen}
         onClose={() => setCmdOpen(false)}
         title="Quick jump"
-        subtitle="Navigate directly to any workspace view."
+        subtitle={
+          inSuperadminMode
+            ? 'Jump to any superadmin route, organization, or user.'
+            : 'Navigate directly to any workspace view.'
+        }
         maxWidth="max-w-md"
       >
         <div className="space-y-3">
           <Input
             autoFocus
-            placeholder="Type a destination (e.g. Projects, Leads, Team)…"
+            aria-label="Quick jump search"
+            placeholder={
+              inSuperadminMode
+                ? 'Search routes, organizations, or users…'
+                : 'Type a destination (e.g. Projects, Leads, Team)…'
+            }
             value={cmdQuery}
             onChange={(e) => setCmdQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && filteredCmdItems[0]) {
-                router.push(filteredCmdItems[0].to);
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setActiveCmdIndex((idx) => (filteredCmdItems.length ? (idx + 1) % filteredCmdItems.length : 0));
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setActiveCmdIndex((idx) =>
+                  filteredCmdItems.length ? (idx - 1 + filteredCmdItems.length) % filteredCmdItems.length : 0,
+                );
+              } else if (e.key === 'Enter' && filteredCmdItems[activeCmdIndex]) {
+                e.preventDefault();
+                router.push(filteredCmdItems[activeCmdIndex].to);
                 setCmdOpen(false);
               }
             }}
           />
-          <div className="max-h-72 space-y-1 overflow-y-auto">
-            {filteredCmdItems.map((item) => {
+          <div role="listbox" aria-label="Quick jump destinations" className="max-h-72 space-y-1 overflow-y-auto">
+            {filteredCmdItems.map((item, idx) => {
               const Icon = item.icon;
+              const isSelected = idx === activeCmdIndex;
               return (
                 <button
-                  key={item.to}
+                  key={item.id}
                   type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onMouseEnter={() => setActiveCmdIndex(idx)}
                   onClick={() => {
                     router.push(item.to);
                     setCmdOpen(false);
                   }}
-                  className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-left text-sm hover:bg-[var(--bg-elevated)]"
+                  className={cn(
+                    'flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition-colors',
+                    isSelected ? 'bg-[var(--bg-elevated)]' : 'hover:bg-[var(--bg-elevated)]',
+                  )}
                 >
-                  <Icon className="h-4 w-4 text-[var(--text-muted)]" />
-                  <span className="flex-1 font-medium text-[var(--text-primary)]">{item.label}</span>
-                  <span className="font-mono text-[11px] text-[var(--text-muted)]">{item.to}</span>
+                  <Icon className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                  <span className="min-w-0 flex-1 truncate font-medium text-[var(--text-primary)]">{item.label}</span>
+                  <span className="shrink-0 font-mono text-[11px] text-[var(--text-muted)]">{item.meta}</span>
                 </button>
               );
             })}
-            {filteredCmdItems.length === 0 && (
+            {cmdSearching && (
+              <div className="py-2 text-center text-xs text-[var(--text-muted)]">Searching organizations &amp; users…</div>
+            )}
+            {filteredCmdItems.length === 0 && !cmdSearching && (
               <div className="py-6 text-center text-xs text-[var(--text-muted)]">No matching destinations.</div>
             )}
           </div>
