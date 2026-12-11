@@ -314,7 +314,7 @@ export async function inviteMember(
     summary: `${ctx.name} invited ${email} as ${input.role}`,
   });
 
-  await syncTeamArchive(organizationId);
+  void syncTeamArchive(organizationId).catch(() => undefined);
   const inviteeUid = await findUidByEmail(email);
   if (inviteeUid) {
     scheduleRealtimeSignal({

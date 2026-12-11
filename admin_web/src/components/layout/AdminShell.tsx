@@ -15,6 +15,7 @@ import {
   Globe2,
   LayoutGrid,
   LogOut,
+  Mail,
   Menu,
   Mic,
   Moon,
@@ -38,10 +39,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { LiquidNavIndicator } from '@/components/layout/LiquidNavIndicator';
 import { Modal } from '@/components/ui/modal';
+import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
 import { NoOrganizationView } from '@/features/organizations/NoOrganizationView';
 import { useOrg } from '@/features/organizations/useOrg';
-import { apiGet, prefetchApiGet } from '@/lib/api/client';
+import { apiGet, apiPost, prefetchApiGet } from '@/lib/api/client';
+import { getMeCached, invalidateMeCache, type MePayload } from '@/lib/api/meCache';
 import { brieflyApi } from '@/lib/briefly/api';
 import { formatDate } from '@/lib/formatters';
 import { ROLE_LABELS, type AppPermission } from '@/lib/permissions';
@@ -99,6 +102,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     loading: orgLoading,
   } = useOrg();
   const { resolved, setPreference } = useTheme();
+  const { toast } = useToast();
   const pathname = usePathname() || '/';
   const router = useRouter();
 
@@ -115,6 +119,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   const [unread, setUnread] = useState(0);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<NonNullable<MePayload['pendingInvitations']>>([]);
+  const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
 
   const headerControlsRef = useRef<HTMLDivElement | null>(null);
   const desktopNavRef = useRef<HTMLElement | null>(null);
@@ -208,6 +214,48 @@ export function AdminShell({ children }: { children: ReactNode }) {
     void loadNotifications();
     return subscribeSql('notifications', () => void loadNotifications());
   }, [loadNotifications]);
+
+  const loadPendingInvites = useCallback(
+    async (force = false) => {
+      if (!user) {
+        setPendingInvites([]);
+        return;
+      }
+      try {
+        const me = await getMeCached({ force });
+        setPendingInvites(me.pendingInvitations ?? []);
+      } catch {
+        setPendingInvites([]);
+      }
+    },
+    [user],
+  );
+
+  useEffect(() => {
+    void loadPendingInvites();
+    return subscribeSql('organizations', () => void loadPendingInvites(true));
+  }, [loadPendingInvites]);
+
+  async function handleRespondInvite(
+    inv: NonNullable<MePayload['pendingInvitations']>[number],
+    accept: boolean,
+  ) {
+    setBusyInviteId(inv.id);
+    try {
+      await apiPost(`/invitations/${inv.id}/${accept ? 'accept' : 'decline'}`);
+      toast(accept ? `Joined ${inv.organizationName}` : 'Invitation declined', 'success');
+      invalidateMeCache();
+      setPendingInvites((prev) => prev.filter((item) => item.id !== inv.id));
+      notifySql('organizations', 'team');
+      if (accept) {
+        setActiveOrgId(inv.organizationId);
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not update invitation', 'error');
+    } finally {
+      setBusyInviteId(null);
+    }
+  }
 
   const inSuperadminMode =
     isSuperadmin && (pathname === '/admin' || pathname.startsWith('/admin/') || pathname.startsWith('/superadmin'));
@@ -931,6 +979,45 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </header>
 
         <main id="main-content" className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-5 sm:px-6 sm:py-6">
+          {!needsOrgSetup && pendingInvites.length > 0 && (
+            <div className="mb-5 space-y-2.5">
+              {pendingInvites.map((inv) => (
+                <div
+                  key={inv.id}
+                  role="status"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2563eb]/30 bg-[#eff6ff] px-4 py-3 text-xs text-[#1e3a8a] dark:border-[#3b82f6]/35 dark:bg-[#172554]/55 dark:text-[#dbeafe]"
+                >
+                  <div className="flex flex-wrap items-center gap-2 font-medium">
+                    <Mail className="h-4 w-4 shrink-0 text-[#2563eb] dark:text-[#60a5fa]" />
+                    <span>
+                      You have an invitation to join <strong>{inv.organizationName}</strong> as{' '}
+                      <strong>{ROLE_LABELS[inv.role] ?? inv.role}</strong>
+                      {inv.invitedByName ? ` (invited by ${inv.invitedByName})` : ''}.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyInviteId === inv.id}
+                      onClick={() => void handleRespondInvite(inv, false)}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Decline
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={busyInviteId === inv.id}
+                      onClick={() => void handleRespondInvite(inv, true)}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      {busyInviteId === inv.id ? 'Joining…' : 'Accept & Join'}
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           {isInspectingAsSuperadmin && !inSuperadminMode && organization && (
             <div
               role="status"
