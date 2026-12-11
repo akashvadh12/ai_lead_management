@@ -106,6 +106,17 @@ export async function printDocumentHtmlInFrame(html: string, fileTitle: string):
   } catch {
     // Fonts API missing: print with whatever is loaded.
   }
+  // Images (page documents) must be decoded before printing or they print blank.
+  const pendingImages = Array.from(doc.images).filter((img) => !img.complete);
+  if (pendingImages.length) {
+    await Promise.race([
+      Promise.all(pendingImages.map((img) => new Promise<void>((resolve) => {
+        img.addEventListener('load', () => resolve(), { once: true });
+        img.addEventListener('error', () => resolve(), { once: true });
+      }))),
+      sleep(8000),
+    ]);
+  }
   window.setTimeout(cleanup, 10 * 60_000);
   // Do not await print(): it can block until the dialog closes.
   window.setTimeout(() => {

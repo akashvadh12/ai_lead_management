@@ -8,17 +8,50 @@ import type { ProjectPlanRecord } from '@/lib/plans/types';
 import { buildLocalizedSections, printHtmlInFrame, runPdfJob } from './client.ts';
 import { pdfFileName } from './document.ts';
 import { normalizeDocLanguage, pdfLabels, type DocLanguage } from './labels.ts';
-import { buildMeetingPdfSections } from './meeting.ts';
+import { buildMeetingPdfSections, type MeetingPdfInput } from './meeting.ts';
 import { buildPlanPdfSections } from './plan.ts';
 import { isPageDocPdfEnabled } from '../pdfdoc/flag.ts';
 import type { DocAudience } from '../pdfdoc/types.ts';
 
-const BRAND = AppConfig.appName;
+/** Brand line printed on every PDF. */
+export const PDF_BRAND = AppConfig.appName;
+const BRAND = PDF_BRAND;
 
 /** The part of a transcript the PDF needs. */
 interface PdfTranscript {
   language?: string;
   fullText: string;
+}
+
+/** The PDF content of a meeting: its analysis plus the transcript in (or closest to) [language]. */
+export function meetingPdfInput(opts: {
+  language: DocLanguage;
+  analysis: MeetingAnalysisData | Record<string, unknown> | null | undefined;
+  summary?: string;
+  primaryTranscript?: PdfTranscript | null;
+  transcripts?: Partial<Record<string, PdfTranscript>> | null;
+}): MeetingPdfInput {
+  const exact = opts.transcripts?.[opts.language];
+  const transcript = exact ?? opts.primaryTranscript ?? null;
+  return {
+    analysis: (opts.analysis ?? null) as MeetingPdfInput['analysis'],
+    summary: opts.summary,
+    transcriptText: transcript?.fullText ?? '',
+    transcriptLanguage: exact ? opts.language : normalizeDocLanguage(transcript?.language),
+  };
+}
+
+/** Title, subtitle and translation needs of a plan PDF (shared by printing and "Edit PDF"). */
+export function planPdfParams(opts: { language: DocLanguage; plan: ProjectPlanRecord; projectName?: string }) {
+  const data = opts.plan.plan;
+  if (!data) throw new Error('This plan has no content to export.');
+  const labels = pdfLabels(opts.language);
+  return {
+    data,
+    title: opts.plan.title || data.title,
+    subtitle: [opts.projectName, `${labels.version} ${opts.plan.version}`].filter(Boolean).join(' · '),
+    translate: opts.language !== normalizeDocLanguage(data.language),
+  };
 }
 
 export async function printMeetingPdf(opts: {
@@ -36,15 +69,7 @@ export async function printMeetingPdf(opts: {
 }): Promise<void> {
   return runPdfJob(async () => {
     const labels = pdfLabels(opts.language);
-    const exact = opts.transcripts?.[opts.language];
-    const transcript = exact ?? opts.primaryTranscript ?? null;
-    const transcriptLanguage = exact ? opts.language : normalizeDocLanguage(transcript?.language);
-    const input = {
-      analysis: (opts.analysis ?? null) as Parameters<typeof buildMeetingPdfSections>[0]['analysis'],
-      summary: opts.summary,
-      transcriptText: transcript?.fullText ?? '',
-      transcriptLanguage,
-    };
+    const input = meetingPdfInput(opts);
     if (isPageDocPdfEnabled()) {
       const { printMeetingPageDoc } = await import('../pdfdoc/actions.ts');
       await printMeetingPageDoc({

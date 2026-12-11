@@ -51,7 +51,7 @@ export async function openOrCreateDocument(ctx: AuthContext, orgId: string, body
 export async function getDocument(ctx: AuthContext, orgId: string, id: string) {
   await requireOrgPermission(ctx, orgId, 'documents.view');
   const { serializeDocument } = await import('../documents/core.ts');
-  return serializeDocument(await core().load(orgId, id));
+  return { ...serializeDocument(await core().load(orgId, id)), store: documentStoreKind() };
 }
 
 export async function saveDocument(ctx: AuthContext, orgId: string, id: string, body: z.infer<typeof saveDocumentSchema>) {

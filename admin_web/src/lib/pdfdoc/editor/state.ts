@@ -26,6 +26,8 @@ export interface EditorState {
 
 export const HISTORY_LIMIT = 100;
 export const COALESCE_MS = 800;
+/** Smallest width/height an element can be patched to (mm). */
+export const MIN_ELEMENT_MM = 0.2;
 
 export function createEditorState(doc: PageDoc): EditorState {
   return { doc, pageIndex: 0, selection: [], past: [], future: [], lastKey: null, lastAt: 0, clipboard: [], version: 0 };
@@ -64,7 +66,8 @@ export type EditorAction =
   | { type: 'redo' }
   | { type: 'acceptAi'; id: string }
   | { type: 'dismissAi'; id: string }
-  | { type: 'setTitle'; title: string };
+  | { type: 'setTitle'; title: string }
+  | { type: 'patchPage'; index: number; patch: Partial<Pick<DocPage, 'background'>> };
 
 function currentPage(state: EditorState): DocPage {
   return state.doc.pages[state.pageIndex] ?? state.doc.pages[0]!;
@@ -132,7 +135,11 @@ export function editorReducer(state: EditorState, action: EditorAction, now = Da
           const patch = action.patches[el.id];
           if (!patch || el.locked) return el;
           const out = { ...el, ...patch } as PageElement;
-          for (const k of ['x', 'y', 'w', 'h'] as const) out[k] = roundMm(Math.max(k === 'w' || k === 'h' ? 2 : -1000, out[k]));
+          // Clamp only what changed, so thin elements (lines) keep their thickness when moved.
+          for (const k of ['x', 'y', 'w', 'h'] as const) {
+            if (patch[k] !== undefined) out[k] = roundMm(Math.max(k === 'w' || k === 'h' ? MIN_ELEMENT_MM : -1000, out[k]));
+          }
+          if (patch.rotation !== undefined) out.rotation = Math.round(patch.rotation * 10) / 10 || undefined;
           return out;
         }),
       }));
@@ -238,6 +245,11 @@ export function editorReducer(state: EditorState, action: EditorAction, now = Da
         }),
       }));
       return commit(state, next, null, {}, now);
+    }
+    case 'patchPage': {
+      if (!state.doc.pages[action.index]) return state;
+      const next = mapPage(state.doc, action.index, (p) => ({ ...p, ...action.patch }));
+      return commit(state, next, `page:${action.index}`, {}, now);
     }
     case 'setTitle': {
       const title = action.title.slice(0, 200);

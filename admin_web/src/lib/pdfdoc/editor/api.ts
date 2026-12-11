@@ -19,6 +19,7 @@ interface ApiDocument {
   revision: number;
   updatedAt: string;
   doc: PageDoc;
+  store?: 'dataconnect' | 'memory';
 }
 
 export function documentsBase(orgId: string): string {
@@ -27,7 +28,7 @@ export function documentsBase(orgId: string): string {
 
 export function createApiPersistence(orgId: string, docId: string): DocumentPersistence {
   const base = `${documentsBase(orgId)}/${encodeURIComponent(docId)}`;
-  const toRecord = (d: ApiDocument): DocumentRecord => ({ id: d.id, revision: d.revision, updatedAt: d.updatedAt, doc: d.doc });
+  const toRecord = (d: ApiDocument): DocumentRecord => ({ id: d.id, revision: d.revision, updatedAt: d.updatedAt, doc: d.doc, store: d.store });
   return {
     async load() {
       return toRecord((await apiRequest<ApiDocument>(base, { cache: 'no-store' })).data);
@@ -37,7 +38,7 @@ export function createApiPersistence(orgId: string, docId: string): DocumentPers
         return (await apiRequest<{ revision: number; updatedAt: string }>(base, { method: 'PUT', json: { baseRevision, content: doc } })).data;
       } catch (err) {
         if (err instanceof ApiClientError && err.status === 409) {
-          const details = (err as unknown as { details?: { currentRevision?: number } }).details;
+          const details = err.details as { currentRevision?: number } | undefined;
           throw new RevisionConflictError(details?.currentRevision ?? -1);
         }
         throw err;

@@ -7,6 +7,8 @@ export interface DocumentRecord {
   revision: number;
   updatedAt: string;
   doc: PageDoc;
+  /** Server storage in use (`memory` = local development store, before the tables are deployed). */
+  store?: 'dataconnect' | 'memory';
 }
 
 export interface RevisionSummary {
