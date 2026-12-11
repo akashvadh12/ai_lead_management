@@ -17,11 +17,13 @@ async function originOf(): Promise<string> {
 /** Public, read-only view of a shared PDF (no sign-in). */
 export default async function SharedDocumentPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
+  let doc: Awaited<ReturnType<typeof getSharedDocument>> | null = null;
+  let error = 'This link is invalid or has expired.';
   try {
-    const doc = await getSharedDocument(token, await originOf(), { countView: true });
-    return <SharedDocumentView token={token} title={doc.title} html={doc.html} pageCount={doc.pageCount} updatedAt={doc.updatedAt} />;
+    doc = await getSharedDocument(token, await originOf(), { countView: true });
   } catch (err) {
-    const message = err instanceof Error && 'status' in err ? err.message : 'This link is invalid or has expired.';
-    return <SharedDocumentView token={token} error={message} />;
+    if (err instanceof Error && 'status' in err) error = err.message;
   }
+  if (!doc) return <SharedDocumentView token={token} error={error} />;
+  return <SharedDocumentView token={token} title={doc.title} html={doc.html} pageCount={doc.pageCount} updatedAt={doc.updatedAt} />;
 }

@@ -23,6 +23,7 @@ import {
   PanelTop,
   Plus,
   Printer,
+  Share2,
   Redo2,
   RefreshCw,
   Scan,
@@ -69,6 +70,7 @@ import { TextFormatBar } from './TextFormatBar';
 import { useDocumentEditor } from './useDocumentEditor';
 import { COARSE_QUERY, COMPACT_QUERY, useMediaQuery } from './useMedia';
 import { VersionsMenu, type CopyScope } from './VersionsMenu';
+import { ApprovalControls, ShareDialog, useDocumentSharing } from './ShareDialog';
 
 /** Other versions of the document (client / team, English / Hindi); provided by the page. */
 export interface EditorVersions {
@@ -142,6 +144,7 @@ export function DocumentEditor({
   versions,
   library,
   embedded,
+  sharingTarget,
 }: {
   persistence: DocumentPersistence;
   initial: DocumentRecord;
@@ -154,6 +157,8 @@ export function DocumentEditor({
   library?: DocumentLibrary;
   /** Embedded in the mobile app (WebView) or a frame: no workspace chrome; close / save / export go to the host. */
   embedded?: { orgId: string; parentOrigin: string | null };
+  /** Saved (API) documents: enables share links, email and client approval. */
+  sharingTarget?: { orgId: string; docId: string };
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -183,6 +188,7 @@ export function DocumentEditor({
   const compact = useMediaQuery(COMPACT_QUERY);
   const coarse = useMediaQuery(COARSE_QUERY);
   const [drawer, setDrawer] = useState<'pages' | 'panel' | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const [copyNotice, setCopyNotice] = useState<{ targetId: string; targetAudience: DocAudience; message: string } | null>(null);
   const editableRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -326,6 +332,8 @@ export function DocumentEditor({
     if (window.history.length > 1) router.back();
     else router.push(backHref);
   }, [backHref, embedded, flush, router, savedRevision, setEditingId]);
+
+  const sharing = useDocumentSharing(sharingTarget, save.revision);
 
   // Embedded: tell the host when the editor is ready and how saving goes; let it close / save / export.
   const embedReadyRef = useRef(false);
@@ -586,6 +594,11 @@ export function DocumentEditor({
   const menuPos = compact ? 'fixed top-[6.75rem] left-2 z-50' : 'absolute top-full left-0 z-20';
   const exportJsx = (
     <>
+      {sharingTarget && canExport && (
+        <Button size="sm" variant="outline" onClick={() => setShareOpen(true)} title="Share a read-only link or send the PDF by email" data-testid="editor-share">
+          <Share2 className="h-3.5 w-3.5" /> {!compact && 'Share'}
+        </Button>
+      )}
     {canExport && (
       <Button size="sm" variant="solid" onClick={() => void exportPdf()} disabled={exporting} title={hostExports ? 'Export, share or print the PDF' : 'Print or save as PDF (Ctrl+P)'}>
         {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} {compact ? 'PDF' : 'Export PDF'}
@@ -685,6 +698,7 @@ export function DocumentEditor({
   );
   const actionsJsx = (
     <>
+      <ApprovalControls sharing={sharing} saving={save.status === 'saving' || save.status === 'dirty'} compact={compact} />
     {aiUpdates.length > 0 && (
       <div className="mr-1 flex items-center gap-1 rounded-lg bg-[#2563eb]/10 py-0.5 pr-0.5 pl-2" data-testid="ai-updates-indicator">
         <button type="button" className="inline-flex items-center gap-1 text-[12px] font-medium text-[#2563eb]" onClick={() => setAiReview({ focusId: null })} title="Review the AI updates">
@@ -968,13 +982,19 @@ export function DocumentEditor({
       )}
 
       <InsertBlockDialog key={insertKind ?? 'none'} kind={insertKind} onClose={() => setInsertKind(null)} doc={doc} pageIndex={pageIndex} orgName={orgName ?? docBranding.orgName} dispatch={dispatch} />
+      {sharingTarget && shareOpen && (
+        <ShareDialog open onClose={() => setShareOpen(false)} target={sharingTarget} title={doc.title} sharing={sharing} flush={flush} />
+      )}
       {library && (
         <>
           <TemplatesDialog open={templatesOpen} onClose={() => setTemplatesOpen(false)} library={library} doc={doc} orgName={orgName ?? docBranding.orgName} readOnly={readOnly} onChange={applyWholeDoc} />
           {brandingOpen && (
             <BrandingDialog
               open
-              onClose={() => setBrandingOpen(false)}
+              onClose={() => {
+                setBrandingOpen(false);
+                sharing.refresh();
+              }}
               library={library}
               current={docBranding}
               readOnly={readOnly}

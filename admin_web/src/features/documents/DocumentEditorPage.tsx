@@ -58,6 +58,7 @@ export function DocumentEditorPage({ docId, embedded }: { docId: string; embedde
     };
   }, [persistence, loadKey]);
 
+  const sharingTarget = useMemo(() => (orgId ? { orgId, docId } : undefined), [orgId, docId]);
   const versions = useMemo<EditorVersions | undefined>(() => {
     if (!orgId || !record) return undefined;
     const go = (id: string) => {
@@ -120,6 +121,7 @@ export function DocumentEditorPage({ docId, embedded }: { docId: string; embedde
       onReload={reload}
       versions={versions}
       library={library}
+      sharingTarget={sharingTarget}
       embedded={embedded && orgId ? { orgId, parentOrigin: embedded.parentOrigin } : undefined}
     />
   );

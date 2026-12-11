@@ -37,7 +37,8 @@ export function documentStoreKind(): 'dataconnect' | 'memory' {
 
 function store(): DocumentStore {
   const g = globalThis as StoreGlobal;
-  if (!g.__brieflyPdfDocStore || g.__brieflyPdfDocStore.kind !== documentStoreKind()) {
+  // Recreated when the kind changes or (dev hot reload) the cached store predates new store methods.
+  if (!g.__brieflyPdfDocStore || g.__brieflyPdfDocStore.kind !== documentStoreKind() || typeof g.__brieflyPdfDocStore.getShareLinkByHash !== 'function') {
     g.__brieflyPdfDocStore = documentStoreKind() === 'dataconnect' ? createDataConnectStore() : createMemoryStore();
   }
   return g.__brieflyPdfDocStore;

@@ -195,6 +195,24 @@ export function BrandingDialog({
           </select>
           <span className="block text-[11px] text-[var(--text-muted)]">Hindi text always uses Noto Sans Devanagari, whatever font you pick.</span>
         </label>
+        {canManage && (
+          <label className="flex items-start gap-2 rounded-xl border border-[var(--border-subtle)] p-3 text-[12px]">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              aria-label="Require approval before client PDFs are sent"
+              checked={b.requireClientApproval === true}
+              disabled={readOnly}
+              onChange={(e) => setB({ ...b, requireClientApproval: e.target.checked })}
+            />
+            <span>
+              <span className="block font-medium">Approve client PDFs before sending</span>
+              <span className="block text-[11px] text-[var(--text-muted)]">
+                Client documents can only be shared or emailed after an admin approves them. Any edit needs a new approval. Click “Save for organisation” to apply.
+              </span>
+            </span>
+          </label>
+        )}
         <div className="rounded-xl border border-[var(--border-subtle)] p-3" style={{ fontFamily: fontStack(b.fontFamily) }}>
           <div className="mb-1 text-[10px] font-bold tracking-wider uppercase" style={{ color: b.primary }}>
             {b.orgName || 'Your organisation'}
