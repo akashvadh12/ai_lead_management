@@ -159,3 +159,29 @@ export function stitchSegments(
 export function fullTextOf(segments: ReadonlyArray<TranscriptSegment>): string {
   return segments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join('\n');
 }
+
+/** Data Connect rejects variables holding more than 100 list elements, so long transcripts are stored with at most this many segments. */
+export const MAX_STORED_SEGMENTS = 90;
+
+/**
+ * Merges neighbouring segments (same speaker first, then any) until at most `max` remain.
+ * No text is lost; only the line granularity of very long transcripts gets coarser.
+ */
+export function capSegments(segments: ReadonlyArray<TranscriptSegment>, max: number = MAX_STORED_SEGMENTS): TranscriptSegment[] {
+  if (segments.length <= max) return [...segments];
+  const k = Math.ceil(segments.length / max);
+  const out: TranscriptSegment[] = [];
+  for (let i = 0; i < segments.length; i += k) {
+    const group = segments.slice(i, i + k);
+    const first = group[0]!;
+    const sameSpeaker = group.every((g) => g.speaker === first.speaker);
+    const last = group[group.length - 1]!;
+    out.push({
+      start: first.start,
+      ...(last.end ?? first.end ? { end: last.end ?? first.end } : {}),
+      speaker: first.speaker,
+      text: group.map((g, j) => (sameSpeaker || (j > 0 && g.speaker === group[j - 1]!.speaker) ? g.text : `${g.speaker}: ${g.text}`)).join(' '),
+    });
+  }
+  return out;
+}

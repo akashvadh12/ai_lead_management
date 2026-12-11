@@ -12,8 +12,9 @@ import {
   type PlanSectionId,
 } from '../../lib/plans/sections.ts';
 import { isQuotaMessage } from './chunked-runner.ts';
+import { QUEUE_MAX_MS, isRetryLater, retryWhileLimited } from './ai-queue.ts';
 
-export type SectionStatus = 'pending' | 'running' | 'done' | 'failed';
+export type SectionStatus = 'pending' | 'queued' | 'running' | 'done' | 'failed';
 
 export interface PlanSectionState {
   id: PlanSectionId;
@@ -21,6 +22,8 @@ export interface PlanSectionState {
   status: SectionStatus;
   attempts: number;
   error?: string;
+  /** Waiting for AI quota: retried automatically at this time. */
+  nextAttemptAt?: string;
 }
 
 export interface PlanJobState {
@@ -37,6 +40,7 @@ export interface PlanJobState {
   data: Record<string, unknown>;
   model: string;
   quota?: boolean;
+  nextAttemptAt?: string;
   error: string;
   createdAt: string;
   updatedAt: string;
@@ -53,6 +57,9 @@ export interface PlanRunnerDeps {
   maxAttempts?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => string;
+  nowMs?: () => number;
+  wakeRequested?: () => boolean;
+  maxQueueMs?: number;
 }
 
 export function isPlanJobActive(s: Pick<PlanJobState, 'status'> | null | undefined): boolean {
@@ -96,7 +103,8 @@ export function preparePlanRetry(s: PlanJobState): PlanJobState {
     status: 'queued',
     error: '',
     quota: false,
-    sections: s.sections.map((x) => (x.status === 'done' ? x : { ...x, status: 'pending', attempts: 0, error: undefined })),
+    nextAttemptAt: undefined,
+    sections: s.sections.map((x) => (x.status === 'done' ? x : { ...x, status: 'pending', attempts: 0, error: undefined, nextAttemptAt: undefined })),
   };
 }
 
@@ -124,6 +132,12 @@ export async function runPlanJob(initial: PlanJobState, deps: PlanRunnerDeps): P
     chain = chain.then(() => deps.saveState(snap)).catch(() => undefined);
     return chain;
   };
+  const clock = deps.nowMs ?? Date.now;
+  const syncQueueMeta = () => {
+    const times = state.sections.filter((x) => x.status === 'queued' && x.nextAttemptAt).map((x) => x.nextAttemptAt!).sort();
+    state.nextAttemptAt = times[0];
+    state.quota = times.length > 0;
+  };
   const get = (id: PlanSectionId) => state.sections.find((s) => s.id === id)!;
 
   state.status = 'running';
@@ -138,7 +152,29 @@ export async function runPlanJob(initial: PlanJobState, deps: PlanRunnerDeps): P
     while (sec.attempts < maxAttempts && sec.status !== 'done') {
       sec.attempts += 1;
       try {
-        const res = await deps.generateSection(id, { ...state.data });
+        // Quota / overload after all keys, models and providers: queue the section and retry
+        // automatically (30 s, 60 s, 2 min, 5 min ...) for up to ~6 h instead of failing it.
+        const res = await retryWhileLimited(() => deps.generateSection(id, { ...state.data }), {
+          sleep,
+          clock,
+          wake: deps.wakeRequested,
+          tick: () => persist(),
+          maxMs: deps.maxQueueMs ?? QUEUE_MAX_MS,
+          onWait: async (w) => {
+            sec.status = 'queued';
+            sec.nextAttemptAt = w.nextAt;
+            sec.error = w.error;
+            syncQueueMeta();
+            await persist();
+          },
+          onResume: async () => {
+            sec.status = 'running';
+            sec.nextAttemptAt = undefined;
+            sec.error = undefined;
+            syncQueueMeta();
+            await persist();
+          },
+        });
         if (!sectionHasContent(id, res.data)) throw new Error('The model returned an empty section.');
         state.data = applySection(state.data, id, res.data);
         state.model = res.model || state.model;
@@ -147,17 +183,22 @@ export async function runPlanJob(initial: PlanJobState, deps: PlanRunnerDeps): P
         await deps.savePartial(toPlan(state), structuredClone(state)).catch(() => undefined);
       } catch (err) {
         sec.error = msg(err);
+        if (isRetryLater(sec.error)) break; // waited the full queue time already
         if (sec.attempts < maxAttempts) await sleep(Math.min(30_000, 4000 * 2 ** (sec.attempts - 1)));
       }
     }
     if (sec.status !== 'done') sec.status = 'failed';
+    sec.nextAttemptAt = undefined;
+    syncQueueMeta();
     await persist();
   };
 
-  // Stage 1: overview and phases in parallel; stage 2: sections that need phases.
-  await Promise.all([runSection('overview'), runSection('phases')]);
+  // Stage 1: overview and phases; stage 2: sections that need phases.
+  // Sequential, in order: overview, phases, timeline, risks.
+  await runSection('overview');
+  await runSection('phases');
   const ready = (id: PlanSectionId) => sectionDef(id).needs.every((n) => get(n).status === 'done');
-  await Promise.all((['timeline', 'risks'] as const).filter(ready).map(runSection));
+  for (const id of ['timeline', 'risks'] as const) if (ready(id)) await runSection(id);
 
   const failed = state.sections.filter((s) => s.status !== 'done');
   if (failed.length) {

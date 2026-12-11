@@ -26,6 +26,7 @@ class PlanProgressCard extends StatefulWidget {
 class _PlanProgressCardState extends State<PlanProgressCard> {
   Map<String, dynamic>? _job;
   Timer? _timer;
+  Timer? _ticker;
   bool _retrying = false;
   int _marker = -1;
 
@@ -33,11 +34,16 @@ class _PlanProgressCardState extends State<PlanProgressCard> {
   void initState() {
     super.initState();
     _load();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      final queued = ((_job?['queued'] as num?) ?? 0) > 0;
+      if (mounted && queued) setState(() {});
+    });
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _ticker?.cancel();
     super.dispose();
   }
 
@@ -71,6 +77,13 @@ class _PlanProgressCardState extends State<PlanProgressCard> {
     }
   }
 
+  static String _countdown(Object? iso) {
+    final at = iso is String ? DateTime.tryParse(iso) : null;
+    if (at == null) return 'soon';
+    final s = at.difference(DateTime.now()).inSeconds.clamp(0, 86400);
+    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final job = _job;
@@ -80,6 +93,7 @@ class _PlanProgressCardState extends State<PlanProgressCard> {
     final done = (job['done'] as num?)?.toInt() ?? 0;
     final failed = job['status'] == 'failed';
     final quota = job['quota'] == true;
+    final queued = job['active'] == true && ((job['queued'] as num?) ?? 0) > 0;
     final sections = (job['sections'] as List? ?? const []).whereType<Map>().toList();
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -96,7 +110,7 @@ class _PlanProgressCardState extends State<PlanProgressCard> {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  failed ? (quota ? 'AI quota reached' : 'Needs retry') : 'Draft',
+                  failed ? (quota ? 'AI quota reached' : 'Needs retry') : (queued ? 'Queued · AI limit' : 'Draft'),
                   style: theme.textTheme.labelSmall?.copyWith(color: failed ? AppPalette.coral : AppPalette.gold),
                 ),
               ),
@@ -106,7 +120,7 @@ class _PlanProgressCardState extends State<PlanProgressCard> {
               borderRadius: const BorderRadius.all(Radius.circular(4)),
               child: LinearProgressIndicator(
                 value: (done / total).clamp(0.05, 1.0).toDouble(),
-                color: failed ? AppPalette.coral : AppPalette.brand,
+                color: failed ? AppPalette.coral : (queued ? AppPalette.gold : AppPalette.brand),
               ),
             ),
             const SizedBox(height: 6),
@@ -120,14 +134,37 @@ class _PlanProgressCardState extends State<PlanProgressCard> {
                     color: switch (s['status']) {
                       'done' => AppPalette.green.withValues(alpha: 0.14),
                       'failed' => AppPalette.coral.withValues(alpha: 0.14),
+                      'queued' => AppPalette.gold.withValues(alpha: 0.2),
                       'running' => AppPalette.sky.withValues(alpha: 0.14),
                       _ => AppPalette.muted.withValues(alpha: 0.14),
                     },
                     borderRadius: BorderRadius.circular(6),
                   ),
-                  child: Text('${s['label']}', style: theme.textTheme.labelSmall),
+                  child: Text(
+                    '${s['label']}${s['status'] == 'queued' ? ' · Queued · retrying in ${_countdown(s['nextAttemptAt'])}' : ''}',
+                    style: theme.textTheme.labelSmall,
+                  ),
                 ),
             ]),
+            if (queued) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppPalette.gold.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text('AI limit reached — sections are queued and will continue automatically',
+                    style: theme.textTheme.bodySmall?.copyWith(color: AppPalette.gold)),
+              ),
+              const SizedBox(height: 8),
+              AppButton.primary(
+                onPressed: _retrying ? null : _retry,
+                icon: Icons.refresh_rounded,
+                label: _retrying ? 'Retrying…' : 'Retry now',
+              ),
+            ],
             if (failed) ...[
               const SizedBox(height: 12),
               Text('${job['error'] ?? ''}', style: theme.textTheme.bodySmall?.copyWith(color: AppPalette.coral)),

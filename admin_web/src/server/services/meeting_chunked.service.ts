@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { GEMINI_FAST_MODEL, normalizeLanguageKey } from '../../lib/ai/gemini-models.ts';
-import { SINGLE_CHUNK_MAX_SECONDS, parseTimestamp } from '../../lib/ai/chunking.ts';
+import { SINGLE_CHUNK_MAX_SECONDS, capSegments, parseTimestamp } from '../../lib/ai/chunking.ts';
 import {
   ANALYSIS_SYSTEM_PROMPT,
   GEMINI_ANALYSIS_SCHEMA,
@@ -34,6 +34,7 @@ import { ApiError } from '../http/errors.ts';
 import { publishRealtimeSignal } from '../realtime/signals.ts';
 import { syncMeetingArchive } from '../storage/archive.ts';
 import { deleteStoragePrefix, downloadStorageObject, uploadStorageObject } from '../storage/gcs.ts';
+import { consumeWake, requestWake } from './ai-queue.ts';
 import { recordActivity } from './activity.service.ts';
 import { resolveServerAiConfigForUser } from './ai.service.ts';
 import {
@@ -341,7 +342,7 @@ async function finalizeMeeting(opts: {
     organizationId: meeting.organizationId,
     language: primaryLanguage,
     isPrimary: true,
-    transcript: attachBgMeta({ ...transcript, language: primaryLanguage } as Record<string, unknown>, {
+    transcript: attachBgMeta({ ...transcript, segments: capSegments(transcript.segments), language: primaryLanguage } as Record<string, unknown>, {
       pendingLanguages: state.extras.filter((l) => l !== primaryLanguage),
       startedAt,
     }),
@@ -484,8 +485,9 @@ function launch(state: ChunkJobState, meeting: MeetingDto): Promise<ChunkJobStat
           }
         }
       },
-      concurrency: 3,
+      concurrency: 1,
       maxAttempts: 4,
+      wakeRequested: () => consumeWake(meeting.id),
     });
     if (final.status === 'failed') {
       await setMeetingStatus(meeting.id, 'failed', final.error, final.uid).catch(() => undefined);
@@ -567,6 +569,7 @@ export async function getMeetingProgress(ctx: AuthContext, organizationId: strin
     endSec: c.endSec,
     status: c.status,
     attempts: c.attempts,
+    nextAttemptAt: c.nextAttemptAt ?? null,
     error: c.error ?? '',
     notes: c.notes ?? null,
   }));
@@ -579,6 +582,8 @@ export async function getMeetingProgress(ctx: AuthContext, organizationId: strin
       total: state.chunks.length,
       done,
       failed: state.chunks.filter((c) => c.status === 'failed').length,
+      queued: state.chunks.filter((c) => c.status === 'queued').length,
+      nextAttemptAt: state.nextAttemptAt ?? null,
       durationSec: state.durationSec,
       language: state.primaryLanguage ?? state.requestedLanguage,
       analysisStatus: state.analysisStatus,
@@ -602,6 +607,7 @@ function progressLabel(s: ChunkJobState, done: number): string {
   const total = s.chunks.length;
   if (s.status === 'completed') return 'Done';
   if (s.status === 'failed') return s.error || 'Processing failed';
+  if (isJobActive(s) && s.quota && s.nextAttemptAt) return 'AI limit reached — parts are queued and will continue automatically';
   if (s.status === 'analyzing') return s.analyze ? 'Writing the final summary…' : 'Saving the transcript…';
   if (s.status === 'queued') return 'Starting…';
   return `Transcribing part ${Math.min(done + 1, total)} of ${total}`;
@@ -612,11 +618,36 @@ export async function retryMeetingJob(ctx: AuthContext, organizationId: string, 
   const meeting = await getMeetingDetail(ctx, organizationId, meetingId);
   const state = await readState(organizationId, meetingId);
   if (!state || state.organizationId !== organizationId) throw new ApiError(404, 'NOT_FOUND', 'No long-meeting job to retry.');
-  if (running.has(meetingId)) return getMeetingProgress(ctx, organizationId, meetingId);
+  if (running.has(meetingId)) {
+    requestWake(meetingId); // "retry now": skip the countdown of queued parts
+    return getMeetingProgress(ctx, organizationId, meetingId);
+  }
   if (state.status === 'completed') throw new ApiError(400, 'BAD_REQUEST', 'This job already finished.');
   const next = prepareForRetry({ ...state, uid: ctx.uid, userName: ctx.name || state.userName });
   await saveState(next);
   await setMeetingStatus(meetingId, 'transcribing', '', ctx.uid);
   void launch(next, meeting);
   return getMeetingProgress(ctx, organizationId, meetingId);
+}
+
+/**
+ * Background resume: finds saved jobs of this server that are still active but have no live
+ * heartbeat (the server restarted, or the job died) and continues their queue. Called from the
+ * interval timer, so queued parts keep going even when nobody is polling.
+ */
+export async function resumeStalledMeetingJobs(states: Array<{ organizationId: string; meetingId: string }>): Promise<number> {
+  let n = 0;
+  const { getMeetingForJob } = await import('./meeting.service.ts');
+  for (const ref of states) {
+    if (running.has(ref.meetingId)) continue;
+    const state = await readState(ref.organizationId, ref.meetingId).catch(() => null);
+    if (!state || !isJobActive(state)) continue;
+    const beat = Date.parse(state.heartbeatAt || state.updatedAt || '') || 0;
+    if (Date.now() - beat < STALE_HEARTBEAT_MS) continue;
+    const meeting = await getMeetingForJob(ref.organizationId, ref.meetingId).catch(() => null);
+    if (!meeting) continue;
+    void launch(prepareForRetry(state), meeting);
+    n++;
+  }
+  return n;
 }

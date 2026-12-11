@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chunkSecondsFor, containment, formatTimestamp, offsetSegments, parseTimestamp, planChunks, stitchSegments } from './chunking.ts';
+import {
+  capSegments, chunkSecondsFor, containment, formatTimestamp, offsetSegments, parseTimestamp, planChunks, stitchSegments } from './chunking.ts';
 
 test('short audio stays one chunk', () => {
   assert.deepEqual(planChunks(11 * 60), [{ index: 0, startSec: 0, endSec: 660, boundarySec: 0 }]);
@@ -65,4 +66,14 @@ test('Hindi / Hinglish use 5 min parts', () => {
   const plan = planChunks(3600, { chunkSec: chunkSecondsFor('hinglish') });
   assert.equal(plan.length, 12);
   assert.deepEqual(plan[1], { index: 1, startSec: 285, endSec: 600, boundarySec: 300 });
+});
+
+test('capSegments keeps all text and stays under the Data Connect list limit', () => {
+  const segs = Array.from({ length: 163 }, (_, i) => ({ start: formatTimestamp(i * 10), end: formatTimestamp(i * 10 + 9), speaker: i % 5 === 0 ? 'B' : 'A', text: `line${i}` }));
+  const out = capSegments(segs, 90);
+  assert.ok(out.length <= 90);
+  const joined = out.map((s) => s.text).join(' ');
+  for (const s of segs) assert.ok(joined.includes(s.text));
+  assert.equal(out[0]!.start, segs[0]!.start);
+  assert.equal(capSegments(segs.slice(0, 10), 90).length, 10);
 });

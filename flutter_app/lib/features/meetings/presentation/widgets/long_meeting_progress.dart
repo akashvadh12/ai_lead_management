@@ -34,6 +34,7 @@ class LongMeetingProgressCard extends StatefulWidget {
 class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
   Map<String, dynamic>? _data;
   Timer? _timer;
+  Timer? _ticker;
   bool _retrying = false;
   bool _wasActive = false;
 
@@ -43,6 +44,11 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
   void initState() {
     super.initState();
     _load();
+    // Re-draws the "retrying in m:ss" countdowns of queued parts once a second.
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      final queued = ((_job?['queued'] as num?) ?? 0) > 0;
+      if (mounted && queued) setState(() {});
+    });
   }
 
   @override
@@ -54,6 +60,7 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
   @override
   void dispose() {
     _timer?.cancel();
+    _ticker?.cancel();
     super.dispose();
   }
 
@@ -91,6 +98,13 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
     }
   }
 
+  static String _countdown(Object? iso) {
+    final at = iso is String ? DateTime.tryParse(iso) : null;
+    if (at == null) return 'soon';
+    final s = at.difference(DateTime.now()).inSeconds.clamp(0, 86400);
+    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
   static String _mmss(num sec) {
     final s = sec.round();
     final h = s ~/ 3600, m = (s % 3600) ~/ 60, r = s % 60;
@@ -107,6 +121,7 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
     final done = (job['done'] as num?)?.toInt() ?? 0;
     final active = job['active'] == true;
     final failed = job['status'] == 'failed';
+    final queued = active && ((job['queued'] as num?) ?? 0) > 0;
     final analyzing = job['status'] == 'analyzing';
     final value = total == 0 ? null : ((done + (analyzing ? 0.5 : 0)) / (total + 0.5)).clamp(0.03, 1.0);
     final parts = (_data?['parts'] as List? ?? const []).whereType<Map>().toList();
@@ -131,7 +146,7 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
                   color: (failed ? AppPalette.coral : AppPalette.gold).withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: Text(failed ? (job['quota'] == true ? 'AI quota reached' : 'Needs retry') : 'Live',
+                child: Text(failed ? (job['quota'] == true ? 'AI quota reached' : 'Needs retry') : (queued ? 'Queued · AI limit' : 'Live'),
                     style: theme.textTheme.labelSmall?.copyWith(color: failed ? AppPalette.coral : AppPalette.gold)),
               ),
             ]),
@@ -140,7 +155,7 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
               borderRadius: const BorderRadius.all(Radius.circular(4)),
               child: LinearProgressIndicator(
                 value: value?.toDouble(),
-                color: failed ? AppPalette.coral : AppPalette.brand,
+                color: failed ? AppPalette.coral : (queued ? AppPalette.gold : AppPalette.brand),
               ),
             ),
             const SizedBox(height: 6),
@@ -154,15 +169,37 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
                     color: switch (p['status']) {
                       'done' => AppPalette.green.withValues(alpha: 0.14),
                       'failed' => AppPalette.coral.withValues(alpha: 0.14),
+                      'queued' => AppPalette.gold.withValues(alpha: 0.2),
                       'running' => AppPalette.sky.withValues(alpha: 0.14),
                       _ => AppPalette.muted.withValues(alpha: 0.14),
                     },
                     borderRadius: BorderRadius.circular(6),
                   ),
-                  child: Text('Part ${(p['index'] as num).toInt() + 1} · ${_mmss(p['startSec'] as num? ?? 0)}',
+                  child: Text(
+                      'Part ${(p['index'] as num).toInt() + 1} · ${_mmss(p['startSec'] as num? ?? 0)}'
+                      '${p['status'] == 'queued' ? ' · Queued · retrying in ${_countdown(p['nextAttemptAt'])}' : ''}',
                       style: theme.textTheme.labelSmall),
                 ),
             ]),
+            if (queued) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppPalette.gold.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text('AI limit reached — parts are queued and will continue automatically',
+                    style: theme.textTheme.bodySmall?.copyWith(color: AppPalette.gold)),
+              ),
+              const SizedBox(height: 8),
+              AppButton.primary(
+                onPressed: _retrying ? null : _retry,
+                icon: Icons.refresh_rounded,
+                label: _retrying ? 'Retrying…' : 'Retry now',
+              ),
+            ],
             if (failed) ...[
               const SizedBox(height: 12),
               Text('${job['error'] ?? ''}', style: theme.textTheme.bodySmall?.copyWith(color: AppPalette.coral)),

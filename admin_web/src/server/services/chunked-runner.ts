@@ -11,9 +11,10 @@ import {
   planChunks,
   stitchSegments,
 } from '../../lib/ai/chunking.ts';
+import { QUEUE_MAX_MS, isQuotaText, isRetryLater, nextDelayMs, retryWhileLimited, waitSliced } from './ai-queue.ts';
 import type { MeetingAnalysisData, TranscriptData, TranscriptSegment, VoiceAnalysisData } from '../../lib/ai/types.ts';
 
-export type ChunkStatus = 'pending' | 'running' | 'done' | 'failed';
+export type ChunkStatus = 'pending' | 'queued' | 'running' | 'done' | 'failed';
 export type JobStatus = 'queued' | 'transcribing' | 'analyzing' | 'completed' | 'failed';
 type Lang = 'en' | 'hi' | 'hinglish';
 
@@ -39,6 +40,10 @@ export interface ChunkState {
   summaryStatus: 'pending' | 'done' | 'failed';
   notes?: ChunkNotes | null;
   segmentCount?: number;
+  /** Waiting for AI quota: retried automatically at this time. */
+  nextAttemptAt?: string;
+  queuedSince?: string;
+  waits?: number;
 }
 
 export interface ChunkJobState {
@@ -58,6 +63,8 @@ export interface ChunkJobState {
   error: string;
   /** Set when the last failure was a Gemini quota / rate limit (429). */
   quota?: boolean;
+  /** Earliest time a queued part / the final step is retried automatically. */
+  nextAttemptAt?: string;
   createdAt: string;
   updatedAt: string;
   heartbeatAt: string;
@@ -85,6 +92,10 @@ export interface RunnerDeps {
   maxAttempts?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => string;
+  nowMs?: () => number;
+  /** True once when the user pressed "retry now" while parts are queued. */
+  wakeRequested?: () => boolean;
+  maxQueueMs?: number;
 }
 
 export function createJobState(opts: {
@@ -131,11 +142,15 @@ export function prepareForRetry(state: ChunkJobState): ChunkJobState {
     status: 'queued',
     error: '',
     quota: false,
+    nextAttemptAt: undefined,
     chunks: state.chunks.map((c) => ({
       ...c,
       status: c.status === 'done' ? 'done' : 'pending',
       attempts: c.status === 'done' ? c.attempts : 0,
       error: c.status === 'done' ? c.error : undefined,
+      nextAttemptAt: undefined,
+      queuedSince: undefined,
+      waits: 0,
       summaryStatus: c.summaryStatus === 'done' ? 'done' : 'pending',
     })),
     analysisStatus: state.analyze ? (state.analysisStatus === 'done' ? 'done' : 'pending') : 'skipped',
@@ -156,7 +171,7 @@ export function stitchChunks(
 }
 
 export function isQuotaMessage(text: string | undefined): boolean {
-  return /quota|429|rate.?limit|RESOURCE_EXHAUSTED/i.test(text ?? '');
+  return isQuotaText(text);
 }
 
 function msg(err: unknown): string {
@@ -164,7 +179,7 @@ function msg(err: unknown): string {
 }
 
 export async function runChunkJob(initial: ChunkJobState, deps: RunnerDeps): Promise<ChunkJobState> {
-  const concurrency = deps.concurrency ?? 3;
+  const concurrency = 1; // parts are processed strictly one after another, in order
   const maxAttempts = deps.maxAttempts ?? 3;
   const sleep = deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   const now = deps.now ?? (() => new Date().toISOString());
@@ -208,6 +223,22 @@ export async function runChunkJob(initial: ChunkJobState, deps: RunnerDeps): Pro
   }
   const language = state.primaryLanguage!;
 
+  const clock = deps.nowMs ?? Date.now;
+  const maxQueueMs = deps.maxQueueMs ?? QUEUE_MAX_MS;
+  const waitDeps = { sleep, clock, wake: deps.wakeRequested, tick: () => persist() };
+  /** Job-level view of the queue: earliest retry time and the "AI limit reached" banner. */
+  const syncQueueMeta = () => {
+    const waiting = state.chunks.filter((c) => c.status === 'queued' && c.nextAttemptAt);
+    const times = waiting.map((c) => c.nextAttemptAt!).sort();
+    if (times.length) {
+      state.nextAttemptAt = times[0];
+      state.quota = true;
+    } else if (state.status !== 'analyzing' || !state.nextAttemptAt) {
+      state.nextAttemptAt = undefined;
+      if (state.status === 'transcribing') state.quota = false;
+    }
+  };
+
   const doSummary = async (chunk: ChunkState, segments: TranscriptSegment[]) => {
     if (!state.analyze || chunk.summaryStatus === 'done') return;
     if (!segments.length) {
@@ -217,7 +248,8 @@ export async function runChunkJob(initial: ChunkJobState, deps: RunnerDeps): Pro
     }
     for (let a = 1; a <= 2; a++) {
       try {
-        chunk.notes = await deps.summarizeChunk(chunk, fullTextOf(segments), language);
+        // Notes are optional (the merge falls back to the transcript), so only wait ~5 min for quota.
+        chunk.notes = await retryWhileLimited(() => deps.summarizeChunk(chunk, fullTextOf(segments), language), { ...waitDeps, maxMs: 5 * 60_000 });
         chunk.summaryStatus = 'done';
         return;
       } catch {
@@ -235,17 +267,40 @@ export async function runChunkJob(initial: ChunkJobState, deps: RunnerDeps): Pro
     await persist();
   }
 
+  // Parts are a queue. A part that hits quota / overload (after every key, model and provider)
+  // goes back with status "queued" and a retry time; it only turns red on a permanent error or
+  // after ~6 h. While limited, parts run one at a time.
   const queue = state.chunks.filter((c) => c.status !== 'done');
+  let active = 0;
+  const hardFails = new Map<number, number>();
+  const isReady = (c: ChunkState) => !c.nextAttemptAt || Date.parse(c.nextAttemptAt) <= clock();
   const worker = async () => {
     for (;;) {
-      const chunk = queue.shift();
-      if (!chunk) return;
-      chunk.status = 'running';
-      chunk.error = undefined;
-      await persist();
-      let segments: TranscriptSegment[] | null = null;
-      while (chunk.attempts < maxAttempts && !segments) {
+      if (!queue.length) return;
+      if (deps.wakeRequested?.() && queue.some((c) => c.nextAttemptAt)) {
+        for (const c of queue) { c.nextAttemptAt = undefined; if (c.status === 'queued') c.status = 'pending'; }
+        syncQueueMeta();
+        await persist();
+      }
+      // Strict order: always the lowest-numbered part that is not done; later parts wait behind it,
+      // including while it sits in the quota queue. One part at a time.
+      queue.sort((a, b) => a.index - b.index);
+      const idx = active > 0 ? -1 : isReady(queue[0]!) ? 0 : -1;
+      if (idx < 0) {
+        const head = queue[0]!;
+        const next = head.nextAttemptAt ? Date.parse(head.nextAttemptAt) : clock() + 2000;
+        await waitSliced(Math.min(2000, Math.max(250, next - clock())), waitDeps);
+        continue;
+      }
+      const chunk = queue.splice(idx, 1)[0]!;
+      active++;
+      try {
+        chunk.status = 'running';
+        chunk.nextAttemptAt = undefined;
         chunk.attempts += 1;
+        syncQueueMeta();
+        await persist();
+        let segments: TranscriptSegment[] | null = null;
         try {
           const tx = await deps.transcribeChunk(chunk, language);
           const abs = offsetSegments(tx.segments ?? [], chunk.startSec, state.durationSec);
@@ -257,26 +312,49 @@ export async function runChunkJob(initial: ChunkJobState, deps: RunnerDeps): Pro
           segments = abs;
         } catch (err) {
           chunk.error = msg(err);
-          if (chunk.attempts < maxAttempts) {
-            // Rate-limit windows are about a minute: wait longer after a quota error than after a glitch.
-            await sleep(isQuotaMessage(chunk.error) ? Math.min(60_000, 20_000 * chunk.attempts) : Math.min(30_000, 5000 * 2 ** (chunk.attempts - 1)));
+          if (isRetryLater(chunk.error)) {
+            const since = chunk.queuedSince ? Date.parse(chunk.queuedSince) : clock();
+            if (clock() - since > maxQueueMs) {
+              chunk.status = 'failed';
+            } else {
+              chunk.queuedSince ??= new Date(clock()).toISOString();
+              const delay = nextDelayMs(chunk.waits ?? 0, chunk.error);
+              chunk.waits = (chunk.waits ?? 0) + 1;
+              chunk.status = 'queued';
+              chunk.nextAttemptAt = new Date(clock() + delay).toISOString();
+              queue.push(chunk);
+            }
+          } else {
+            const n = (hardFails.get(chunk.index) ?? 0) + 1;
+            hardFails.set(chunk.index, n);
+            if (n >= maxAttempts) {
+              chunk.status = 'failed';
+            } else {
+              chunk.status = 'pending';
+              chunk.nextAttemptAt = new Date(clock() + Math.min(30_000, 5000 * 2 ** (n - 1))).toISOString();
+              queue.push(chunk);
+            }
           }
         }
-      }
-      if (!segments) {
-        chunk.status = 'failed';
+        if (segments) {
+          chunk.status = 'done';
+          chunk.error = undefined;
+          chunk.queuedSince = undefined;
+          chunk.segmentCount = segments.length;
+        }
+        syncQueueMeta();
         await persist();
-        continue;
+        if (segments) {
+          await doSummary(chunk, segments);
+          await persist();
+        }
+      } finally {
+        active--;
       }
-      chunk.status = 'done';
-      chunk.error = undefined;
-      chunk.segmentCount = segments.length;
-      await persist();
-      await doSummary(chunk, segments);
-      await persist();
     }
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, queue.length)) }, worker));
+  state.nextAttemptAt = undefined;
 
   const failed = state.chunks.filter((c) => c.status === 'failed');
   if (failed.length) {
@@ -323,7 +401,22 @@ export async function runChunkJob(initial: ChunkJobState, deps: RunnerDeps): Pro
             keyPoints: [], decisions: [], actionItems: [], requirements: [], risks: [], questions: [], facts: [],
           } as ChunkNotes),
       }));
-      analysis = await deps.mergeAnalysis(notes, language);
+      analysis = await retryWhileLimited(() => deps.mergeAnalysis(notes, language), {
+        ...waitDeps,
+        maxMs: maxQueueMs,
+        onWait: async (w) => {
+          state.quota = true;
+          state.nextAttemptAt = w.nextAt;
+          state.error = '';
+          await persist();
+        },
+        onResume: async () => {
+          state.nextAttemptAt = undefined;
+          await persist();
+        },
+      });
+      state.quota = false;
+      state.nextAttemptAt = undefined;
     }
     await deps.finalize({ primaryLanguage: language, transcript, analysis, state: structuredClone(state) });
     state.status = 'completed';
