@@ -210,3 +210,56 @@ test('inserted images: big ones shrink to fit, tiny ones grow to a usable size, 
   assert.deepEqual(tiny, { w: 30, h: 15 });
   assert.deepEqual(fitImageSize(0, 0), { w: 60, h: 40 });
 });
+
+test('addElements adds a block as one undo step and selects it; applyDoc replaces the document undoably', () => {
+  let s = createEditorState(sampleDoc());
+  const a = newShape(s.doc.theme, 'rect', { x: 10, y: 10 });
+  const b = newTextBox(s.doc.theme, { x: 10, y: 30 });
+  const count = s.doc.pages[0]!.elements.length;
+  s = editorReducer(s, { type: 'addElements', elements: [a, b] });
+  assert.equal(s.doc.pages[0]!.elements.length, count + 2);
+  assert.deepEqual(s.selection, [a.id, b.id]);
+  s = editorReducer(s, { type: 'undo' });
+  assert.equal(s.doc.pages[0]!.elements.length, count);
+
+  const before = s.doc;
+  const next: PageDoc = { ...before, theme: { ...before.theme, primary: '#aa0000' }, pages: [...before.pages, { ...before.pages[0]!, id: 'p_new', elements: [] }] };
+  s = editorReducer(s, { type: 'applyDoc', doc: next, pageIndex: 5 });
+  assert.equal(s.doc.theme.primary, '#aa0000');
+  assert.equal(s.pageIndex, next.pages.length - 1, 'page index clamped');
+  s = editorReducer(s, { type: 'undo' });
+  assert.equal(s.doc, before);
+});
+
+test('rewriteText replaces one paragraph or the whole box, marks AI boxes as edited, skips locked boxes, and undoes', () => {
+  let s = createEditorState(sampleDoc());
+  const box = firstAiBox(s);
+  assert.ok(box.blocks.length >= 2);
+  const blocks = [{ id: 'rw1', kind: 'paragraph' as const, runs: [{ text: 'Rewritten' }] }];
+  s = editorReducer(s, { type: 'rewriteText', id: box.id, blocks, blockIndex: 1 });
+  let after = s.doc.pages[0]!.elements.find((e) => e.id === box.id) as TextElement;
+  assert.equal(after.blocks.length, box.blocks.length);
+  assert.equal(after.blocks[1]!.runs[0]!.text, 'Rewritten');
+  assert.deepEqual(after.blocks[0], box.blocks[0]);
+  assert.equal(after.userEdited, true);
+  s = editorReducer(s, { type: 'undo' });
+  assert.deepEqual(s.doc.pages[0]!.elements.find((e) => e.id === box.id), box);
+  s = editorReducer(s, { type: 'rewriteText', id: box.id, blocks: [...blocks, { id: 'rw2', kind: 'bullet' as const, runs: [{ text: 'Point' }] }], blockIndex: null });
+  after = s.doc.pages[0]!.elements.find((e) => e.id === box.id) as TextElement;
+  assert.deepEqual(after.blocks.map((b) => b.runs[0]!.text), ['Rewritten', 'Point']);
+  // Locked boxes are not changed.
+  let l = createEditorState(sampleDoc());
+  l = editorReducer(l, { type: 'select', ids: [box.id] });
+  l = editorReducer(l, { type: 'toggleLock' });
+  const locked = editorReducer(l, { type: 'rewriteText', id: box.id, blocks, blockIndex: null });
+  assert.equal(locked, l);
+});
+
+test('local persistence names revisions', async () => {
+  const p = createLocalPersistence(sampleDoc());
+  await p.save(sampleDoc(), 1);
+  assert.deepEqual(await p.labelRevision!(1, ' Draft for client '), { revision: 1, label: 'Draft for client' });
+  assert.deepEqual((await p.listRevisions()).map((r) => [r.revision, r.label]), [[2, null], [1, 'Draft for client']]);
+  await p.labelRevision!(1, null);
+  assert.equal((await p.listRevisions()).find((r) => r.revision === 1)!.label, null);
+});

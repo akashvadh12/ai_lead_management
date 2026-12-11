@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOrg } from '@/features/organizations/useOrg';
 import { ApiClientError } from '@/lib/api/client';
 import { createApiPersistence } from '@/lib/pdfdoc/editor/api';
+import { createApiLibrary } from '@/lib/pdfdoc/editor/library';
 import type { DocumentRecord } from '@/lib/pdfdoc/editor/persistence';
 import { DocumentEditor, type EditorVersions } from './editor/DocumentEditor';
 import { copyToSibling, openVersionOf } from './siblings';
@@ -26,6 +27,7 @@ export function DocumentEditorPage({ docId }: { docId: string }) {
   const { activeOrgId, can } = useOrg();
   const orgId = params.get('org') || activeOrgId;
   const persistence = useMemo(() => (orgId ? createApiPersistence(orgId, docId) : null), [orgId, docId]);
+  const library = useMemo(() => (orgId ? createApiLibrary(orgId) : undefined), [orgId]);
   const [record, setRecord] = useState<DocumentRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadKey, setLoadKey] = useState(0);
@@ -101,6 +103,7 @@ export function DocumentEditorPage({ docId }: { docId: string }) {
       backHref={backHrefFor(record)}
       onReload={reload}
       versions={versions}
+          library={library}
     />
   );
 }

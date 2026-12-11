@@ -11,6 +11,7 @@ import { collectTexts } from '../../pdf/translate.ts';
 import type { ProjectPlanData } from '../../plans/types.ts';
 import { buildMeetingAudienceSections, buildProjectPdfContent, meetingPageDoc, planPageDoc, projectPageDoc, type ProjectContentInput } from '../convert.ts';
 import { translationMemoryOf } from '../fresh.ts';
+import type { RewriteItem } from '../rewrite.ts';
 import { withFontMeasurer } from '../print.ts';
 import type { DocAudience, DocScopeKind, PageDoc } from '../types.ts';
 import { RevisionConflictError, type AiSyncReport, type DocumentPersistence, type DocumentRecord, type RevisionSummary } from './persistence.ts';
@@ -70,6 +71,12 @@ export function createApiPersistence(orgId: string, docId: string): DocumentPers
     },
     assetUrl(assetId) {
       return `${base}/assets/${encodeURIComponent(assetId)}`;
+    },
+    async labelRevision(revision, label) {
+      return (await apiRequest<{ revision: number; label: string | null }>(`${base}/revisions/${revision}`, { method: 'PATCH', json: { label } })).data;
+    },
+    async rewrite(req) {
+      return (await apiRequest<{ items: RewriteItem[] }>(`${base}/rewrite`, { method: 'POST', json: req })).data;
     },
     async syncWithAi() {
       const { data } = await apiRequest<{ changed: boolean; report: AiSyncReport | null; document: ApiDocument }>(`${base}/sync`, { method: 'POST', json: {} });

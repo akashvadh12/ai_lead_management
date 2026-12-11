@@ -29,6 +29,8 @@ import { alignPatches, type Align } from '@/lib/pdfdoc/editor/geometry';
 import { newId, type EditorAction, type ElementPatch } from '@/lib/pdfdoc/editor/state';
 import type { DocPage, PageDoc, PageElement, TableElement, TextElement } from '@/lib/pdfdoc/types';
 import { cn } from '@/lib/utils';
+import type { DocumentPersistence } from '@/lib/pdfdoc/editor/persistence';
+import { RewritePanel } from './RewritePanel';
 
 const inputCls =
   'h-8 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2 text-xs text-[var(--text-primary)] outline-none focus:border-[#2563eb]';
@@ -120,6 +122,7 @@ export function Inspector({
   readOnly,
   onReplaceImage,
   onCompareAi,
+  onRewrite,
 }: {
   doc: PageDoc;
   page: DocPage;
@@ -129,6 +132,8 @@ export function Inspector({
   readOnly: boolean;
   onReplaceImage: (elementId: string) => void;
   onCompareAi?: (elementId: string) => void;
+  /** AI rewrite (server AI); the panel is hidden when absent. */
+  onRewrite?: DocumentPersistence['rewrite'];
 }) {
   const update = (el: PageElement, key = `inspector:${el.id}`) => dispatch({ type: 'updateElement', id: el.id, element: el, key });
   const patch = (id: string, p: ElementPatch) => dispatch({ type: 'patchElements', patches: { [id]: p }, key: `inspector:${id}` });
@@ -263,6 +268,11 @@ export function Inspector({
         </Section>
       )}
 
+      {el.type === 'text' && onRewrite && !locked && (
+        <Section title="AI rewrite">
+          <RewritePanel key={el.id} el={el} language={doc.language} rewrite={onRewrite} dispatch={dispatch} />
+        </Section>
+      )}
       <Section title="Position & size (mm)">
         <div className="grid grid-cols-2 gap-2">
           <NumField label="X" value={el.x} disabled={locked} onChange={(v) => patch(el.id, { x: v })} />

@@ -5,9 +5,11 @@
 
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { applyBranding, orgBrandingSchema, validateBranding, type OrgBranding } from '../../lib/pdfdoc/branding.ts';
+import { applyTemplate, templateContentFromDoc, templateMetaSchema, type TemplateSummary } from '../../lib/pdfdoc/templates.ts';
 import { safeParsePageDoc, type PageDoc } from '../../lib/pdfdoc/types.ts';
 import { ApiError } from '../http/errors.ts';
-import type { DocumentStore, PdfDocumentRow } from './store.ts';
+import type { DocumentStore, PdfDocumentRow, PdfTemplateRow } from './store.ts';
 
 export const MAX_DOCUMENT_BYTES = 3 * 1024 * 1024;
 export const MAX_ASSET_BYTES = 10 * 1024 * 1024;
@@ -33,6 +35,29 @@ export const findDocumentSchema = z.object({
   audience: z.enum(['client', 'team']).optional(),
   language: z.enum(['en', 'hi', 'hinglish']).optional(),
 });
+
+export const labelRevisionSchema = z.object({
+  /** Empty or null removes the name. */
+  label: z.string().trim().max(80, 'Version names can be up to 80 characters.').nullable(),
+});
+
+export const createTemplateSchema = templateMetaSchema.extend({ content: z.unknown() });
+export const updateTemplateSchema = templateMetaSchema.partial();
+
+const newId = (prefix: string) => `${prefix}_${randomUUID().slice(0, 12)}`;
+
+export function templateSummary(t: PdfTemplateRow): TemplateSummary {
+  return {
+    id: t.id,
+    name: t.name,
+    description: t.description,
+    audience: t.audience === 'client' || t.audience === 'team' ? t.audience : null,
+    isDefault: t.isDefault,
+    pageCount: t.pageCount,
+    createdBy: t.createdByName ?? t.createdByUid,
+    updatedAt: t.updatedAt,
+  };
+}
 
 export const assetUploadSchema = z.object({
   contentType: z.string().refine((t) => t in ASSET_TYPES, 'Only PNG, JPEG, WebP or GIF images can be added.'),
@@ -72,8 +97,113 @@ export function createDocumentCore(store: DocumentStore) {
     return row;
   }
 
+  /** The organisation's saved branding (null when never saved or invalid). */
+  async function branding(organizationId: string): Promise<OrgBranding | null> {
+    const row = await store.getBranding(organizationId);
+    const parsed = row ? orgBrandingSchema.safeParse(row.branding) : null;
+    return parsed?.success ? parsed.data : null;
+  }
+
+  /** The default template for new documents of [audience] (an exact audience match wins). */
+  async function defaultTemplate(organizationId: string, audience: string): Promise<PdfTemplateRow | null> {
+    const list = (await store.listTemplates(organizationId)).filter((t) => t.isDefault && (!t.audience || t.audience === audience));
+    const pick = list.find((t) => t.audience === audience) ?? list[0];
+    return pick ? store.getTemplate(pick.id) : null;
+  }
+
+  /**
+   * New documents start with the default template's layout (header & footer, cover) and then the
+   * organisation's saved branding on top, so colours, font and logo stay consistent (best effort).
+   */
+  async function prepareNewDocument(organizationId: string, doc: PageDoc, audience: string): Promise<PageDoc> {
+    let out = doc;
+    try {
+      const tpl = await defaultTemplate(organizationId, audience);
+      const parsed = tpl ? safeParsePageDoc(tpl.content) : null;
+      if (parsed?.success) out = applyTemplate(out, parsed.data, newId);
+      const b = await branding(organizationId);
+      if (b) out = applyBranding(out, b, newId);
+      return validateContent(out);
+    } catch {
+      return doc;
+    }
+  }
+
+  async function loadTemplate(organizationId: string, id: string): Promise<PdfTemplateRow> {
+    const t = await store.getTemplate(id);
+    if (!t || t.organizationId !== organizationId) throw new ApiError(404, 'NOT_FOUND', 'Template not found.');
+    return t;
+  }
+
+  /** Only one default per audience. */
+  async function clearOtherDefaults(organizationId: string, keepId: string, audience: string | null) {
+    for (const t of await store.listTemplates(organizationId)) {
+      if (t.id !== keepId && t.isDefault && (t.audience ?? null) === audience) await store.updateTemplate(t.id, { isDefault: false });
+    }
+  }
+
   return {
     load,
+    branding,
+    prepareNewDocument,
+    async saveBranding(organizationId: string, uid: string, raw: unknown) {
+      let b: OrgBranding;
+      try {
+        b = validateBranding(raw);
+      } catch (err) {
+        throw new ApiError(400, 'VALIDATION_ERROR', err instanceof z.ZodError ? (err.issues[0]?.message ?? 'Invalid branding.') : err instanceof Error ? err.message : 'Invalid branding.');
+      }
+      await store.setBranding(organizationId, b, uid);
+      return b;
+    },
+    async listTemplates(organizationId: string) {
+      return (await store.listTemplates(organizationId)).map(templateSummary);
+    },
+    async getTemplate(organizationId: string, id: string) {
+      const t = await loadTemplate(organizationId, id);
+      return { ...templateSummary(t), content: t.content as PageDoc };
+    },
+    /** Saves [body.content] (a document) as a template: AI bindings and sync data are dropped. */
+    async createTemplate(organizationId: string, uid: string, body: z.infer<typeof createTemplateSchema>) {
+      const content = validateContent(templateContentFromDoc(validateContent(body.content)));
+      const row = await store.insertTemplate({
+        organizationId,
+        name: body.name,
+        description: body.description ?? '',
+        audience: body.audience ?? null,
+        isDefault: !!body.isDefault,
+        content,
+        pageCount: content.pages.length,
+        createdByUid: uid,
+      });
+      if (row.isDefault) await clearOtherDefaults(organizationId, row.id, row.audience);
+      return templateSummary(row);
+    },
+    async updateTemplate(organizationId: string, id: string, patch: z.infer<typeof updateTemplateSchema>) {
+      const t = await loadTemplate(organizationId, id);
+      const next: Parameters<DocumentStore['updateTemplate']>[1] = {};
+      if (patch.name !== undefined) next.name = patch.name;
+      if (patch.description !== undefined) next.description = patch.description;
+      if (patch.audience !== undefined) next.audience = patch.audience ?? null;
+      if (patch.isDefault !== undefined) next.isDefault = patch.isDefault;
+      await store.updateTemplate(id, next);
+      const audience = next.audience !== undefined ? next.audience : t.audience;
+      if (patch.isDefault) await clearOtherDefaults(organizationId, id, audience ?? null);
+      return templateSummary((await store.getTemplate(id))!);
+    },
+    async deleteTemplate(organizationId: string, id: string) {
+      await loadTemplate(organizationId, id);
+      await store.deleteTemplate(id);
+      return { ok: true };
+    },
+    /** Names a version (e.g. "Sent to client 12 Dec"); an empty name removes it. */
+    async labelRevision(organizationId: string, id: string, revision: number, label: string | null) {
+      await load(organizationId, id);
+      const name = label?.trim() ? label.trim() : null;
+      const ok = await store.labelRevision(id, revision, name);
+      if (!ok) throw new ApiError(404, 'NOT_FOUND', 'Revision not found.');
+      return { revision, label: name };
+    },
     async find(organizationId: string, q: z.infer<typeof findDocumentSchema>) {
       const rows = await store.findForScope(organizationId, q.scopeKind, q.scopeId);
       return rows.filter((r) => (!q.audience || r.audience === q.audience) && (!q.language || r.language === q.language)).map(serializeDocument);
@@ -82,7 +212,7 @@ export function createDocumentCore(store: DocumentStore) {
     async openOrCreate(organizationId: string, uid: string, body: z.infer<typeof createDocumentSchema>) {
       const existing = (await store.findForScope(organizationId, body.scopeKind, body.scopeId)).find((r) => r.audience === body.audience && r.language === body.language);
       if (existing) return { created: false, document: serializeDocument(existing) };
-      const doc = validateContent(body.content);
+      const doc = await prepareNewDocument(organizationId, validateContent(body.content), body.audience);
       const row = await store.insert({
         organizationId,
         projectId: body.projectId ?? null,
@@ -140,13 +270,13 @@ export function createDocumentCore(store: DocumentStore) {
     async listRevisions(organizationId: string, id: string, limit = 50) {
       await load(organizationId, id);
       const rows = await store.listRevisions(id, Math.min(Math.max(limit, 1), 200));
-      return rows.map((r) => ({ revision: r.revision, reason: r.reason, restoredFrom: r.restoredFrom, createdAt: r.createdAt, createdBy: r.createdByName ?? r.createdByUid }));
+      return rows.map((r) => ({ revision: r.revision, reason: r.reason, restoredFrom: r.restoredFrom, label: r.label ?? null, createdAt: r.createdAt, createdBy: r.createdByName ?? r.createdByUid }));
     },
     async getRevision(organizationId: string, id: string, revision: number) {
       await load(organizationId, id);
       const rev = await store.getRevision(id, revision);
       if (!rev) throw new ApiError(404, 'NOT_FOUND', 'Revision not found.');
-      return { revision: rev.revision, reason: rev.reason, createdAt: rev.createdAt, doc: rev.content as PageDoc };
+      return { revision: rev.revision, reason: rev.reason, label: rev.label ?? null, createdAt: rev.createdAt, doc: rev.content as PageDoc };
     },
     /** Restoring never rewrites history: it saves the old content as a new revision. */
     async restore(organizationId: string, uid: string, id: string, revision: number) {

@@ -276,6 +276,19 @@ const TRANSLATION_CACHE_MAX = 3000;
  * Results are cached in memory per (language, text), so exporting the same document again is free.
  * A snippet the model fails to return keeps its original text.
  */
+/** Free-text rewrite of a document passage (editor "AI rewrite"); returns the model's plain text. */
+export async function rewriteTextServer(opts: { cfg: ResolvedAiExecutionConfig; system: string; prompt: string }): Promise<{ text: string; model: string }> {
+  return geminiGenerate({
+    cfg: opts.cfg,
+    model: opts.cfg.analysisModel || AI_PROVIDERS.gemini.defaultModel,
+    system: opts.system,
+    prompt: opts.prompt,
+    temperature: 0.3,
+    thinkingLevel: 'minimal',
+    maxOutputTokens: 8192,
+  });
+}
+
 export async function translateTextsServer(opts: {
   cfg: ResolvedAiExecutionConfig;
   items: Array<{ id: string; text: string }>;

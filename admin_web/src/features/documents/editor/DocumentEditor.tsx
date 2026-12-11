@@ -3,15 +3,22 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  Bookmark,
+  BookOpen,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Circle,
   CloudOff,
+  FileSignature,
   History,
   ImagePlus,
+  LayoutTemplate,
   Loader2,
   Minus,
+  Palette,
+  PanelTop,
   Plus,
   Printer,
   Redo2,
@@ -29,20 +36,27 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Modal } from '@/components/ui/modal';
+import { applyBranding, brandingOfDoc, type OrgBranding } from '@/lib/pdfdoc/branding';
+import type { DocumentLibrary } from '@/lib/pdfdoc/editor/library';
 import { useToast } from '@/components/ui/toast';
 import { browserFontCss, runPdfJob } from '@/lib/pdf/client';
 import type { SaveSnapshot } from '@/lib/pdfdoc/editor/autosave';
 import { fitImageSize, newImage, newShape, newTable, newTextBox } from '@/lib/pdfdoc/editor/factories';
 import type { DocumentPersistence, DocumentRecord } from '@/lib/pdfdoc/editor/persistence';
 import { audienceLabel as audienceName, type CopyPayload } from '@/lib/pdfdoc/editor/copy';
-import type { EditorAction } from '@/lib/pdfdoc/editor/state';
+import { newId, type EditorAction } from '@/lib/pdfdoc/editor/state';
 import type { DocLanguage } from '@/lib/pdf/labels';
 import { editorPageCss, MM_PX } from '@/lib/pdfdoc/editor/view';
 import { printPageDocInFrame } from '@/lib/pdfdoc/print';
 import { pendingUpdates } from '@/lib/pdfdoc/sync';
-import type { DocAudience, PageElement } from '@/lib/pdfdoc/types';
+import type { DocAudience, PageDoc, PageElement } from '@/lib/pdfdoc/types';
 import { cn } from '@/lib/utils';
 import { AiUpdatesDialog } from './AiUpdatesDialog';
+import { BrandingDialog } from './BrandingDialog';
+import { InsertBlockDialog, type InsertBlockKind } from './InsertBlockDialog';
+import { TemplatesDialog } from './TemplatesDialog';
 import { EditorCanvas } from './EditorCanvas';
 import { HistoryPanel } from './HistoryPanel';
 import { Inspector } from './Inspector';
@@ -122,6 +136,7 @@ export function DocumentEditor({
   backHref,
   onReload,
   versions,
+  library,
 }: {
   persistence: DocumentPersistence;
   initial: DocumentRecord;
@@ -130,10 +145,12 @@ export function DocumentEditor({
   backHref: string;
   onReload: () => void;
   versions?: EditorVersions;
+  /** Organisation templates and branding (hidden when absent). */
+  library?: DocumentLibrary;
 }) {
   const router = useRouter();
   const { toast } = useToast();
-  const { state, dispatch: rawDispatch, save, flush, applyRecord, assets, resolveAsset, refreshAssets } = useDocumentEditor(persistence, initial, readOnly);
+  const { state, dispatch: rawDispatch, save, flush, savedRevision, applyRecord, assets, resolveAsset, refreshAssets } = useDocumentEditor(persistence, initial, readOnly);
   const { doc, pageIndex, selection } = state;
   const page = doc.pages[pageIndex] ?? doc.pages[0]!;
 
@@ -148,6 +165,14 @@ export function DocumentEditor({
   const [aiReview, setAiReview] = useState<{ focusId: string | null } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const closeAiReview = useCallback(() => setAiReview(null), []);
+  const [insertMenu, setInsertMenu] = useState(false);
+  const [insertKind, setInsertKind] = useState<InsertBlockKind | null>(null);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [brandingOpen, setBrandingOpen] = useState(false);
+  const [orgBranding, setOrgBranding] = useState<OrgBranding | null>(null);
+  const [naming, setNaming] = useState<string | null>(null);
+  const [namingBusy, setNamingBusy] = useState(false);
+  const [historyKey, setHistoryKey] = useState(0);
   const [copyNotice, setCopyNotice] = useState<{ targetId: string; targetAudience: DocAudience; message: string } | null>(null);
   const editableRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -291,6 +316,46 @@ export function DocumentEditor({
       setCopyNotice(result);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not copy to the other version.', 'error');
+    }
+  }
+
+  // Organisation branding (name and logo) prefills the cover, header / footer and branding forms.
+  useEffect(() => {
+    if (!library) return;
+    let cancelled = false;
+    library
+      .getBranding()
+      .then((s) => !cancelled && setOrgBranding(s.branding))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [library]);
+  const orgName = orgBranding?.orgName || undefined;
+  const docBranding = useMemo(() => brandingOfDoc(doc, orgName), [doc, orgName]);
+
+  /** Replaces the whole document as one undoable step (templates, branding). */
+  const applyWholeDoc = (next: PageDoc, message?: string) => {
+    setEditingId(null);
+    dispatch({ type: 'applyDoc', doc: next });
+    if (message) toast(message, 'success');
+  };
+
+  /** Saves pending edits, then names the saved revision. */
+  async function saveNamedVersion(label: string) {
+    if (!persistence.labelRevision) return;
+    setNamingBusy(true);
+    try {
+      await flush();
+      const revision = savedRevision() ?? save.revision;
+      await persistence.labelRevision(revision, label.trim());
+      toast(`Saved version ${revision} as “${label.trim()}”.`, 'success');
+      setNaming(null);
+      setHistoryKey((k) => k + 1);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not name this version.', 'error');
+    } finally {
+      setNamingBusy(false);
     }
   }
 
@@ -525,6 +590,49 @@ export function DocumentEditor({
               <ToolBtn label="Add table" onClick={addTable}>
                 <Table2 className="h-4 w-4" /> Table
               </ToolBtn>
+              <div className="relative">
+                <ToolBtn label="Insert a ready-made block" onClick={() => setInsertMenu((v) => !v)} active={insertMenu}>
+                  <BookOpen className="h-4 w-4" /> Insert <ChevronDown className="h-3 w-3" />
+                </ToolBtn>
+                {insertMenu && (
+                  <>
+                    <div className="fixed inset-0 z-10" onClick={() => setInsertMenu(false)} />
+                    <div role="menu" className="absolute top-full left-0 z-20 mt-1 w-48 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 shadow-xl">
+                      {(
+                        [
+                          ['cover', 'Cover page', <BookOpen key="c" className="h-4 w-4" />],
+                          ['headerFooter', 'Header & footer', <PanelTop key="h" className="h-4 w-4" />],
+                          ['signature', 'Signature block', <FileSignature key="s" className="h-4 w-4" />],
+                        ] as const
+                      ).map(([kind, label, icon]) => (
+                        <button
+                          key={kind}
+                          role="menuitem"
+                          type="button"
+                          onClick={() => {
+                            setInsertMenu(false);
+                            setEditingId(null);
+                            setInsertKind(kind);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--bg-elevated)]"
+                        >
+                          {icon} {label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+              {library && (
+                <>
+                  <ToolBtn label="Templates" onClick={() => setTemplatesOpen(true)}>
+                    <LayoutTemplate className="h-4 w-4" /> <span className="hidden 2xl:inline">Templates</span>
+                  </ToolBtn>
+                  <ToolBtn label="Branding" onClick={() => setBrandingOpen(true)}>
+                    <Palette className="h-4 w-4" /> <span className="hidden 2xl:inline">Branding</span>
+                  </ToolBtn>
+                </>
+              )}
               <span className="mx-1.5 h-6 w-px bg-[var(--border-subtle)]" />
               <ToolBtn label="Undo (Ctrl+Z)" onClick={() => { setEditingId(null); dispatch({ type: 'undo' }); }} disabled={!canUndo}>
                 <Undo2 className="h-4 w-4" />
@@ -570,6 +678,11 @@ export function DocumentEditor({
           <ToolBtn label={showMarkers ? 'Hide AI / edited markers' : 'Show AI / edited markers'} onClick={() => setShowMarkers((v) => !v)} active={showMarkers}>
             <Sparkles className="h-4 w-4" />
           </ToolBtn>
+          {!readOnly && persistence.labelRevision && (
+            <ToolBtn label="Save named version" onClick={() => setNaming('')}>
+              <Bookmark className="h-4 w-4" />
+            </ToolBtn>
+          )}
           <ToolBtn label="Version history" onClick={() => setHistoryOpen((v) => !v)} active={historyOpen}>
             <History className="h-4 w-4" />
           </ToolBtn>
@@ -700,6 +813,8 @@ export function DocumentEditor({
               onRestore={restore}
               onClose={() => setHistoryOpen(false)}
               resolveAsset={resolveAsset}
+              canLabel={!readOnly}
+              refreshKey={historyKey}
             />
           ) : (
             <Inspector
@@ -714,6 +829,7 @@ export function DocumentEditor({
                 fileRef.current?.click();
               }}
               onCompareAi={(id) => setAiReview({ focusId: id })}
+              onRewrite={persistence.rewrite ? (req) => persistence.rewrite!(req) : undefined}
             />
           )}
         </aside>
@@ -722,6 +838,52 @@ export function DocumentEditor({
       {aiReview && (
         <AiUpdatesDialog updates={aiUpdates} focusId={aiReview.focusId} readOnly={readOnly} dispatch={dispatch} onClose={closeAiReview} />
       )}
+
+      <InsertBlockDialog key={insertKind ?? 'none'} kind={insertKind} onClose={() => setInsertKind(null)} doc={doc} pageIndex={pageIndex} orgName={orgName ?? docBranding.orgName} dispatch={dispatch} />
+      {library && (
+        <>
+          <TemplatesDialog open={templatesOpen} onClose={() => setTemplatesOpen(false)} library={library} doc={doc} orgName={orgName ?? docBranding.orgName} readOnly={readOnly} onChange={applyWholeDoc} />
+          {brandingOpen && (
+            <BrandingDialog
+              open
+              onClose={() => setBrandingOpen(false)}
+              library={library}
+              current={docBranding}
+              readOnly={readOnly}
+              onApply={(b) => {
+                if (b.orgName) setOrgBranding((o) => ({ ...(o ?? b), orgName: b.orgName }));
+                applyWholeDoc(applyBranding(doc, b, newId), 'Branding applied to this document.');
+              }}
+            />
+          )}
+        </>
+      )}
+      <Modal
+        open={naming !== null}
+        onClose={() => !namingBusy && setNaming(null)}
+        title="Save named version"
+        subtitle="Saves your changes and names this version so you can find it in the history."
+        maxWidth="max-w-sm"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setNaming(null)} disabled={namingBusy}>
+              Cancel
+            </Button>
+            <Button variant="default" disabled={namingBusy || !naming?.trim()} onClick={() => naming && void saveNamedVersion(naming)} data-testid="named-version-save">
+              {namingBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save version
+            </Button>
+          </>
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (naming?.trim()) void saveNamedVersion(naming);
+          }}
+        >
+          <Input aria-label="Version name" autoFocus maxLength={80} placeholder="e.g. Sent to client · 12 Dec" value={naming ?? ''} onChange={(e) => setNaming(e.target.value)} />
+        </form>
+      </Modal>
 
       <input
         ref={fileRef}

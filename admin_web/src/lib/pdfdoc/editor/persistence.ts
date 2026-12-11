@@ -1,5 +1,6 @@
 /** How the editor loads and saves documents: API-backed or local (in-memory, for previews). */
 
+import type { RewriteItem, RewriteRequest } from '../rewrite.ts';
 import type { PageDoc } from '../types.ts';
 
 export interface DocumentRecord {
@@ -17,6 +18,8 @@ export interface RevisionSummary {
   revision: number;
   reason: string;
   restoredFrom?: number | null;
+  /** Name given to the version ("Sent to client 12 Dec"). */
+  label?: string | null;
   createdAt: string;
   createdBy?: string | null;
 }
@@ -45,6 +48,10 @@ export interface DocumentPersistence {
    * changed) and returns the stored record. Absent for local documents.
    */
   syncWithAi?(): Promise<{ changed: boolean; report: AiSyncReport | null; record: DocumentRecord }>;
+  /** Names (or un-names with null) a saved version. */
+  labelRevision?(revision: number, label: string | null): Promise<{ revision: number; label: string | null }>;
+  /** AI rewrite of a passage (server AI); returns the new text as paragraphs / list items. */
+  rewrite?(req: Omit<RewriteRequest, 'language'> & { language?: RewriteRequest['language'] }): Promise<{ items: RewriteItem[] }>;
 }
 
 /** What an AI sync did: the section keys per outcome (see lib/pdfdoc/sync.ts). */
@@ -58,10 +65,10 @@ export interface AiSyncReport {
 }
 
 /** Keeps everything in memory (screenshots, tests, offline previews). */
-export function createLocalPersistence(initial: PageDoc, opts: { delayMs?: number } = {}): DocumentPersistence & { revisions: Array<{ revision: number; reason: string; doc: PageDoc; createdAt: string; restoredFrom?: number }> } {
+export function createLocalPersistence(initial: PageDoc, opts: { delayMs?: number } = {}): DocumentPersistence & { revisions: Array<{ revision: number; reason: string; doc: PageDoc; createdAt: string; restoredFrom?: number; label?: string | null }> } {
   const wait = () => new Promise((r) => setTimeout(r, opts.delayMs ?? 0));
   const assets = new Map<string, string>();
-  const revisions = [{ revision: 1, reason: 'create', doc: structuredClone(initial), createdAt: new Date().toISOString() }] as Array<{ revision: number; reason: string; doc: PageDoc; createdAt: string; restoredFrom?: number }>;
+  const revisions = [{ revision: 1, reason: 'create', doc: structuredClone(initial), createdAt: new Date().toISOString() }] as Array<{ revision: number; reason: string; doc: PageDoc; createdAt: string; restoredFrom?: number; label?: string | null }>;
   let current = { revision: 1, doc: structuredClone(initial), updatedAt: new Date().toISOString() };
   return {
     revisions,
@@ -80,7 +87,7 @@ export function createLocalPersistence(initial: PageDoc, opts: { delayMs?: numbe
     },
     async listRevisions() {
       await wait();
-      return [...revisions].reverse().map(({ revision, reason, createdAt, restoredFrom }) => ({ revision, reason, createdAt, restoredFrom }));
+      return [...revisions].reverse().map(({ revision, reason, createdAt, restoredFrom, label }) => ({ revision, reason, createdAt, restoredFrom, label: label ?? null }));
     },
     async getRevision(revision) {
       const r = revisions.find((x) => x.revision === revision);
@@ -109,6 +116,12 @@ export function createLocalPersistence(initial: PageDoc, opts: { delayMs?: numbe
     },
     assetUrl(assetId) {
       return assets.get(assetId);
+    },
+    async labelRevision(revision, label) {
+      const r = revisions.find((x) => x.revision === revision);
+      if (!r) throw new Error('Revision not found.');
+      r.label = label?.trim() ? label.trim() : null;
+      return { revision, label: r.label };
     },
   };
 }

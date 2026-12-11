@@ -79,6 +79,8 @@ export function useDocumentEditor(persistence: DocumentPersistence, initial: Doc
   }, []);
 
   const flush = useCallback(() => saverRef.current?.flush() ?? Promise.resolve(), []);
+  /** The latest saved revision (current even right after [flush], before React re-renders). */
+  const savedRevision = useCallback(() => saverRef.current?.state.revision ?? null, []);
 
-  return { state, dispatch, save, flush, applyRecord, assets, resolveAsset, refreshAssets };
+  return { state, dispatch, save, flush, savedRevision, applyRecord, assets, resolveAsset, refreshAssets };
 }

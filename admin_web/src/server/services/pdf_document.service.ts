@@ -12,12 +12,16 @@ import {
   assetUploadSchema,
   createDocumentCore,
   createDocumentSchema,
+  createTemplateSchema,
   findDocumentSchema,
+  labelRevisionSchema,
   saveDocumentSchema,
+  updateTemplateSchema,
 } from '../documents/core.ts';
+import { rewriteRequestSchema } from '../../lib/pdfdoc/rewrite.ts';
 import { buildOrgRootPath } from '../storage/policy.ts';
 
-export { assetUploadSchema, createDocumentSchema, findDocumentSchema, saveDocumentSchema };
+export { assetUploadSchema, createDocumentSchema, createTemplateSchema, findDocumentSchema, labelRevisionSchema, rewriteRequestSchema, saveDocumentSchema, updateTemplateSchema };
 
 type StoreGlobal = typeof globalThis & { __brieflyPdfDocStore?: DocumentStore };
 
@@ -72,6 +76,82 @@ export async function getDocumentRevision(ctx: AuthContext, orgId: string, id: s
 export async function restoreDocumentRevision(ctx: AuthContext, orgId: string, id: string, revision: number) {
   await requireOrgPermission(ctx, orgId, 'documents.edit');
   return core().restore(orgId, ctx.uid, id, revision);
+}
+
+/** Names (or un-names) a version: "Sent to client 12 Dec". */
+export async function labelDocumentRevision(ctx: AuthContext, orgId: string, id: string, revision: number, body: z.infer<typeof labelRevisionSchema>) {
+  await requireOrgPermission(ctx, orgId, 'documents.edit');
+  return core().labelRevision(orgId, id, revision, body.label);
+}
+
+// ── Templates and branding ─────────────────────────────────────────────────────────────────
+
+export async function listDocumentTemplates(ctx: AuthContext, orgId: string) {
+  await requireOrgPermission(ctx, orgId, 'documents.view');
+  const { builtInTemplateSummaries } = await import('../../lib/pdfdoc/templates.ts');
+  return { items: await core().listTemplates(orgId), builtIn: builtInTemplateSummaries() };
+}
+
+export async function getDocumentTemplate(ctx: AuthContext, orgId: string, templateId: string) {
+  await requireOrgPermission(ctx, orgId, 'documents.view');
+  return core().getTemplate(orgId, templateId);
+}
+
+export async function createDocumentTemplate(ctx: AuthContext, orgId: string, body: z.infer<typeof createTemplateSchema>) {
+  await requireOrgPermission(ctx, orgId, 'documents.edit');
+  return core().createTemplate(orgId, ctx.uid, body);
+}
+
+export async function updateDocumentTemplate(ctx: AuthContext, orgId: string, templateId: string, body: z.infer<typeof updateTemplateSchema>) {
+  await requireOrgPermission(ctx, orgId, 'documents.edit');
+  return core().updateTemplate(orgId, templateId, body);
+}
+
+export async function deleteDocumentTemplate(ctx: AuthContext, orgId: string, templateId: string) {
+  await requireOrgPermission(ctx, orgId, 'documents.edit');
+  return core().deleteTemplate(orgId, templateId);
+}
+
+/** Saved branding, or a suggestion from the organisation profile (name and logo). */
+export async function getDocumentBranding(ctx: AuthContext, orgId: string) {
+  const member = await requireOrgPermission(ctx, orgId, 'documents.view');
+  const saved = await core().branding(orgId);
+  if (saved) return { branding: saved, saved: true, canManage: member.permissions.includes('organization.manage') };
+  const { brandingFromOrganization } = await import('../../lib/pdfdoc/branding.ts');
+  let org: { name?: string | null; logoUrl?: string | null } | null = { name: member.organizationName };
+  try {
+    const { gqlRead } = await import('../firebase/admin.ts');
+    const res = await gqlRead<{ organization: { name: string; logoUrl: string | null } | null }>(`query ServerDocOrgBrand($id: UUID!) { organization(id: $id) { name logoUrl } }`, { id: orgId });
+    org = res.organization ?? org;
+  } catch {
+    // Name from the membership is enough.
+  }
+  return { branding: brandingFromOrganization(org), saved: false, canManage: member.permissions.includes('organization.manage') };
+}
+
+/** Saving the organisation's branding is an organisation setting. */
+export async function saveDocumentBranding(ctx: AuthContext, orgId: string, body: unknown) {
+  await requireOrgPermission(ctx, orgId, 'organization.manage');
+  return { branding: await core().saveBranding(orgId, ctx.uid, body), saved: true };
+}
+
+// ── AI rewrite ─────────────────────────────────────────────────────────────────────────────
+
+/** Rewrites a passage (shorten, formal, expand, translate, bullets, custom) and returns the new text as items. */
+export async function rewriteDocumentText(ctx: AuthContext, orgId: string, id: string, body: z.infer<typeof rewriteRequestSchema>) {
+  await requireOrgPermission(ctx, orgId, 'documents.edit');
+  await core().load(orgId, id);
+  const [{ buildRewritePrompt, parseRewriteOutput }, { resolveServerAiConfigForUser }, { rewriteTextServer }] = await Promise.all([
+    import('../../lib/pdfdoc/rewrite.ts'),
+    import('./ai.service.ts'),
+    import('../ai/provider.ts'),
+  ]);
+  const cfg = await resolveServerAiConfigForUser(ctx.uid);
+  const { system, prompt } = buildRewritePrompt(body);
+  const res = await rewriteTextServer({ cfg, system, prompt });
+  const items = parseRewriteOutput(res.text);
+  if (!items.length) throw new (await import('../http/errors.ts')).ApiError(502, 'INTERNAL_ERROR', 'The AI returned no text. Try again.');
+  return { items, text: items.map((i) => (i.kind === 'paragraph' ? i.text : `- ${i.text}`)).join('\n'), model: res.model };
 }
 
 /** Registers an image and returns where to upload it (signed GCS URL, or the dev upload route). */
