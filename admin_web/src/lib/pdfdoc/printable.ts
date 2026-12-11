@@ -25,6 +25,7 @@ export function assetIdsOf(doc: PageDoc): string[] {
 export function pdfFileName(title: string): string {
   const base = title
     .normalize('NFC')
+    // oxlint-disable-next-line no-control-regex -- strip control characters from file names
     .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()

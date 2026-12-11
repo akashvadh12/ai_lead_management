@@ -20,6 +20,8 @@ import '../../ai_analysis/domain/ai_analysis_record.dart';
 import '../../ai_analysis/domain/transcript.dart';
 import '../../ai_analysis/presentation/analysis_details_screen.dart';
 import '../../authentication/presentation/session_cubit.dart';
+import '../../documents/domain/saved_document.dart';
+import '../../documents/presentation/edit_pdf_sheet.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/meeting_audio_store.dart';
 import '../data/meeting_storage_service.dart';
@@ -467,6 +469,12 @@ class _MeetingViewState extends State<_MeetingView> {
             tooltip: 'Send analysis to team',
             icon: const Icon(Icons.send_outlined),
             onPressed: _sendAnalysis,
+          ),
+        if (ready && context.watch<OrganizationCubit>().state.permissions.can('documents.view'))
+          EditPdfButton(
+            orgId: m.organizationId,
+            scope: DocumentScope.meeting(m.id),
+            canEdit: context.watch<OrganizationCubit>().state.permissions.can('documents.edit'),
           ),
         if (ready)
           IconButton(

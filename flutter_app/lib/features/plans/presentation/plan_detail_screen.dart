@@ -8,6 +8,8 @@ import '../../../core/utils/firestore_utils.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
+import '../../documents/domain/saved_document.dart';
+import '../../documents/presentation/edit_pdf_sheet.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/plan_repository.dart';
 import '../domain/project_plan.dart';
@@ -61,6 +63,12 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                     () => context.read<PlanRepository>().setStatus(orgId, widget.projectId, widget.planId, 'final'),
                     successMessage: 'Plan marked final',
                   ),
+                ),
+              if (plan != null && perms.can('documents.view'))
+                EditPdfButton(
+                  orgId: orgId,
+                  scope: DocumentScope.plan(widget.planId, projectId: widget.projectId),
+                  canEdit: perms.can('documents.edit'),
                 ),
               if (plan != null)
                 IconButton(

@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../documents/domain/saved_document.dart';
+import '../../documents/presentation/edit_pdf_sheet.dart';
+
 import '../../../app/app_stage.dart';
 import '../../../app/theme/neo.dart';
 import '../../../core/permissions/app_permissions.dart';
@@ -105,6 +108,12 @@ class _ProjectDetailsView extends StatelessWidget {
             icon: const Icon(Icons.info_outline),
             onPressed: () => _openDetailsSheet(context),
           ),
+          if (p.can('documents.view'))
+            EditPdfButton(
+              orgId: context.read<OrganizationCubit>().state.orgId,
+              scope: DocumentScope.project(project.id),
+              canEdit: p.can('documents.edit'),
+            ),
           IconButton(
             tooltip: 'Project plans',
             icon: const Icon(Icons.assignment_outlined),

@@ -33,6 +33,7 @@ const ALL_HANDLES = Object.keys(HANDLES) as Handle[];
 const MIN_HIT_MM = 2.5;
 /** Pointer travel (CSS px) before a press becomes a drag. */
 const DRAG_THRESHOLD_PX = 3;
+const DOUBLE_TAP_MS = 350;
 
 /** Follows the pointer until it is released (window listeners, so fast drags never escape). */
 function track(onMove: (e: PointerEvent) => void, onEnd: (e: PointerEvent) => void) {
@@ -78,6 +79,8 @@ export interface EditorCanvasProps {
   onTextSelectionChange?: () => void;
   /** Opens the "Your version / New AI version" review for a box with a pending AI update. */
   onOpenAiUpdate?: (elementId: string) => void;
+  /** Touch / coarse pointer: bigger handles; a tap selects, dragging a selected element moves it, double-tap edits text. */
+  coarse?: boolean;
 }
 
 /** The A4 page: print-exact rendering plus selection, drag, resize, rotate, snapping and in-place text editing. */
@@ -95,12 +98,14 @@ export function EditorCanvas({
   editableRef,
   onTextSelectionChange,
   onOpenAiUpdate,
+  coarse = false,
 }: EditorCanvasProps) {
   const pageRef = useRef<HTMLDivElement>(null);
   const staticRef = useRef<HTMLDivElement>(null);
   const [guides, setGuides] = useState<Guide[]>([]);
   const [marquee, setMarquee] = useState<Rect | null>(null);
   const [measured, setMeasured] = useState<Record<string, number>>({});
+  const lastTap = useRef<{ id: string; at: number } | null>(null);
   const scale = MM_PX * zoom;
   const px = (n: number) => `${n / zoom}px`;
 
@@ -137,6 +142,22 @@ export function EditorCanvas({
     if (e.shiftKey || e.metaKey || e.ctrlKey) {
       dispatch({ type: 'select', ids: [el.id], additive: true });
       return;
+    }
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      // Double-tap edits a text box (dblclick is unreliable on touch screens).
+      const now = Date.now();
+      const prev = lastTap.current;
+      lastTap.current = { id: el.id, at: now };
+      if (prev && prev.id === el.id && now - prev.at < DOUBLE_TAP_MS) {
+        lastTap.current = null;
+        startEditing(el);
+        return;
+      }
+      // A tap on an unselected element only selects it, so a swipe over the page still scrolls.
+      if (!selection.includes(el.id)) {
+        dispatch({ type: 'select', ids: [el.id] });
+        return;
+      }
     }
     let ids = selection;
     if (!selection.includes(el.id)) {
@@ -220,6 +241,8 @@ export function EditorCanvas({
     if (editingId) setEditingId(null);
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
     if (!additive) dispatch({ type: 'select', ids: [] });
+    // Touch: tapping empty paper clears the selection; swiping scrolls the page instead of drawing a marquee.
+    if (e.pointerType === 'touch') return;
     const start = pointerMm(e);
     let rect: Rect | null = null;
     track(
@@ -243,6 +266,11 @@ export function EditorCanvas({
     dispatch({ type: 'select', ids: [el.id] });
     setEditingId(el.id);
   }
+
+  // Comfortable touch targets (~22px handles) on coarse pointers.
+  const handlePx = coarse ? 22 : 9;
+  const rotatePx = coarse ? 26 : 12;
+  const stemPx = coarse ? 30 : 20;
 
   const single = selection.length === 1 ? page.elements.find((el) => el.id === selection[0]) : undefined;
   const chip = (bg: string, fg = '#fff'): CSSProperties => ({
@@ -271,7 +299,7 @@ export function EditorCanvas({
       >
         <div ref={staticRef} className="pointer-events-none absolute inset-0" dangerouslySetInnerHTML={{ __html: html }} />
 
-        <div className="absolute inset-0" onPointerDown={startMarquee} data-testid="pdf-page-overlay">
+        <div className="absolute inset-0" onPointerDown={startMarquee} style={{ touchAction: 'manipulation' }} data-testid="pdf-page-overlay">
           {page.elements.map((el) => {
             if (el.id === editingId) return null;
             const h = heightOf(el);
@@ -297,6 +325,8 @@ export function EditorCanvas({
                   height: `${hitH}mm`,
                   transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
                   cursor: readOnly || el.locked ? 'default' : 'move',
+                  // Selected, movable elements take the gesture; others let the page scroll / pinch.
+                  touchAction: isSel && !readOnly && !el.locked ? 'none' : 'manipulation',
                   outline:
                     !isSel && showMarkers && (el.source === 'ai' || el.pendingAi)
                       ? `${px(1)} dashed ${markerColor}`
@@ -373,24 +403,25 @@ export function EditorCanvas({
                       style={{
                         left: HANDLES[hd].left,
                         top: HANDLES[hd].top,
-                        width: px(9),
-                        height: px(9),
-                        marginLeft: px(-4.5),
-                        marginTop: px(-4.5),
+                        width: px(handlePx),
+                        height: px(handlePx),
+                        marginLeft: px(-handlePx / 2),
+                        marginTop: px(-handlePx / 2),
                         cursor: HANDLES[hd].cursor,
+                        touchAction: 'none',
                       }}
                     />
                   ))}
                 {showHandles && !isLine && (
                   <>
-                    <span className="absolute bg-[#2563eb]" style={{ left: '50%', top: px(-20), width: px(1), height: px(20) }} />
+                    <span className="absolute bg-[#2563eb]" style={{ left: '50%', top: px(-stemPx), width: px(1), height: px(stemPx) }} />
                     <span
                       role="presentation"
                       data-handle="rotate"
                       title="Rotate (Shift snaps to 15°)"
                       onPointerDown={(e) => startRotate(e, el)}
                       className="pointer-events-auto absolute rounded-full border border-[#2563eb] bg-white"
-                      style={{ left: '50%', top: px(-26), width: px(12), height: px(12), marginLeft: px(-6), cursor: 'grab' }}
+                      style={{ left: '50%', top: px(-stemPx - rotatePx / 2), width: px(rotatePx), height: px(rotatePx), marginLeft: px(-rotatePx / 2), cursor: 'grab', touchAction: 'none' }}
                     />
                   </>
                 )}
@@ -492,7 +523,7 @@ function TextBoxEditor({
         onSelectionChange?.();
       }}
       onKeyUp={() => onSelectionChange?.()}
-      onMouseUp={() => onSelectionChange?.()}
+      onPointerUp={() => onSelectionChange?.()}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault();

@@ -11,6 +11,7 @@ import { createApiPersistence } from '@/lib/pdfdoc/editor/api';
 import { createApiLibrary } from '@/lib/pdfdoc/editor/library';
 import type { DocumentRecord } from '@/lib/pdfdoc/editor/persistence';
 import { DocumentEditor, type EditorVersions } from './editor/DocumentEditor';
+import { embedEditorPath, postEmbedEvent } from '@/lib/pdfdoc/editor/embed';
 import { copyToSibling, openVersionOf } from './siblings';
 
 function backHrefFor(record: DocumentRecord | null): string {
@@ -21,7 +22,7 @@ function backHrefFor(record: DocumentRecord | null): string {
 }
 
 /** Loads a saved PDF document and opens it in the canvas editor. */
-export function DocumentEditorPage({ docId }: { docId: string }) {
+export function DocumentEditorPage({ docId, embedded }: { docId: string; embedded?: { parentOrigin: string | null } }) {
   const params = useSearchParams();
   const router = useRouter();
   const { activeOrgId, can } = useOrg();
@@ -59,13 +60,18 @@ export function DocumentEditorPage({ docId }: { docId: string }) {
 
   const versions = useMemo<EditorVersions | undefined>(() => {
     if (!orgId || !record) return undefined;
-    const go = (id: string) => router.push(`/documents/${encodeURIComponent(id)}?org=${encodeURIComponent(orgId)}`);
+    const go = (id: string) => {
+      if (embedded) {
+        postEmbedEvent(window as never, { type: 'navigate', docId: id }, embedded.parentOrigin);
+        router.replace(embedEditorPath(orgId, id));
+      } else router.push(`/documents/${encodeURIComponent(id)}?org=${encodeURIComponent(orgId)}`);
+    };
     return {
       go,
       open: async (audience, language) => go(await openVersionOf(orgId, record.doc, record.projectId, audience, language)),
       copy: (payload, loadAsset) => copyToSibling({ orgId, doc: record.doc, projectId: record.projectId, payload, loadAsset }),
     };
-  }, [orgId, record, router]);
+  }, [orgId, record, router, embedded]);
 
   if (error) {
     return (
@@ -77,9 +83,19 @@ export function DocumentEditorPage({ docId }: { docId: string }) {
           <button type="button" onClick={reload} className="h-9 rounded-xl border border-[var(--border-strong)] px-4 text-sm">
             Try again
           </button>
-          <Link href="/meetings" className="inline-flex h-9 items-center rounded-xl bg-[#2563eb] px-4 text-sm font-medium text-white">
-            Back to sessions
-          </Link>
+          {embedded ? (
+            <button
+              type="button"
+              onClick={() => postEmbedEvent(window as never, { type: 'close', revision: null }, embedded.parentOrigin)}
+              className="inline-flex h-9 items-center rounded-xl bg-[#2563eb] px-4 text-sm font-medium text-white"
+            >
+              Close
+            </button>
+          ) : (
+            <Link href="/meetings" className="inline-flex h-9 items-center rounded-xl bg-[#2563eb] px-4 text-sm font-medium text-white">
+              Back to sessions
+            </Link>
+          )}
         </div>
       </div>
     );
@@ -103,7 +119,8 @@ export function DocumentEditorPage({ docId }: { docId: string }) {
       backHref={backHrefFor(record)}
       onReload={reload}
       versions={versions}
-          library={library}
+      library={library}
+      embedded={embedded && orgId ? { orgId, parentOrigin: embedded.parentOrigin } : undefined}
     />
   );
 }
