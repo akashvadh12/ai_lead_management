@@ -3,8 +3,12 @@
 /**
  * Compact, drag-sortable masonry used by the dashboard.
  *
- * - Cards are packed into 1 or 2 columns (shortest column first, "wide" cards span both), so there are
+ * - A 12-column grid (1 column on narrow screens). Every card has a column span (3-12, so 1/4, 1/3, 1/2, 2/3, full)
+ *   and an optional minimum height; cards are packed masonry-style (lowest free position first), so there are
  *   never empty grid cells or tall voids below short cards - only a small, constant gap.
+ * - Resize handles (right edge, bottom edge, corner; Shift+arrows on a focused handle) in customize mode. Width snaps to
+ *   column spans, height snaps to 8px and can never go below the card's natural content height. The neighbours
+ *   reflow live and the new size is committed on release (`onResize`).
  * - Every card is absolutely positioned with a transform, so reordering is a pure transform animation.
  * - In customize mode a card can be picked up by pressing on it (mouse: move 5px; touch / pen: press and hold;
  *   grip handle: immediately). The picked card follows the pointer (lifted: scale + shadow) while the other
@@ -24,7 +28,13 @@ import { cn } from '@/lib/utils';
 const GAP_DESKTOP = 14;
 const GAP_MOBILE = 10;
 /** Container width from which two columns are used. */
-const TWO_COLUMN_MIN_WIDTH = 860;
+const TWELVE_COLUMN_MIN_WIDTH = 860;
+const COLUMNS = 12;
+/** Narrowest a card may become, in px (the minimum span is derived from it). */
+const MIN_CARD_WIDTH = 250;
+const HEIGHT_STEP = 8;
+const KEYBOARD_HEIGHT_STEP = 16;
+const MAX_HEIGHT = 1600;
 const MOUSE_DRAG_THRESHOLD = 5;
 const TOUCH_HOLD_MS = 260;
 const TOUCH_CANCEL_MOVE = 9;
@@ -41,13 +51,23 @@ export interface GridItemRenderContext {
     'aria-describedby': string;
   };
   dragging: boolean;
+  /** The card has a user-chosen height (lists then fill it instead of showing their default row count). */
+  customHeight: boolean;
+  resizing: boolean;
 }
+
+export interface GridSize { span: number; height: number | undefined }
 
 interface Props<Id extends string> {
   ids: Id[];
-  isWide: (id: Id) => boolean;
+  /** Chosen column span (1-12). Ignored on narrow screens, where every card is full width. */
+  getSpan: (id: Id) => number;
+  /** Chosen minimum height in px, or undefined for "as tall as the content". */
+  getHeight: (id: Id) => number | undefined;
   customizing: boolean;
   onReorder: (ids: Id[]) => void;
+  /** `null` = reset this card to its default size. */
+  onResize: (id: Id, size: GridSize | null) => void;
   renderItem: (id: Id, context: GridItemRenderContext) => ReactNode;
   getLabel: (id: Id) => string;
   itemClassName?: (id: Id) => string | undefined;
@@ -78,26 +98,30 @@ function scrollParent(element: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
-function packSlots<Id extends string>(order: Id[], heights: Map<Id, number>, wide: (id: Id) => boolean, width: number, columns: number, gap: number) {
+function packSlots<Id extends string>(order: Id[], heights: Map<Id, number>, spanOf: (id: Id) => number, width: number, columns: number, gap: number) {
   const slots = new Map<Id, Slot>();
-  const columnWidth = columns === 1 ? width : (width - gap) / 2;
+  const columnWidth = (width - (columns - 1) * gap) / columns;
   const columnHeights = Array.from({ length: columns }, () => 0);
   for (const id of order) {
     const h = heights.get(id) ?? 0;
-    if (columns === 1 || wide(id)) {
-      const y = Math.max(...columnHeights);
-      slots.set(id, { x: 0, y, w: width, h });
-      columnHeights.fill(y + h + gap);
-    } else {
-      const column = columnHeights[0] <= columnHeights[1] ? 0 : 1;
-      slots.set(id, { x: column * (columnWidth + gap), y: columnHeights[column], w: columnWidth, h });
-      columnHeights[column] += h + gap;
+    const span = columns === 1 ? 1 : Math.min(columns, Math.max(1, spanOf(id)));
+    let bestColumn = 0;
+    let bestY = Infinity;
+    for (let column = 0; column + span <= columns; column++) {
+      let y = 0;
+      for (let k = column; k < column + span; k++) y = Math.max(y, columnHeights[k]);
+      if (y < bestY - 0.5) { bestY = y; bestColumn = column; }
     }
+    slots.set(id, { x: bestColumn * (columnWidth + gap), y: bestY, w: span * columnWidth + (span - 1) * gap, h });
+    for (let k = bestColumn; k < bestColumn + span; k++) columnHeights[k] = bestY + h + gap;
   }
   return { slots, height: Math.max(0, Math.max(...columnHeights) - gap) };
 }
 
-export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onReorder, renderItem, getLabel, itemClassName, onItemClick }: Props<Id>) {
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const ceilStep = (value: number) => Math.ceil(value / HEIGHT_STEP) * HEIGHT_STEP;
+
+export function DashboardGrid<Id extends string>({ ids, getSpan, getHeight, customizing, onReorder, onResize, renderItem, getLabel, itemClassName, onItemClick }: Props<Id>) {
   const containerRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef(new Map<Id, HTMLDivElement>());
   const reducedMotion = useReducedMotion();
@@ -119,13 +143,27 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
   const [domOrder, setDomOrder] = useState<Id[] | null>(null);
 
   const order = previewOrder ?? ids;
-  const columns = width >= TWO_COLUMN_MIN_WIDTH ? 2 : 1;
+  const columns = width >= TWELVE_COLUMN_MIN_WIDTH ? COLUMNS : 1;
   const gap = width >= 640 ? GAP_DESKTOP : GAP_MOBILE;
+  const columnWidth = (width - (columns - 1) * gap) / columns;
+  const minSpan = columns === 1 ? 1 : clamp(Math.ceil((MIN_CARD_WIDTH + gap) / (columnWidth + gap)), 2, 6);
+
+  /** Size being changed right now (before it is committed on release). */
+  const [live, setLive] = useState<{ id: Id; span: number; height: number | undefined } | null>(null);
+  const spanOf = useCallback((id: Id) => (columns === 1 ? 1 : clamp(live?.id === id ? live.span : getSpan(id), minSpan, COLUMNS)), [columns, getSpan, live, minSpan]);
+  const heightOf = useCallback((id: Id) => (live?.id === id ? live.height : getHeight(id)), [getHeight, live]);
 
   const { slots, height } = useMemo(
-    () => packSlots(order, heights, isWide, width, columns, gap),
-    [order, heights, isWide, width, columns, gap],
+    () => packSlots(order, heights, spanOf, width, columns, gap),
+    [order, heights, spanOf, width, columns, gap],
   );
+  const geometry = useRef({ columns, columnWidth, gap, minSpan });
+  useEffect(() => { geometry.current = { columns, columnWidth, gap, minSpan }; }, [columns, columnWidth, gap, minSpan]);
+  const getSpanRef = useRef(getSpan);
+  const getHeightRef = useRef(getHeight);
+  const onResizeRef = useRef(onResize);
+  useEffect(() => { getSpanRef.current = getSpan; getHeightRef.current = getHeight; onResizeRef.current = onResize; }, [getSpan, getHeight, onResize]);
+  const resizeRef = useRef<{ id: Id; pointerId: number; mode: 'e' | 's' | 'se'; startX: number; startY: number; startW: number; startH: number; span: number; height: number | undefined } | null>(null);
 
   const dragRef = useRef<{
     id: Id; pointerId: number; offsetX: number; offsetY: number; clientX: number; clientY: number;
@@ -170,7 +208,7 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
     const ro = new ResizeObserver(measure);
     itemRefs.current.forEach((element) => ro.observe(element));
     return () => ro.disconnect();
-  }, [width, ids, columns]);
+  }, [width, ids, columns, live]);
 
   // New cards appear in place (no slide-in from 0,0); everything else animates.
   useLayoutEffect(() => {
@@ -309,6 +347,81 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
     autoScroll.current.raf = requestAnimationFrame(tick);
   }, [updateDrag]);
 
+  /* ---------- resize mechanics ---------- */
+  const naturalHeight = useCallback((id: Id) => {
+    const element = itemRefs.current.get(id);
+    if (!element) return HEIGHT_STEP;
+    const previous = element.style.minHeight;
+    element.style.minHeight = '0px';
+    const natural = element.offsetHeight;
+    element.style.minHeight = previous;
+    return natural;
+  }, []);
+
+  const updateResize = useCallback((clientX: number, clientY: number) => {
+    const resize = resizeRef.current;
+    if (!resize) return;
+    const { columns: cols, columnWidth: colW, gap: g, minSpan: min } = geometry.current;
+    let { span, height: nextHeight } = resize;
+    if (resize.mode.includes('e') && cols > 1) {
+      span = clamp(Math.round((resize.startW + (clientX - resize.startX) + g) / (colW + g)), min, COLUMNS);
+    }
+    if (resize.mode.includes('s')) {
+      nextHeight = clamp(Math.round((resize.startH + (clientY - resize.startY)) / HEIGHT_STEP) * HEIGHT_STEP, ceilStep(naturalHeight(resize.id)), MAX_HEIGHT);
+    }
+    if (span === resize.span && nextHeight === resize.height) return;
+    resize.span = span;
+    resize.height = nextHeight;
+    setLive({ id: resize.id, span, height: nextHeight });
+  }, [naturalHeight]);
+
+  const finishResize = useCallback((commit: boolean) => {
+    const resize = resizeRef.current;
+    if (!resize) return;
+    resizeRef.current = null;
+    document.body.style.removeProperty('user-select');
+    document.documentElement.style.removeProperty('cursor');
+    if (commit) {
+      onResizeRef.current(resize.id, { span: resize.span, height: resize.height });
+      setAnnouncement(`${getLabel(resize.id)} resized to ${resize.span} of 12 columns${resize.height ? `, ${resize.height} pixels tall` : ''}.`);
+    }
+    setLive(null);
+  }, [getLabel]);
+
+  const onHandlePointerDown = (id: Id, mode: 'e' | 's' | 'se') => (event: ReactPointerEvent<HTMLElement>) => {
+    event.stopPropagation();
+    if (!customizing || event.button > 0 || dragRef.current || resizeRef.current) return;
+    event.preventDefault();
+    const element = itemRefs.current.get(id);
+    const slot = slotsRef.current.get(id);
+    if (!element || !slot) return;
+    const startH = element.offsetHeight;
+    const span = clamp(getSpanRef.current(id), geometry.current.minSpan, COLUMNS);
+    const start = mode.includes('s') ? startH : getHeightRef.current(id);
+    resizeRef.current = { id, pointerId: event.pointerId, mode, startX: event.clientX, startY: event.clientY, startW: slot.w, startH, span, height: start };
+    setLive({ id, span, height: start });
+    document.body.style.setProperty('user-select', 'none');
+    document.documentElement.style.setProperty('cursor', mode === 'e' ? 'ew-resize' : mode === 's' ? 'ns-resize' : 'nwse-resize');
+  };
+
+  const onHandleKeyDown = (id: Id) => (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (!customizing || !event.shiftKey || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { columns: cols, minSpan: min } = geometry.current;
+    let span = clamp(getSpanRef.current(id), min, COLUMNS);
+    let nextHeight = getHeightRef.current(id);
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      if (cols === 1) return;
+      span = clamp(span + (event.key === 'ArrowRight' ? 1 : -1), min, COLUMNS);
+    } else {
+      const base = nextHeight ?? itemRefs.current.get(id)?.offsetHeight ?? 0;
+      nextHeight = clamp(base + (event.key === 'ArrowDown' ? KEYBOARD_HEIGHT_STEP : -KEYBOARD_HEIGHT_STEP), ceilStep(naturalHeight(id)), MAX_HEIGHT);
+    }
+    onResizeRef.current(id, { span, height: nextHeight });
+    setAnnouncement(`${getLabel(id)}: ${span} of 12 columns${nextHeight ? `, ${nextHeight} pixels tall` : ', automatic height'}.`);
+  };
+
   useEffect(() => {
     const clearPress = () => {
       const press = pressRef.current;
@@ -329,6 +442,12 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
         }
         return;
       }
+      const resize = resizeRef.current;
+      if (resize && event.pointerId === resize.pointerId) {
+        event.preventDefault();
+        updateResize(event.clientX, event.clientY);
+        return;
+      }
       const drag = dragRef.current;
       if (drag && event.pointerId === drag.pointerId) {
         event.preventDefault();
@@ -336,12 +455,14 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
       }
     };
     const onUp = (event: PointerEvent) => {
+      if (resizeRef.current && event.pointerId === resizeRef.current.pointerId) finishResize(event.type === 'pointerup');
       const drag = dragRef.current;
       if (drag && event.pointerId === drag.pointerId) { stopAutoScroll(); finishDrag(event.type === 'pointerup'); }
       if (pressRef.current && event.pointerId === pressRef.current.pointerId) clearPress();
     };
-    const onTouchMove = (event: TouchEvent) => { if (dragRef.current && event.cancelable) event.preventDefault(); };
+    const onTouchMove = (event: TouchEvent) => { if ((dragRef.current || resizeRef.current) && event.cancelable) event.preventDefault(); };
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && resizeRef.current) finishResize(false);
       if (event.key === 'Escape' && dragRef.current && dragRef.current.pointerId !== -1) { stopAutoScroll(); finishDrag(false); }
     };
     window.addEventListener('pointermove', onMove, { passive: false });
@@ -360,16 +481,18 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
       window.removeEventListener('keydown', onKey);
       stopAutoScroll();
     };
-  }, [beginDrag, finishDrag, runAutoScroll, updateDrag]);
+  }, [beginDrag, finishDrag, finishResize, runAutoScroll, updateDrag, updateResize]);
 
   // Leaving customize mode (or unmounting) drops any drag in flight.
   useEffect(() => {
     if (!customizing && dragRef.current) { stopAutoScroll(); finishDrag(false); }
-  }, [customizing, finishDrag]);
+    if (!customizing && resizeRef.current) finishResize(false);
+  }, [customizing, finishDrag, finishResize]);
 
   const onItemPointerDown = (id: Id, immediate: boolean) => (event: ReactPointerEvent<HTMLElement>) => {
     if (!customizing || event.button > 0 || dragRef.current) return;
     const target = event.target as HTMLElement;
+    if (target.closest('[data-resize-handle]')) return;
     if (!immediate && target.closest('button, input, select, textarea, summary, [data-no-drag]')) return;
     const touch = event.pointerType === 'touch' || event.pointerType === 'pen';
     const press = { id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, touch, immediate, timer: null as number | null, started: false };
@@ -460,10 +583,14 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
         const x = lifted ? pointerPos!.x : slot?.x ?? 0;
         const y = lifted ? pointerPos!.y : slot?.y ?? 0;
         const isFresh = freshIds.has(id);
+        const resizing = live?.id === id;
+        const customHeight = heightOf(id) != null;
+        const spanNow = spanOf(id);
         const raised = lifted || keyboardLifted || settlingId === id;
         const style: CSSProperties = {
           position: 'absolute', top: 0, left: 0,
           width: slot?.w ?? '100%',
+          minHeight: heightOf(id),
           transform: `translate3d(${x}px, ${y}px, 0) scale(${lifted || keyboardLifted ? 1.025 : 1})`,
           transformOrigin: lifted ? '50% 40%' : '50% 50%',
           zIndex: raised ? 30 : 1,
@@ -485,7 +612,8 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
             onDragStart={(event) => { if (customizing) event.preventDefault(); }}
             style={style}
             className={cn(
-              'min-w-0 rounded-2xl',
+              '@container flex min-w-0 flex-col rounded-2xl [&>*]:flex-1',
+              resizing && 'ring-2 ring-blue-500',
               customizing && 'cursor-grab select-none',
               customizing && !lifted && 'hover:ring-2 hover:ring-blue-300',
               (lifted || keyboardLifted) && 'cursor-grabbing shadow-[0_18px_40px_-8px_rgba(15,23,42,0.35),0_6px_14px_-6px_rgba(15,23,42,0.25)] ring-2 ring-blue-500 dark:shadow-[0_18px_44px_-8px_rgba(0,0,0,0.75),0_6px_14px_-6px_rgba(0,0,0,0.6)]',
@@ -494,6 +622,8 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
           >
             {renderItem(id, {
               dragging: lifted || keyboardLifted,
+              customHeight,
+              resizing,
               gripProps: {
                 onPointerDown: (event) => { event.stopPropagation(); onItemPointerDown(id, true)(event); },
                 onKeyDown: onGripKeyDown(id),
@@ -502,6 +632,42 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
                 'aria-describedby': descriptionId,
               },
             })}
+            {customizing && !lifted && !keyboardLifted && (
+              <>
+                {columns > 1 && (
+                  <button
+                    type="button" tabIndex={-1} data-resize-handle aria-label={`Resize ${getLabel(id)} width (Shift plus Left or Right arrow)`}
+                    onPointerDown={onHandlePointerDown(id, 'e')} onKeyDown={onHandleKeyDown(id)} onDoubleClick={() => onResize(id, null)}
+                    className="group absolute top-5 -right-3 bottom-5 z-20 flex w-6 cursor-ew-resize touch-none items-center justify-center focus-visible:outline-none"
+                  >
+                    <span className="h-12 max-h-full w-1.5 rounded-full bg-blue-500/45 shadow-sm ring-1 ring-white/70 transition-colors group-hover:bg-blue-500 group-focus-visible:bg-blue-600 group-active:bg-blue-600 dark:ring-black/40" />
+                  </button>
+                )}
+                <button
+                  type="button" tabIndex={columns === 1 ? 0 : -1} data-resize-handle aria-label={`Resize ${getLabel(id)} height (Shift plus Up or Down arrow)`}
+                  onPointerDown={onHandlePointerDown(id, 's')} onKeyDown={onHandleKeyDown(id)} onDoubleClick={() => onResize(id, null)}
+                  className="group absolute right-5 -bottom-3 left-5 z-20 flex h-6 cursor-ns-resize touch-none items-center justify-center focus-visible:outline-none"
+                >
+                  <span className="h-1.5 w-12 max-w-full rounded-full bg-blue-500/45 shadow-sm ring-1 ring-white/70 transition-colors group-hover:bg-blue-500 group-focus-visible:bg-blue-600 group-active:bg-blue-600 dark:ring-black/40" />
+                </button>
+                {columns > 1 && (
+                  <button
+                    type="button" data-resize-handle aria-label={`Resize ${getLabel(id)} (Shift plus arrow keys; double-click resets)`}
+                    onPointerDown={onHandlePointerDown(id, 'se')} onKeyDown={onHandleKeyDown(id)} onDoubleClick={() => onResize(id, null)}
+                    className="group absolute -right-3 -bottom-3 z-30 flex h-7 w-7 cursor-nwse-resize touch-none items-center justify-center focus-visible:outline-none"
+                  >
+                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-blue-500 text-white shadow ring-2 ring-white transition-transform group-hover:scale-110 group-focus-visible:ring-blue-300 group-active:scale-110 dark:ring-[var(--bg-card)]">
+                      <svg viewBox="0 0 10 10" className="h-2 w-2" aria-hidden><path d="M9 3 3 9M9 6 6 9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" fill="none" /></svg>
+                    </span>
+                  </button>
+                )}
+              </>
+            )}
+            {resizing && (
+              <div className="pointer-events-none absolute right-3 bottom-4 z-40 rounded-md bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white tabular-nums shadow">
+                {columns > 1 ? `${spanNow}/12 · ` : ''}{customHeight ? `${live?.height}px` : 'auto'}
+              </div>
+            )}
           </div>
         );
       })}
