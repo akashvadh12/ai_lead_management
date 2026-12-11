@@ -28,6 +28,8 @@ export interface PdfRevisionRow {
   revision: number;
   reason: string;
   restoredFrom: number | null;
+  /** Name given to this version ("Sent to client 12 Dec"); null when unnamed. */
+  label?: string | null;
   content?: unknown;
   createdByUid: string | null;
   createdByName?: string | null;
@@ -43,6 +45,30 @@ export interface PdfAssetRow {
   bytes: number;
   /** Memory store only: the uploaded bytes. */
   data?: string;
+}
+
+export interface PdfTemplateRow {
+  id: string;
+  organizationId: string;
+  name: string;
+  description: string;
+  audience: string | null;
+  isDefault: boolean;
+  /** Template PageDoc (lib/pdfdoc/templates.ts); omitted in lists. */
+  content?: unknown;
+  pageCount: number;
+  createdByUid: string | null;
+  createdByName?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PdfBrandingRow {
+  organizationId: string;
+  /** OrgBranding JSON (lib/pdfdoc/branding.ts). */
+  branding: unknown;
+  updatedByUid: string | null;
+  updatedAt: string;
 }
 
 export interface NewDocument {
@@ -70,4 +96,13 @@ export interface DocumentStore {
   insertAsset(row: Omit<PdfAssetRow, 'id'> & { id?: string }): Promise<PdfAssetRow>;
   getAsset(id: string): Promise<PdfAssetRow | null>;
   setAssetData?(id: string, data: string): Promise<void>;
+  /** Names (or un-names with null) a revision. Returns false when it does not exist. */
+  labelRevision(documentId: string, revision: number, label: string | null): Promise<boolean>;
+  listTemplates(organizationId: string): Promise<PdfTemplateRow[]>;
+  getTemplate(id: string): Promise<PdfTemplateRow | null>;
+  insertTemplate(row: Omit<PdfTemplateRow, 'id' | 'createdAt' | 'updatedAt' | 'createdByName'>): Promise<PdfTemplateRow>;
+  updateTemplate(id: string, patch: Partial<Pick<PdfTemplateRow, 'name' | 'description' | 'audience' | 'isDefault'>>): Promise<void>;
+  deleteTemplate(id: string): Promise<void>;
+  getBranding(organizationId: string): Promise<PdfBrandingRow | null>;
+  setBranding(organizationId: string, branding: unknown, uid: string): Promise<void>;
 }

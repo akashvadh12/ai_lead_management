@@ -3,7 +3,11 @@ import 'server-only';
 /** Data Connect (Cloud SQL) document store. Requires the PdfDocument tables to be deployed. */
 
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
-import type { DocumentStore, PdfAssetRow, PdfDocumentRow, PdfRevisionRow } from './store.ts';
+import type { DocumentStore, PdfAssetRow, PdfBrandingRow, PdfDocumentRow, PdfRevisionRow, PdfTemplateRow } from './store.ts';
+
+const TEMPLATE_FIELDS = `id organizationId name description audience isDefault pageCount createdByUid createdBy { name } createdAt updatedAt`;
+type RawTemplate = Omit<PdfTemplateRow, 'createdByName'> & { createdBy?: { name?: string | null } | null };
+const toTemplate = ({ createdBy, ...t }: RawTemplate): PdfTemplateRow => ({ ...t, createdByName: createdBy?.name ?? null });
 
 const DOC_FIELDS = `id organizationId projectId scopeKind scopeId audience language title status content revision
   createdByUid createdAt updatedByUid updatedAt`;
@@ -55,7 +59,7 @@ export function createDataConnectStore(): DocumentStore {
     async listRevisions(documentId, limit) {
       const res = await gqlRead<{ pdfDocumentRevisions: Array<PdfRevisionRow & { createdBy?: { name?: string } | null }> }>(
         `query ServerListPdfRevisions($doc: UUID!, $limit: Int!) {
-          pdfDocumentRevisions(where: { documentId: { eq: $doc } }, orderBy: [{ revision: DESC }], limit: $limit) { documentId revision reason restoredFrom createdByUid createdBy { name } createdAt }
+          pdfDocumentRevisions(where: { documentId: { eq: $doc } }, orderBy: [{ revision: DESC }], limit: $limit) { documentId revision reason restoredFrom label createdByUid createdBy { name } createdAt }
         }`,
         { doc: documentId, limit },
       );
@@ -64,7 +68,7 @@ export function createDataConnectStore(): DocumentStore {
     async getRevision(documentId, revision) {
       const res = await gqlRead<{ pdfDocumentRevisions: PdfRevisionRow[] }>(
         `query ServerGetPdfRevision($doc: UUID!, $revision: Int!) {
-          pdfDocumentRevisions(where: { documentId: { eq: $doc }, revision: { eq: $revision } }, limit: 1) { documentId revision reason restoredFrom content createdByUid createdAt }
+          pdfDocumentRevisions(where: { documentId: { eq: $doc }, revision: { eq: $revision } }, limit: 1) { documentId revision reason restoredFrom label content createdByUid createdAt }
         }`,
         { doc: documentId, revision },
       );
@@ -85,6 +89,66 @@ export function createDataConnectStore(): DocumentStore {
         { id },
       );
       return res.pdfAsset;
+    },
+    async labelRevision(documentId, revision, label) {
+      const res = await gqlWrite<{ pdfDocumentRevision_updateMany: number }>(
+        `mutation ServerLabelPdfRevision($doc: UUID!, $revision: Int!, $label: String) {
+          pdfDocumentRevision_updateMany(where: { documentId: { eq: $doc }, revision: { eq: $revision } }, data: { label: $label })
+        }`,
+        { doc: documentId, revision, label },
+      );
+      return (res.pdfDocumentRevision_updateMany ?? 0) > 0;
+    },
+    async listTemplates(organizationId) {
+      const res = await gqlRead<{ pdfTemplates: RawTemplate[] }>(
+        `query ServerListPdfTemplates($org: UUID!) {
+          pdfTemplates(where: { organizationId: { eq: $org } }, orderBy: [{ updatedAt: DESC }], limit: 200) { ${TEMPLATE_FIELDS} }
+        }`,
+        { org: organizationId },
+      );
+      return (res.pdfTemplates ?? []).map(toTemplate);
+    },
+    async getTemplate(id) {
+      const res = await gqlRead<{ pdfTemplate: (RawTemplate & { content: unknown }) | null }>(`query ServerGetPdfTemplate($id: UUID!) { pdfTemplate(id: $id) { ${TEMPLATE_FIELDS} content } }`, { id });
+      return res.pdfTemplate ? toTemplate(res.pdfTemplate) : null;
+    },
+    async insertTemplate(row) {
+      const res = await gqlWrite<{ pdfTemplate_insert: { id: string } }>(
+        `mutation ServerInsertPdfTemplate($org: UUID!, $name: String!, $description: String!, $audience: String, $isDefault: Boolean!, $content: Any!, $pageCount: Int!, $uid: String) {
+          pdfTemplate_insert(data: { organizationId: $org, name: $name, description: $description, audience: $audience, isDefault: $isDefault, content: $content, pageCount: $pageCount, createdByUid: $uid })
+        }`,
+        { org: row.organizationId, name: row.name, description: row.description, audience: row.audience, isDefault: row.isDefault, content: row.content, pageCount: row.pageCount, uid: row.createdByUid },
+      );
+      const t = await this.getTemplate(res.pdfTemplate_insert.id);
+      if (!t) throw new Error('Template was not saved.');
+      return t;
+    },
+    async updateTemplate(id, patch) {
+      // Only the variables that are set are sent, so the other columns stay unchanged.
+      await gqlWrite(
+        `mutation ServerUpdatePdfTemplate($id: UUID!, $name: String, $description: String, $audience: String, $isDefault: Boolean) {
+          pdfTemplate_update(id: $id, data: { name: $name, description: $description, audience: $audience, isDefault: $isDefault, updatedAt_expr: "request.time" })
+        }`,
+        { id, ...patch },
+      );
+    },
+    async deleteTemplate(id) {
+      await gqlWrite(`mutation ServerDeletePdfTemplate($id: UUID!) { pdfTemplate_delete(id: $id) }`, { id });
+    },
+    async getBranding(organizationId) {
+      const res = await gqlRead<{ pdfBranding: PdfBrandingRow | null }>(
+        `query ServerGetPdfBranding($org: UUID!) { pdfBranding(key: { organizationId: $org }) { organizationId branding updatedByUid updatedAt } }`,
+        { org: organizationId },
+      );
+      return res.pdfBranding;
+    },
+    async setBranding(organizationId, branding, uid) {
+      await gqlWrite(
+        `mutation ServerSetPdfBranding($org: UUID!, $branding: Any!, $uid: String) {
+          pdfBranding_upsert(data: { organizationId: $org, branding: $branding, updatedByUid: $uid, updatedAt_expr: "request.time" })
+        }`,
+        { org: organizationId, branding, uid },
+      );
     },
   };
 }

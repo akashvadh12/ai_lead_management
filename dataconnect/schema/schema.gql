@@ -383,8 +383,39 @@ type PdfDocumentRevision
   reason: String! @default(value: "save")
   "For restores: the revision that was restored."
   restoredFrom: Int
+  "Name given to this version, e.g. \"Sent to client 12 Dec\" (null = unnamed)."
+  label: String
   createdBy: UserProfile
   createdAt: Timestamp! @default(expr: "request.time")
+}
+
+"Organisation PDF template (pdf-editor step 5): a PageDoc whose look/layout new or existing documents can use."
+type PdfTemplate
+  @table(key: "id")
+  @index(fields: ["organizationId", "updatedAt"], order: [ASC, DESC]) {
+  id: UUID! @default(expr: "uuidV4()")
+  organization: Organization!
+  name: String!
+  description: String! @default(value: "")
+  "client | team | null (both)"
+  audience: String
+  "New documents of this audience start with this template's look."
+  isDefault: Boolean! @default(value: false)
+  "PageDoc JSON (lib/pdfdoc/templates.ts)."
+  content: Any!
+  pageCount: Int! @default(value: 1)
+  createdBy: UserProfile
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+"Organisation branding for PDF documents (logo, colours, font, name); one row per organisation."
+type PdfBranding @table(key: "organization") {
+  organization: Organization!
+  "OrgBranding JSON (lib/pdfdoc/branding.ts)."
+  branding: Any!
+  updatedBy: UserProfile
+  updatedAt: Timestamp! @default(expr: "request.time")
 }
 
 type PdfAsset

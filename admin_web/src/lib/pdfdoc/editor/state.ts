@@ -52,6 +52,15 @@ export type EditorAction =
   | { type: 'setTextBlocks'; id: string; blocks: TextBlock[]; key?: string }
   | { type: 'nudge'; dx: number; dy: number }
   | { type: 'addElement'; element: PageElement }
+  /** Adds several elements to the current page (ready-made blocks) and selects them. */
+  | { type: 'addElements'; elements: PageElement[] }
+  /** Replaces the whole document as one undoable step (branding, templates, cover / header presets). */
+  | { type: 'applyDoc'; doc: PageDoc; pageIndex?: number }
+  /**
+   * AI rewrite: replaces one block ([blockIndex]) or all blocks of a text box with [blocks];
+   * the box counts as edited by the user (AI sync then offers updates instead of overwriting).
+   */
+  | { type: 'rewriteText'; id: string; blocks: TextBlock[]; blockIndex: number | null }
   | { type: 'deleteSelected' }
   | { type: 'duplicateSelected' }
   | { type: 'copy' }
@@ -171,6 +180,31 @@ export function editorReducer(state: EditorState, action: EditorAction, now = Da
     case 'addElement': {
       const next = mapPage(state.doc, state.pageIndex, (p) => ({ ...p, elements: [...p.elements, action.element] }));
       return commit(state, next, null, { selection: [action.element.id] }, now);
+    }
+    case 'addElements': {
+      if (!action.elements.length) return state;
+      const next = mapPage(state.doc, state.pageIndex, (p) => ({ ...p, elements: [...p.elements, ...action.elements] }));
+      return commit(state, next, null, { selection: action.elements.map((e) => e.id) }, now);
+    }
+    case 'applyDoc': {
+      const pageIndex = Math.max(0, Math.min(action.pageIndex ?? state.pageIndex, action.doc.pages.length - 1));
+      return commit(state, action.doc, null, { pageIndex, selection: [] }, now);
+    }
+    case 'rewriteText': {
+      if (!action.blocks.length) return state;
+      let found = false;
+      const pages = state.doc.pages.map((p) => ({
+        ...p,
+        elements: p.elements.map((el) => {
+          if (el.id !== action.id || el.type !== 'text' || el.locked) return el;
+          found = true;
+          const blocks = action.blockIndex === null || !el.blocks[action.blockIndex] ? action.blocks : [...el.blocks.slice(0, action.blockIndex), ...action.blocks, ...el.blocks.slice(action.blockIndex + 1)];
+          const next: TextElement = { ...el, blocks };
+          if (el.ai || el.source === 'ai' || el.blocks.some((b) => b.ai)) next.userEdited = true;
+          return next;
+        }),
+      }));
+      return found ? commit(state, { ...state.doc, pages }, null, {}, now) : state;
     }
     case 'deleteSelected': {
       const sel = new Set(state.selection);

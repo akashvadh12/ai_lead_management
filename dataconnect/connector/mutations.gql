@@ -273,3 +273,44 @@ mutation AdminInsertPdfAsset(
     }
   )
 }
+
+# PDF templates, branding and named versions (pdf-editor step 5).
+mutation AdminLabelPdfDocumentRevision($documentId: UUID!, $revision: Int!, $label: String) @auth(level: NO_ACCESS) {
+  pdfDocumentRevision_updateMany(where: { documentId: { eq: $documentId }, revision: { eq: $revision } }, data: { label: $label })
+}
+
+mutation AdminInsertPdfTemplate(
+  $organizationId: UUID!
+  $name: String!
+  $description: String!
+  $audience: String
+  $isDefault: Boolean!
+  $content: Any!
+  $pageCount: Int!
+  $uid: String
+) @auth(level: NO_ACCESS) {
+  pdfTemplate_insert(
+    data: {
+      organizationId: $organizationId
+      name: $name
+      description: $description
+      audience: $audience
+      isDefault: $isDefault
+      content: $content
+      pageCount: $pageCount
+      createdByUid: $uid
+    }
+  )
+}
+
+mutation AdminUpdatePdfTemplate($id: UUID!, $name: String, $description: String, $audience: String, $isDefault: Boolean) @auth(level: NO_ACCESS) {
+  pdfTemplate_update(id: $id, data: { name: $name, description: $description, audience: $audience, isDefault: $isDefault, updatedAt_expr: "request.time" })
+}
+
+mutation AdminDeletePdfTemplate($id: UUID!) @auth(level: NO_ACCESS) {
+  pdfTemplate_delete(id: $id)
+}
+
+mutation AdminSetPdfBranding($organizationId: UUID!, $branding: Any!, $uid: String) @auth(level: NO_ACCESS) {
+  pdfBranding_upsert(data: { organizationId: $organizationId, branding: $branding, updatedByUid: $uid, updatedAt_expr: "request.time" })
+}

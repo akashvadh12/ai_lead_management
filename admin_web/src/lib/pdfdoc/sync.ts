@@ -27,6 +27,9 @@ import { blankPage, contentHash, normalizeForKey, roundMm } from './units.ts';
 
 const EPS = 0.01;
 
+/** Header & footer preset elements (see blocks.ts): they stay put and repeat on new pages. */
+const isPageChrome = (el: PageElement) => el.group === 'preset.header' || el.group === 'preset.footer';
+
 let counter = 0;
 function defaultId(prefix: string): string {
   counter += 1;
@@ -119,7 +122,7 @@ function measure(el: TextElement, ctx: Ctx): number {
 function shiftBelow(page: DocPage, fromY: number, delta: number, exceptId?: string) {
   if (Math.abs(delta) < EPS) return;
   for (const el of page.elements) {
-    if (el.id === exceptId || el.locked) continue;
+    if (el.id === exceptId || el.locked || isPageChrome(el)) continue;
     if (el.y >= fromY - EPS) el.y = roundMm(Math.max(0, el.y + delta));
   }
 }
@@ -144,7 +147,7 @@ export function flowOverflow(doc: PageDoc, index: number, opts: SyncOptions = {}
   if (!page || depth > 200) return;
   const top = doc.theme.margin.top;
   const limit = page.h - doc.theme.margin.bottom;
-  const over = page.elements.filter((el) => !el.locked && el.y + el.h > limit + EPS).sort((a, b) => a.y - b.y);
+  const over = page.elements.filter((el) => !el.locked && !isPageChrome(el) && el.y + el.h > limit + EPS).sort((a, b) => a.y - b.y);
   if (!over.length) return;
 
   const moved: PageElement[] = [];
@@ -177,7 +180,7 @@ export function flowOverflow(doc: PageDoc, index: number, opts: SyncOptions = {}
     for (;;) {
       const first = wholes.reduce((a, b) => (b.y < a.y ? b : a));
       const above = page.elements
-        .filter((el) => !wholes.includes(el) && !el.locked && el.y + el.h <= first.y + EPS && el.y > top + EPS)
+        .filter((el) => !wholes.includes(el) && !el.locked && !isPageChrome(el) && el.y + el.h <= first.y + EPS && el.y > top + EPS)
         .sort((a, b) => b.y + b.h - (a.y + a.h))[0];
       const g = first.group;
       if (!above || !isDivider(above) || !g || !above.group || !(above.group === g || g.startsWith(`${above.group}.`))) break;
@@ -204,13 +207,15 @@ export function flowOverflow(doc: PageDoc, index: number, opts: SyncOptions = {}
     movedIds.add(el.id);
   }
   page.elements = page.elements.filter((el) => !movedIds.has(el.id));
-  const next: DocPage = { ...blankPage(ctx.newId('page')), w: page.w, h: page.h, ...(page.background ? { background: page.background } : {}), elements: moved };
+  // The header & footer preset repeats on the new page.
+  const chrome = page.elements.filter(isPageChrome).map((el) => ({ ...structuredClone(el), id: ctx.newId('el') }) as PageElement);
+  const next: DocPage = { ...blankPage(ctx.newId('page')), w: page.w, h: page.h, ...(page.background ? { background: page.background } : {}), elements: [...moved, ...chrome] };
   doc.pages.splice(index + 1, 0, next);
   flowOverflow(doc, index + 1, opts, depth + 1);
 }
 
 function dropEmptyPages(doc: PageDoc) {
-  if (doc.pages.length > 1) doc.pages = doc.pages.filter((p) => p.elements.length > 0);
+  if (doc.pages.length > 1) doc.pages = doc.pages.filter((p) => p.elements.some((el) => !isPageChrome(el)));
   if (!doc.pages.length) doc.pages = [blankPage(defaultId('page'))];
 }
 

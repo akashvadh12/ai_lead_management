@@ -4,12 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DocumentStore, PdfAssetRow, PdfDocumentRow, PdfRevisionRow } from './store.ts';
+import type { DocumentStore, PdfAssetRow, PdfBrandingRow, PdfDocumentRow, PdfRevisionRow, PdfTemplateRow } from './store.ts';
 
 interface Data {
   docs: Record<string, PdfDocumentRow>;
   revisions: PdfRevisionRow[];
   assets: Record<string, PdfAssetRow>;
+  templates?: Record<string, PdfTemplateRow>;
+  branding?: Record<string, PdfBrandingRow>;
 }
 
 export function createMemoryStore(opts: { file?: string | null } = {}): DocumentStore {
@@ -106,6 +108,48 @@ export function createMemoryStore(opts: { file?: string | null } = {}): Document
         a.data = value;
         persist();
       }
+    },
+    async labelRevision(documentId, revision, label) {
+      const r = data.revisions.find((x) => x.documentId === documentId && x.revision === revision);
+      if (!r) return false;
+      r.label = label;
+      persist();
+      return true;
+    },
+    async listTemplates(organizationId) {
+      return Object.values(data.templates ?? {})
+        .filter((t) => t.organizationId === organizationId)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .map(({ content: _c, ...t }) => clone(t));
+    },
+    async getTemplate(id) {
+      const t = data.templates?.[id];
+      return t ? clone(t) : null;
+    },
+    async insertTemplate(row) {
+      const now = new Date().toISOString();
+      const t: PdfTemplateRow = { ...clone(row), id: randomUUID(), createdAt: now, updatedAt: now };
+      data.templates = { ...(data.templates ?? {}), [t.id]: t };
+      persist();
+      return clone(t);
+    },
+    async updateTemplate(id, patch) {
+      const t = data.templates?.[id];
+      if (!t) return;
+      Object.assign(t, patch, { updatedAt: new Date().toISOString() });
+      persist();
+    },
+    async deleteTemplate(id) {
+      if (data.templates) delete data.templates[id];
+      persist();
+    },
+    async getBranding(organizationId) {
+      const b = data.branding?.[organizationId];
+      return b ? clone(b) : null;
+    },
+    async setBranding(organizationId, branding, uid) {
+      data.branding = { ...(data.branding ?? {}), [organizationId]: { organizationId, branding: clone(branding), updatedByUid: uid, updatedAt: new Date().toISOString() } };
+      persist();
     },
   };
 }
