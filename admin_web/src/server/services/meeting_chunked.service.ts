@@ -26,6 +26,7 @@ import { AI_PROVIDERS, type MeetingAnalysisData, type TranscriptData } from '../
 import type { AuthContext } from '../auth/context.ts';
 import { requireOrgPermission } from '../authorization/tenant.ts';
 import { geminiCallJson } from '../ai/gemini/client.ts';
+import { callJsonWithFallback, transcribeJsonWithFallback } from '../ai/fallback.ts';
 import { decideAudioPreFlight } from '../ai/gemini/decisions.ts';
 import { convertTranscriptLanguageServer, type ResolvedAiExecutionConfig } from '../ai/provider.ts';
 import { gqlWrite } from '../firebase/admin.ts';
@@ -179,7 +180,7 @@ export function buildRunnerDeps(opts: {
     },
     transcribeChunk: async (chunk: ChunkState, language: Lang): Promise<TranscriptData> => {
       const buf = await sliceChunk(await opts.sourceFile(), chunk);
-      const res = await geminiCallJson<Omit<TranscriptData, 'fullText'>>({
+      const res = await transcribeJsonWithFallback(() => geminiCallJson<Omit<TranscriptData, 'fullText'>>({
         keys: k,
         model: cfg.transcriptionModel || AI_PROVIDERS.gemini.transcriptionModel,
         system: transcriptionSystemPrompt(language),
@@ -190,7 +191,7 @@ export function buildRunnerDeps(opts: {
         thinkingLevel: 'minimal',
         maxOutputTokens: CHUNK_MAX_OUTPUT_TOKENS,
         attemptTimeoutMs: CHUNK_ATTEMPT_TIMEOUT_MS,
-      });
+      }), buf, language);
       const segments = Array.isArray(res.data.segments) ? res.data.segments : [];
       const speechSec = chunk.endSec - chunk.startSec;
       if (!segments.length && speechSec > 60 && chunk.attempts < 2) throw new Error('The transcript for this part came back empty.');
@@ -204,7 +205,7 @@ export function buildRunnerDeps(opts: {
       return { language, speakers: res.data.speakers ?? [], segments, fullText: '', voiceAnalysis: res.data.voiceAnalysis };
     },
     summarizeChunk: async (chunk: ChunkState, text: string): Promise<ChunkNotes> => {
-      const res = await geminiCallJson<Partial<ChunkNotes>>({
+      const res = await callJsonWithFallback<Partial<ChunkNotes>>({
         keys: k,
         model: GEMINI_FAST_MODEL,
         system: NOTES_PROMPT,
@@ -236,7 +237,7 @@ export function buildRunnerDeps(opts: {
         opts.project?.description ? `Project description: ${opts.project.description}` : '',
         opts.project?.overview ? `Current project overview (from earlier meetings):\n${opts.project.overview}` : '',
       ].filter(Boolean).join('\n');
-      const res = await geminiCallJson<MeetingAnalysisData>({
+      const res = await callJsonWithFallback<MeetingAnalysisData>({
         keys: k,
         model: cfg.analysisModel,
         system: ANALYSIS_SYSTEM_PROMPT,
@@ -283,7 +284,11 @@ async function loadChunkTranscripts(orgId: string, meetingId: string, indexes: n
   const map = new Map<number, ChunkTranscript>();
   await Promise.all(
     indexes.map(async (i) => {
-      const v = await getJson<ChunkTranscript>(`${jobPrefix(orgId, meetingId)}/chunk-${i}.json`).catch(() => null);
+      let v: ChunkTranscript | null = null;
+      for (let a = 1; a <= 3 && !v; a++) {
+        v = await getJson<ChunkTranscript>(`${jobPrefix(orgId, meetingId)}/chunk-${i}.json`).catch(() => null);
+        if (!v && a < 3) await new Promise((r) => setTimeout(r, 500 * a));
+      }
       if (v) map.set(i, { segments: v.segments ?? [], speakers: v.speakers ?? [], voiceAnalysis: v.voiceAnalysis });
     }),
   );

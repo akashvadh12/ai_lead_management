@@ -52,3 +52,27 @@ test('failed part keeps the rest; retry redoes only the failed part', async () =
   assert.equal(second.status, 'completed');
   assert.deepEqual(calls, [1]);
 });
+
+test('a saved part that cannot be read back fails the final step instead of silently dropping minutes', async () => {
+  const f = fakeDeps(new Set(), []);
+  const real = f.deps.loadChunkTranscripts;
+  f.deps.loadChunkTranscripts = async () => { const m = await real(); m.delete(2); return m; };
+  const state = createJobState({ jobId: 'j', meetingId: 'm', organizationId: 'o', uid: 'u', userName: 'U', requestedLanguage: 'en', extras: [], analyze: true, durationSec: 30 * 60 });
+  const out = await runChunkJob(state, f.deps);
+  assert.equal(out.status, 'failed');
+  assert.match(out.error ?? '', /could not read the saved transcript of part 3/);
+  assert.equal(f.getFinal(), null);
+});
+
+test('quota errors wait longer between attempts than other errors', async () => {
+  const waits: number[] = [];
+  const f = fakeDeps(new Set(), []);
+  f.deps.sleep = async (ms) => void waits.push(ms);
+  f.deps.maxAttempts = 3;
+  f.deps.transcribeChunk = async () => { throw new Error('429 RESOURCE_EXHAUSTED quota'); };
+  const state = createJobState({ jobId: 'j', meetingId: 'm', organizationId: 'o', uid: 'u', userName: 'U', requestedLanguage: 'en', extras: [], analyze: false, durationSec: 15 * 60 });
+  const out = await runChunkJob(state, f.deps);
+  assert.equal(out.status, 'failed');
+  assert.equal(out.quota, true);
+  assert.deepEqual(waits.slice(0, 2), [20_000, 40_000]);
+});

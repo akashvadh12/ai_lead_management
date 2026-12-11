@@ -257,7 +257,10 @@ export async function runChunkJob(initial: ChunkJobState, deps: RunnerDeps): Pro
           segments = abs;
         } catch (err) {
           chunk.error = msg(err);
-          if (chunk.attempts < maxAttempts) await sleep(Math.min(30_000, 5000 * 2 ** (chunk.attempts - 1)));
+          if (chunk.attempts < maxAttempts) {
+            // Rate-limit windows are about a minute: wait longer after a quota error than after a glitch.
+            await sleep(isQuotaMessage(chunk.error) ? Math.min(60_000, 20_000 * chunk.attempts) : Math.min(30_000, 5000 * 2 ** (chunk.attempts - 1)));
+          }
         }
       }
       if (!segments) {
@@ -290,7 +293,14 @@ export async function runChunkJob(initial: ChunkJobState, deps: RunnerDeps): Pro
   if (state.analyze) state.analysisStatus = 'running';
   await persist();
   try {
-    const transcripts = await deps.loadChunkTranscripts();
+    // Every part must be readable back before stitching; a silently missing part would drop minutes of the meeting.
+    let transcripts = await deps.loadChunkTranscripts();
+    for (let a = 1; a <= 3 && state.chunks.some((c) => !transcripts.has(c.index)); a++) {
+      await sleep(2000 * a);
+      transcripts = await deps.loadChunkTranscripts();
+    }
+    const missing = state.chunks.filter((c) => !transcripts.has(c.index)).map((c) => c.index + 1);
+    if (missing.length) throw new Error(`could not read the saved transcript of part ${missing.join(', ')}. Retry to redo them`);
     const segments = stitchChunks(state.chunks, transcripts);
     const speakers = Array.from(new Set([...transcripts.values()].flatMap((t) => t.speakers ?? [])));
     const transcript: TranscriptData = {
