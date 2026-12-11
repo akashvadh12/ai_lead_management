@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { apiGet, apiPost } from '@/lib/api/client';
+import { Countdown, QUEUE_AMBER_CHIP } from '@/features/meetings/QueueCountdown';
 
 interface PlanJobView {
   status: 'queued' | 'running' | 'completed' | 'failed';
@@ -12,10 +13,12 @@ interface PlanJobView {
   total: number;
   done: number;
   failed: number;
+  queued?: number;
+  nextAttemptAt?: string | null;
   quota: boolean;
   error: string;
   label: string;
-  sections: Array<{ id: string; label: string; status: 'pending' | 'running' | 'done' | 'failed'; error: string }>;
+  sections: Array<{ id: string; label: string; status: 'pending' | 'queued' | 'running' | 'done' | 'failed'; nextAttemptAt?: string | null; error: string }>;
 }
 
 /**
@@ -92,17 +95,18 @@ export function PlanProgress({
 
   if (!job || job.status === 'completed') return null;
   const failed = job.status === 'failed';
+  const queued = job.active && (job.queued ?? 0) > 0;
   const pct = Math.round((job.done / job.total) * 100);
 
   return (
     <div className="mb-4 space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-[13px] font-semibold">Writing the plan section by section</div>
-        <Badge tone={failed ? 'danger' : 'warning'}>{failed ? (job.quota ? 'AI quota reached' : 'Needs retry') : 'Draft · in progress'}</Badge>
+        <Badge tone={failed ? 'danger' : 'warning'}>{failed ? (job.quota ? 'AI quota reached' : 'Needs retry') : queued ? 'Queued · AI limit' : 'Draft · in progress'}</Badge>
       </div>
       <div>
         <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
-          <div className={`h-full rounded-full transition-all ${failed ? 'bg-[#d42a4f]' : 'bg-[#3b82f6]'}`} style={{ width: `${Math.max(6, pct)}%` }} />
+          <div className={`h-full rounded-full transition-all ${failed ? 'bg-[#d42a4f]' : queued ? 'bg-amber-500' : 'bg-[#3b82f6]'}`} style={{ width: `${Math.max(6, pct)}%` }} />
         </div>
         <div className="mt-1.5 text-[12px] text-[var(--text-muted)]">
           {job.label} · {job.done}/{job.total} sections
@@ -118,15 +122,30 @@ export function PlanProgress({
                 ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                 : s.status === 'failed'
                   ? 'bg-[#fde3e8] text-[#8d142f] dark:bg-[#4f1625] dark:text-[#f89dad]'
+                  : s.status === 'queued'
+                    ? QUEUE_AMBER_CHIP
                   : s.status === 'running'
                     ? 'bg-sky-50 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
                     : 'bg-[var(--border-subtle)] text-[var(--text-muted)]'
             }`}
           >
             {s.label}
+            {s.status === 'queued' ? (
+              <>
+                {' '}· Queued · retrying in <Countdown at={s.nextAttemptAt} />
+              </>
+            ) : null}
           </span>
         ))}
       </div>
+      {queued ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300/50 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
+          <span className="min-w-0 flex-1 font-medium">AI limit reached — sections are queued and will continue automatically</span>
+          <Button size="sm" variant="outline" disabled={retrying} onClick={() => void retry()}>
+            <RefreshCw className="mr-1 h-3.5 w-3.5" /> Retry now
+          </Button>
+        </div>
+      ) : null}
       {failed ? (
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-[12px] text-[#8d142f] dark:text-[#f89dad]">{job.error}</span>

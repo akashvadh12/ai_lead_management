@@ -17,6 +17,7 @@ import { gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { syncPlanArchive } from '../storage/archive.ts';
 import { downloadStorageObject, uploadStorageObject } from '../storage/gcs.ts';
+import { consumeWake, requestWake } from './ai-queue.ts';
 import { resolveServerAiConfigForUser } from './ai.service.ts';
 import {
   createPlanJobState,
@@ -93,6 +94,7 @@ function launch(state: PlanJobState): Promise<PlanJobState> {
       },
       saveState,
       maxAttempts: 3,
+      wakeRequested: () => consumeWake(state.planId),
     });
   })()
     .catch(async (err) => {
@@ -146,17 +148,21 @@ function view(state: PlanJobState) {
     total: state.sections.length,
     done,
     failed,
+    queued: state.sections.filter((s) => s.status === 'queued').length,
+    nextAttemptAt: state.nextAttemptAt ?? null,
     quota: Boolean(state.quota),
     error: state.error,
     label:
-      state.status === 'completed'
+      isPlanJobActive(state) && state.quota && state.nextAttemptAt
+        ? 'AI limit reached — sections are queued and will continue automatically'
+        : state.status === 'completed'
         ? 'Done'
         : state.status === 'failed'
           ? state.error || 'Plan generation failed'
           : next
             ? `Writing ${next.label.toLowerCase()} (${done + 1} of ${state.sections.length})`
             : 'Saving the plan…',
-    sections: state.sections.map((s) => ({ id: s.id, label: s.label, status: s.status, error: s.error ?? '' })),
+    sections: state.sections.map((s) => ({ id: s.id, label: s.label, status: s.status, nextAttemptAt: s.nextAttemptAt ?? null, error: s.error ?? '' })),
     updatedAt: state.updatedAt,
   };
 }
@@ -181,10 +187,28 @@ export async function retryPlanJob(ctx: AuthContext, organizationId: string, pro
   await getProjectDetail(ctx, organizationId, projectId);
   const state = await readState(organizationId, planId);
   if (!state || state.projectId !== projectId) throw new ApiError(404, 'NOT_FOUND', 'No progressive plan job to retry.');
-  if (running.has(planId)) return { job: view(state) };
+  if (running.has(planId)) {
+    requestWake(planId); // "retry now"
+    return { job: view(state) };
+  }
   if (state.status === 'completed') throw new ApiError(400, 'BAD_REQUEST', 'This plan is already complete.');
   const next = preparePlanRetry({ ...state, uid: ctx.uid });
   await saveState(next);
   void launch(next);
   return { job: view(next) };
+}
+
+/** Background resume for plan jobs whose process died (see job-resume.ts). */
+export async function resumeStalledPlanJobs(states: Array<{ organizationId: string; planId: string }>): Promise<number> {
+  let n = 0;
+  for (const ref of states) {
+    if (running.has(ref.planId)) continue;
+    const state = await readState(ref.organizationId, ref.planId).catch(() => null);
+    if (!state || !isPlanJobActive(state)) continue;
+    const beat = Date.parse(state.heartbeatAt || state.updatedAt || '') || 0;
+    if (Date.now() - beat < STALE_HEARTBEAT_MS) continue;
+    void launch(preparePlanRetry(state));
+    n++;
+  }
+  return n;
 }

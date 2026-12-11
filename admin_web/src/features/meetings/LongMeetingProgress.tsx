@@ -5,6 +5,7 @@ import { RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { apiGet, apiPost } from '@/lib/api/client';
+import { Countdown, QUEUE_AMBER_CHIP, QUEUE_BANNER_TEXT } from './QueueCountdown';
 
 export interface LongMeetingProgressData {
   job: null | {
@@ -14,13 +15,15 @@ export interface LongMeetingProgressData {
     total: number;
     done: number;
     failed: number;
+    queued?: number;
+    nextAttemptAt?: string | null;
     durationSec: number;
     analysisStatus: string;
     error: string;
     quota?: boolean;
     label: string;
   };
-  parts?: Array<{ index: number; startSec: number; endSec: number; status: 'pending' | 'running' | 'done' | 'failed'; error: string }>;
+  parts?: Array<{ index: number; startSec: number; endSec: number; status: 'pending' | 'queued' | 'running' | 'done' | 'failed'; nextAttemptAt?: string | null; error: string }>;
   segments?: Array<{ start: string; speaker: string; text: string }>;
   keyPoints?: string[];
   decisions?: string[];
@@ -130,6 +133,7 @@ export function LongMeetingProgress({
   const job = data?.job;
   if (!relevant || !job || job.status === 'completed') return null;
 
+  const queued = job.active && (job.queued ?? 0) > 0;
   const pct = job.total ? Math.round(((job.done + (job.status === 'analyzing' ? 0.5 : 0)) / (job.total + 0.5)) * 100) : 0;
 
   async function retry() {
@@ -155,14 +159,14 @@ export function LongMeetingProgress({
           Long meeting · {mmss(job.durationSec)} · {job.total} parts
         </div>
         <Badge tone={job.status === 'failed' ? 'danger' : 'warning'}>
-          {job.status === 'failed' ? (job.quota ? 'AI quota reached' : 'Needs retry') : 'Live · in progress'}
+          {job.status === 'failed' ? (job.quota ? 'AI quota reached' : 'Needs retry') : queued ? 'Queued · AI limit' : 'Live · in progress'}
         </Badge>
       </div>
 
       <div>
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
           <div
-            className={`h-full rounded-full transition-all duration-500 ease-out ${job.status === 'failed' ? 'bg-[#d42a4f]' : 'bg-[#2563eb]'}`}
+            className={`h-full rounded-full transition-all duration-500 ease-out ${job.status === 'failed' ? 'bg-[#d42a4f]' : queued ? 'bg-amber-500' : 'bg-[#2563eb]'}`}
             style={{ width: `${Math.max(4, pct)}%` }}
           />
         </div>
@@ -181,15 +185,31 @@ export function LongMeetingProgress({
                 ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                 : p.status === 'failed'
                   ? 'bg-[#fde3e8] text-[#8d142f] dark:bg-[#4f1625] dark:text-[#f89dad]'
+                  : p.status === 'queued'
+                    ? QUEUE_AMBER_CHIP
                   : p.status === 'running'
                     ? 'bg-sky-50 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
                     : 'bg-[var(--border-subtle)] text-[var(--text-muted)]'
             }`}
           >
             Part {p.index + 1} · {mmss(p.startSec)}
+            {p.status === 'queued' ? (
+              <>
+                {' '}· Queued · retrying in <Countdown at={p.nextAttemptAt} />
+              </>
+            ) : null}
           </span>
         ))}
       </div>
+
+      {queued ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300/50 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
+          <span className="min-w-0 flex-1 font-medium">{QUEUE_BANNER_TEXT}</span>
+          <Button size="sm" variant="outline" disabled={retrying} onClick={() => void retry()}>
+            <RefreshCw className="mr-1 h-3.5 w-3.5" /> Retry now
+          </Button>
+        </div>
+      ) : null}
 
       {job.status === 'failed' ? (
         <div className="flex flex-wrap items-center gap-3">

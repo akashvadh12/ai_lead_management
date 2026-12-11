@@ -17,6 +17,7 @@ function setup(failures: Record<string, string[]> = {}) {
   const partials: number[] = [];
   const saved: string[] = [];
   let finalPlan: ReturnType<typeof toPlan> | null = null;
+  let clockMs = Date.now();
   const deps: PlanRunnerDeps = {
     generateSection: async (id) => {
       calls.push(id);
@@ -27,7 +28,8 @@ function setup(failures: Record<string, string[]> = {}) {
     savePartial: async (plan) => void partials.push(plan.phases.length),
     finalize: async (plan) => void (finalPlan = plan),
     saveState: async (s) => void saved.push(s.status),
-    sleep: async () => undefined,
+    sleep: async (ms) => void (clockMs += ms),
+    nowMs: () => clockMs,
   };
   const state = createPlanJobState({ jobId: 'j', planId: 'p', projectId: 'pr', organizationId: 'o', uid: 'u', language: 'hi', fallbackTitle: 'Fallback' });
   return { deps, state, calls, partials, saved, plan: () => finalPlan };
@@ -47,19 +49,29 @@ test('sections are written in order and merge into the exact plan shape', async 
   assert.deepEqual(Object.keys(plan).sort(), ['assumptions', 'deliverables', 'language', 'objectives', 'openQuestions', 'phases', 'risks', 'summary', 'team', 'timeline', 'title']);
 });
 
-test('quota failure keeps finished sections; retry redoes only failed ones', async () => {
+test('a section that hits quota is queued with a retry time, then completes automatically', async () => {
   const quota = 'AI quota exhausted: 429 RESOURCE_EXHAUSTED';
   const t = setup({ risks: [quota, quota, quota] });
-  const first = await runPlanJob(t.state, { ...t.deps, maxAttempts: 3 });
+  const seen: Array<{ status: string; at?: string }> = [];
+  t.deps.saveState = async (s) => { const x = s.sections[3]!; if (x.status === 'queued') seen.push({ status: x.status, at: x.nextAttemptAt }); };
+  const out = await runPlanJob(t.state, t.deps);
+  assert.equal(out.status, 'completed');
+  assert.ok(seen.length >= 1 && seen.every((x) => !!x.at));
+  assert.equal(t.plan()!.risks.length, 1);
+});
+
+test('a section gives up (failed) only after the max queue time; retry redoes only that section', async () => {
+  const quota = 'AI quota exhausted: 429 RESOURCE_EXHAUSTED';
+  const t = setup({ risks: Array.from({ length: 200 }, () => quota) });
+  const first = await runPlanJob(t.state, { ...t.deps, maxQueueMs: 30 * 60_000 });
   assert.equal(first.status, 'failed');
   assert.equal(first.quota, true);
   assert.match(first.error, /AI quota reached/);
   assert.deepEqual(first.sections.map((s) => s.status), ['done', 'done', 'done', 'failed']);
   t.calls.length = 0;
-  const second = await runPlanJob(preparePlanRetry(first), t.deps);
+  const second = await runPlanJob(preparePlanRetry(first), { ...t.deps, generateSection: async (id) => { t.calls.push(id); return { data: REPLIES[id], model: 'm' }; } });
   assert.equal(second.status, 'completed');
   assert.deepEqual(t.calls, ['risks']);
-  assert.equal(t.plan()!.risks.length, 1);
 });
 
 test('later sections wait when phases fail', async () => {

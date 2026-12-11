@@ -194,6 +194,20 @@ export async function getMeetingDetail(
   return hydrateMeetingDto(res.meeting);
 }
 
+/** Server-internal lookup (no user context) for background jobs that resume after a restart. */
+export async function getMeetingForJob(organizationId: string, meetingId: string) {
+  const res = await gqlRead<{ meeting: RawMeetingRow | null }>(
+    `query ServerJobMeeting($id: UUID!) {
+      meeting(id: $id) {
+        ${MEETING_SELECT}
+      }
+    }`,
+    { id: meetingId },
+  );
+  if (!res.meeting || res.meeting.organizationId !== organizationId) return null;
+  return hydrateMeetingDto(res.meeting);
+}
+
 export async function createMeeting(
   ctx: AuthContext,
   organizationId: string,
