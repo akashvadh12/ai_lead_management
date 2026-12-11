@@ -208,3 +208,68 @@ mutation AdminInsertActivityLog(
     }
   )
 }
+
+# Editable PDF documents (pdf-editor step 2).
+mutation AdminInsertPdfDocument(
+  $organizationId: UUID!
+  $projectId: UUID
+  $scopeKind: String!
+  $scopeId: String!
+  $audience: String!
+  $language: String!
+  $title: String!
+  $content: Any!
+  $uid: String!
+) @auth(level: NO_ACCESS) {
+  pdfDocument_insert(
+    data: {
+      organizationId: $organizationId
+      projectId: $projectId
+      scopeKind: $scopeKind
+      scopeId: $scopeId
+      audience: $audience
+      language: $language
+      title: $title
+      content: $content
+      revision: 1
+      createdByUid: $uid
+      updatedByUid: $uid
+    }
+  )
+}
+
+"Optimistic save: only updates when the stored revision still equals $baseRevision."
+mutation AdminSavePdfDocument($id: UUID!, $baseRevision: Int!, $revision: Int!, $title: String!, $content: Any!, $uid: String!)
+@auth(level: NO_ACCESS) {
+  pdfDocument_updateMany(
+    where: { id: { eq: $id }, revision: { eq: $baseRevision } }
+    data: { revision: $revision, title: $title, content: $content, updatedByUid: $uid, updatedAt_expr: "request.time" }
+  )
+}
+
+mutation AdminInsertPdfDocumentRevision($documentId: UUID!, $revision: Int!, $content: Any!, $reason: String!, $restoredFrom: Int, $uid: String!)
+@auth(level: NO_ACCESS) {
+  pdfDocumentRevision_insert(
+    data: { documentId: $documentId, revision: $revision, content: $content, reason: $reason, restoredFrom: $restoredFrom, createdByUid: $uid }
+  )
+}
+
+mutation AdminInsertPdfAsset(
+  $organizationId: UUID!
+  $documentId: UUID!
+  $storagePath: String!
+  $contentType: String!
+  $bytes: Int!
+  $uid: String!
+) @auth(level: NO_ACCESS) {
+  pdfAsset_insert(
+    data: {
+      organizationId: $organizationId
+      documentId: $documentId
+      storagePath: $storagePath
+      contentType: $contentType
+      bytes: $bytes
+      createdByUid: $uid
+    }
+  )
+}

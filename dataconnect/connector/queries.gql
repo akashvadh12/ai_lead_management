@@ -575,3 +575,37 @@ query ListMyNotifications($organizationId: UUID!, $recipientUid: String!) @auth(
     createdAt
   }
 }
+
+# Editable PDF documents (pdf-editor step 2). The admin server uses raw GraphQL with the
+# same shapes; these named operations document them and are usable from the SDK.
+query AdminGetPdfDocument($id: UUID!) @auth(level: NO_ACCESS) {
+  pdfDocument(id: $id) {
+    id organizationId projectId scopeKind scopeId audience language title status content
+    schemaVersion revision lastSyncedAt pendingUpdates createdByUid createdAt updatedByUid updatedAt
+  }
+}
+
+query AdminListPdfDocumentsForScope($organizationId: UUID!, $scopeKind: String!, $scopeId: String!) @auth(level: NO_ACCESS) {
+  pdfDocuments(
+    where: { organizationId: { eq: $organizationId }, scopeKind: { eq: $scopeKind }, scopeId: { eq: $scopeId } }
+    orderBy: [{ updatedAt: DESC }]
+  ) {
+    id scopeKind scopeId audience language title status revision updatedAt
+  }
+}
+
+query AdminListPdfDocumentRevisions($documentId: UUID!, $limit: Int) @auth(level: NO_ACCESS) {
+  pdfDocumentRevisions(where: { documentId: { eq: $documentId } }, orderBy: [{ revision: DESC }], limit: $limit) {
+    id revision reason restoredFrom createdByUid createdBy { name } createdAt
+  }
+}
+
+query AdminGetPdfDocumentRevision($documentId: UUID!, $revision: Int!) @auth(level: NO_ACCESS) {
+  pdfDocumentRevisions(where: { documentId: { eq: $documentId }, revision: { eq: $revision } }, limit: 1) {
+    id revision reason content createdAt
+  }
+}
+
+query AdminGetPdfAsset($id: UUID!) @auth(level: NO_ACCESS) {
+  pdfAsset(id: $id) { id organizationId documentId storagePath contentType bytes width height }
+}

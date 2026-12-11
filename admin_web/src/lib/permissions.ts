@@ -23,6 +23,9 @@ export const ALL_PERMISSIONS = [
   'recordings.download',
   'requirements.create',
   'requirements.update',
+  'documents.view',
+  'documents.edit',
+  'documents.export',
 ] as const;
 
 export type AppPermission = (typeof ALL_PERMISSIONS)[number];
@@ -58,6 +61,9 @@ export const PERMISSION_CATALOGUE: readonly PermissionMeta[] = [
   { key: 'recordings.download', group: 'Meetings', label: 'Download recordings' },
   { key: 'requirements.create', group: 'Requirements', label: 'Create requirements' },
   { key: 'requirements.update', group: 'Requirements', label: 'Update requirements' },
+  { key: 'documents.view', group: 'Documents', label: 'View editable PDF documents' },
+  { key: 'documents.edit', group: 'Documents', label: 'Create and edit PDF documents (client and team versions)' },
+  { key: 'documents.export', group: 'Documents', label: 'Print and export PDF documents' },
 ];
 
 export type OrgRoleKey =
@@ -100,17 +106,19 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<OrgRoleKey, readonly AppPermission
     'leads.view', 'leads.create', 'leads.update', 'leads.assign', 'leads.archive', 'leads.delete', 'leads.notes',
     'projects.view', 'projects.create', 'projects.update', 'projects.manage', 'projects.delete', 'projects.share',
     'meetings.record', 'meetings.view', 'recordings.download', 'requirements.create', 'requirements.update',
+    'documents.view', 'documents.edit', 'documents.export',
   ],
   sales: [
     'members.view', 'activity.view',
     'leads.view', 'leads.create', 'leads.update', 'leads.notes',
     'projects.view', 'projects.create', 'projects.update',
     'meetings.record', 'meetings.view', 'requirements.create',
+    'documents.view', 'documents.edit', 'documents.export',
   ],
-  developer: ['members.view', 'meetings.view', 'requirements.update'],
-  tester: ['members.view', 'meetings.view', 'requirements.update'],
-  designer: ['members.view', 'meetings.view', 'requirements.update'],
-  viewer: ['members.view', 'leads.view', 'projects.view', 'meetings.view'],
+  developer: ['members.view', 'meetings.view', 'requirements.update', 'documents.view', 'documents.export'],
+  tester: ['members.view', 'meetings.view', 'requirements.update', 'documents.view', 'documents.export'],
+  designer: ['members.view', 'meetings.view', 'requirements.update', 'documents.view', 'documents.edit', 'documents.export'],
+  viewer: ['members.view', 'leads.view', 'projects.view', 'meetings.view', 'documents.view'],
 };
 
 export function hasPermission(

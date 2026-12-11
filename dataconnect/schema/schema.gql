@@ -336,3 +336,68 @@ type ActivityLog
   summary: String!
   createdAt: Timestamp! @default(expr: "request.time")
 }
+
+# ---------------------------------------------------------------------------
+# Editable PDF documents (pdf-editor step 2). Content is the lib/pdfdoc PageDoc JSON.
+# One row per document; every save also writes a PdfDocumentRevision.
+# ---------------------------------------------------------------------------
+type PdfDocument
+  @table(key: "id")
+  @index(fields: ["organizationId", "updatedAt"], order: [ASC, DESC])
+  @index(fields: ["organizationId", "scopeKind", "scopeId"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  organization: Organization!
+  project: Project
+  "project | meeting | plan"
+  scopeKind: String!
+  "Id of the project, meeting or plan the document was generated from."
+  scopeId: String!
+  "client | team"
+  audience: String!
+  "en | hi | hinglish"
+  language: String! @default(value: "en")
+  title: String!
+  status: String! @default(value: "draft")
+  "PageDoc JSON (lib/pdfdoc/types.ts)."
+  content: Any!
+  schemaVersion: Int! @default(value: 1)
+  "Optimistic lock: bumped on every save; a save must send the revision it started from."
+  revision: Int! @default(value: 1)
+  lastSyncedAt: Timestamp
+  pendingUpdates: Int! @default(value: 0)
+  createdBy: UserProfile
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedBy: UserProfile
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
+type PdfDocumentRevision
+  @table(key: "id")
+  @unique(fields: ["documentId", "revision"])
+  @index(fields: ["documentId", "revision"], order: [ASC, DESC]) {
+  id: UUID! @default(expr: "uuidV4()")
+  document: PdfDocument!
+  revision: Int!
+  content: Any!
+  "save | create | restore | ai_sync"
+  reason: String! @default(value: "save")
+  "For restores: the revision that was restored."
+  restoredFrom: Int
+  createdBy: UserProfile
+  createdAt: Timestamp! @default(expr: "request.time")
+}
+
+type PdfAsset
+  @table(key: "id")
+  @index(fields: ["documentId"]) {
+  id: UUID! @default(expr: "uuidV4()")
+  organization: Organization!
+  document: PdfDocument!
+  storagePath: String!
+  contentType: String!
+  bytes: Int!
+  width: Int
+  height: Int
+  createdBy: UserProfile
+  createdAt: Timestamp! @default(expr: "request.time")
+}

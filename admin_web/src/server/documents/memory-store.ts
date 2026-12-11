@@ -1,0 +1,111 @@
+/** In-memory document store mirrored to a temp file (local development only). */
+
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { DocumentStore, PdfAssetRow, PdfDocumentRow, PdfRevisionRow } from './store.ts';
+
+interface Data {
+  docs: Record<string, PdfDocumentRow>;
+  revisions: PdfRevisionRow[];
+  assets: Record<string, PdfAssetRow>;
+}
+
+export function createMemoryStore(opts: { file?: string | null } = {}): DocumentStore {
+  const file = opts.file === undefined ? join(tmpdir(), 'briefly-pdf-documents-dev.json') : opts.file;
+  let data: Data = { docs: {}, revisions: [], assets: {} };
+  if (file && existsSync(file)) {
+    try {
+      data = JSON.parse(readFileSync(file, 'utf8')) as Data;
+    } catch {
+      // Corrupt dev file: start empty.
+    }
+  }
+  const persist = () => {
+    if (!file) return;
+    try {
+      writeFileSync(file, JSON.stringify(data));
+    } catch {
+      // Best effort only.
+    }
+  };
+  const clone = <T>(v: T): T => structuredClone(v);
+  return {
+    kind: 'memory',
+    async get(id) {
+      return data.docs[id] ? clone(data.docs[id]!) : null;
+    },
+    async findForScope(organizationId, scopeKind, scopeId) {
+      return Object.values(data.docs)
+        .filter((d) => d.organizationId === organizationId && d.scopeKind === scopeKind && d.scopeId === scopeId)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .map(clone);
+    },
+    async insert(doc) {
+      const now = new Date().toISOString();
+      const row: PdfDocumentRow = {
+        id: randomUUID(),
+        organizationId: doc.organizationId,
+        projectId: doc.projectId,
+        scopeKind: doc.scopeKind,
+        scopeId: doc.scopeId,
+        audience: doc.audience,
+        language: doc.language,
+        title: doc.title,
+        status: 'draft',
+        content: clone(doc.content),
+        revision: 1,
+        createdByUid: doc.uid,
+        createdAt: now,
+        updatedByUid: doc.uid,
+        updatedAt: now,
+      };
+      data.docs[row.id] = row;
+      persist();
+      return clone(row);
+    },
+    async save(id, baseRevision, title, content, uid) {
+      const row = data.docs[id];
+      if (!row || row.revision !== baseRevision) return false;
+      row.revision = baseRevision + 1;
+      row.title = title;
+      row.content = clone(content);
+      row.updatedByUid = uid;
+      row.updatedAt = new Date().toISOString();
+      persist();
+      return true;
+    },
+    async insertRevision(rev) {
+      data.revisions.push({ ...clone(rev), createdAt: new Date().toISOString() });
+      persist();
+    },
+    async listRevisions(documentId, limit) {
+      return data.revisions
+        .filter((r) => r.documentId === documentId)
+        .sort((a, b) => b.revision - a.revision)
+        .slice(0, limit)
+        .map(({ content: _c, ...r }) => r);
+    },
+    async getRevision(documentId, revision) {
+      const r = data.revisions.find((x) => x.documentId === documentId && x.revision === revision);
+      return r ? clone(r) : null;
+    },
+    async insertAsset(row) {
+      const asset: PdfAssetRow = { ...row, id: row.id ?? randomUUID() };
+      data.assets[asset.id] = asset;
+      persist();
+      return clone(asset);
+    },
+    async getAsset(id) {
+      return data.assets[id] ? clone(data.assets[id]!) : null;
+    },
+    async setAssetData(id, value) {
+      const a = data.assets[id];
+      if (a) {
+        a.data = value;
+        persist();
+      }
+    },
+  };
+}
