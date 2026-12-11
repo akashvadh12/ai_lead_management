@@ -195,7 +195,13 @@ export async function geminiGenerate(opts: GeminiGenerateOptions): Promise<Gemin
   let lastError: unknown = null;
   let sawQuota = false;
 
-  for (const [keyIndex, key] of keys.entries()) {
+  // Walk the preferred models on every key first, and only then the last (lite) fallback model,
+  // so one exhausted key/model never blocks the rest and quality only drops as a last resort.
+  const modelChain = geminiModelChain(opts.model || DEFAULT_GEMINI_MODEL);
+  const passes = modelChain.length > 2 ? [modelChain.slice(0, -1), modelChain.slice(-1)] : [modelChain];
+  const attempts = passes.flatMap((models) => keys.map((key, keyIndex) => ({ models, key, keyIndex })));
+
+  for (const { models, key, keyIndex } of attempts) {
     const client = getGeminiClient(key);
     let uploadedName: string | undefined;
     try {
@@ -217,7 +223,8 @@ export async function geminiGenerate(opts: GeminiGenerateOptions): Promise<Gemin
       const wantsJson = Boolean(opts.responseSchema) || Boolean(opts.jsonMode);
 
       const res = await generateAcrossModelsWithThinkingFallback({
-        models: geminiModelChain(opts.model || DEFAULT_GEMINI_MODEL),
+        scope: key.slice(-10),
+        models,
         thinkingLevel: opts.thinkingLevel,
         thinkingBudget: opts.thinkingBudget,
         invoke: async (model, thinkingConfig, { hasFallback }) => {

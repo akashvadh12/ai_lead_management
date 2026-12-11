@@ -12,7 +12,7 @@ import { buildSectionPrompt, sectionSchema, type PlanSectionId } from '../../lib
 import type { ProjectPlanData } from '../../lib/plans/types.ts';
 import type { AuthContext } from '../auth/context.ts';
 import { requireOrgPermission } from '../authorization/tenant.ts';
-import { geminiCallJson } from '../ai/gemini/client.ts';
+import { callJsonWithFallback } from '../ai/fallback.ts';
 import { gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { syncPlanArchive } from '../storage/archive.ts';
@@ -74,7 +74,7 @@ function launch(state: PlanJobState): Promise<PlanJobState> {
     const factor = state.language === 'hi' ? 2 : state.language === 'hinglish' ? 1.25 : 1;
     return runPlanJob(state, {
       generateSection: async (id: PlanSectionId, partial) => {
-        const res = await geminiCallJson<unknown>({
+        const res = await callJsonWithFallback<unknown>({
           keys: chain,
           model: cfg.analysisModel,
           system: PLAN_SYSTEM_PROMPT,
