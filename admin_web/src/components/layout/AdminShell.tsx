@@ -222,6 +222,17 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   const activeNavTo = useMemo(() => navItems.find((i) => isActive(pathname, i))?.to ?? null, [navItems, pathname]);
 
+  // 'revealing' = first frames after the pill appears: the label colour must not fade (it would be light-on-light).
+  const [pillSettled, setPillSettled] = useState(false);
+  useEffect(() => {
+    if (!navPill.ready) {
+      setPillSettled(false);
+      return;
+    }
+    const t = window.setTimeout(() => setPillSettled(true), 400);
+    return () => window.clearTimeout(t);
+  }, [navPill.ready]);
+
   const measureNavPill = useCallback(() => {
     const navEl = desktopNavRef.current;
     const activeEl = activeNavTo ? desktopNavLinksRef.current[activeNavTo] : null;
@@ -248,8 +259,17 @@ export function AdminShell({ children }: { children: ReactNode }) {
     // Re-measure when the active item itself resizes (font swap, label/badge changes).
     const activeEl = activeNavTo ? desktopNavLinksRef.current[activeNavTo] : null;
     if (activeEl) ro.observe(activeEl);
-    return () => ro.disconnect();
-  }, [measureNavPill, activeNavTo, collapsed, inSuperadminMode]);
+    // Web fonts (Fraunces, display: swap) change item heights after first paint.
+    let cancelled = false;
+    void document.fonts?.ready.then(() => {
+      if (!cancelled) measureNavPill();
+    });
+    return () => {
+      cancelled = true;
+      ro.disconnect();
+    };
+    // authLoading / user: the nav only mounts once auth has resolved, so measure again at that point.
+  }, [measureNavPill, activeNavTo, collapsed, inSuperadminMode, authLoading, user]);
 
   const prefetchTab = useCallback(
     (to: string) => {
@@ -465,7 +485,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       <aside
         aria-label="Primary navigation"
         className={cn(
-          'admin-rail hidden shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-card)] transition-[width] duration-150 md:flex',
+          'admin-rail hidden shrink-0 flex-col bg-[var(--bg-card)] transition-[width] duration-150 md:flex',
           collapsed ? 'w-[88px]' : 'w-[232px]',
         )}
       >
@@ -498,6 +518,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         {/* -mr-px lets the nav (and the liquid indicator) cover the sidebar's 1px right border */}
         <nav
           ref={desktopNavRef}
+          data-pill={!navPill.ready ? 'pending' : pillSettled ? 'ready' : 'revealing'}
           className={cn('relative -mr-px flex-1 space-y-3 overflow-y-auto py-3', collapsed ? 'pr-0 pl-2.5' : 'px-2.5')}
         >
           {/* Liquid active highlight: merges into the page background, bubbles to the next item */}

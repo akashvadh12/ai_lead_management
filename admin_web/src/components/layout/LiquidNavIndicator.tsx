@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 
 /** Radius of the concave ("inverted") corners above and below the active pill. */
 const CORNER = 12;
@@ -72,7 +72,8 @@ export function LiquidNavIndicator({ target }: { target: LiquidNavTarget }) {
     };
   }, []);
 
-  useEffect(() => {
+  // Layout effect: the pill is placed before the first paint, so there is no frame with a label but no pill.
+  useLayoutEffect(() => {
     if (!target.ready) {
       setVisible(false);
       initializedRef.current = false;

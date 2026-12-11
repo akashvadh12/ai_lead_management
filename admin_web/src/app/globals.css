@@ -108,14 +108,16 @@ body {
 }
 
 /*
- * Admin app shell: a flush, square frame. The rail and the workspace sit edge to edge (no inset,
- * no gap, no radius), so the four outer corners of the site are square. The active sidebar tab is
- * filled with --admin-canvas, the exact colour of the workspace and frame, so it flows into the page.
+ * Admin app shell: the outer frame corners are square. The side menu rail floats: it is inset from
+ * the left, top and bottom edge of the frame by --admin-rail-inset of canvas colour, with 24px
+ * rounded corners, and touches the workspace on its right. The active sidebar tab is filled with
+ * --admin-canvas, the exact colour of the workspace and frame, so it flows into the page.
  */
 .admin-frame {
   --admin-canvas: #f7f7f6; /* workspace / frame / active tab (single source of truth) */
   --admin-canvas-ink: #090909; /* label + icon colour on the active tab */
   --admin-rail: #080808;
+  --admin-rail-inset: 14px;
   height: 100dvh;
   min-height: 100dvh;
   gap: 0;
@@ -139,12 +141,13 @@ body:has(.admin-frame) {
 
 .admin-rail {
   position: sticky;
-  top: 0;
-  align-self: stretch;
+  top: var(--admin-rail-inset);
+  align-self: flex-start;
+  height: calc(100% - 2 * var(--admin-rail-inset));
   min-height: 0;
-  margin: 0;
+  margin: var(--admin-rail-inset) 0 var(--admin-rail-inset) var(--admin-rail-inset);
   border: 0;
-  border-radius: 0;
+  border-radius: 24px;
   background: var(--admin-rail);
   color: white;
 }
@@ -172,7 +175,15 @@ body:has(.admin-frame) {
 /* Active tab: no fill of its own. The liquid indicator behind it paints --admin-canvas. */
 .admin-rail nav a[aria-current="page"] {
   background: transparent;
+  color: #f4f4f4; /* until the pill is measured and painted, so the label never turns dark on a dark rail */
+}
+
+.admin-rail nav:is([data-pill="ready"], [data-pill="revealing"]) a[aria-current="page"] {
   color: var(--admin-canvas-ink);
+}
+
+.admin-rail nav[data-pill="revealing"] a[aria-current="page"] {
+  transition: none;
 }
 
 .admin-rail nav a:not([aria-current="page"]):hover {
