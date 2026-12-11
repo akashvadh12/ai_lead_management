@@ -2,10 +2,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// Tap-to-cycle theme selector (dark -> system -> light) drawn as a sharp
-/// dot-matrix icon with no surrounding box. On change the old icon's pixels
-/// fall like sand while switching off, then the new icon's pixels drop in from
-/// the top edge of the drop zone (clipped to it, never the whole screen).
+/// Tap-to-cycle theme selector (dark -> system -> light). A shaded dot-matrix
+/// icon sits above a dot-matrix mode label (DARK / SYSTEM / LIGHT), with no
+/// surrounding box. On tap the old pixels fall like sand while switching off,
+/// then the new pixels drop in from the top edge of the drop zone, which clips
+/// the motion (never the whole screen).
 class ThemeModeToggle extends StatefulWidget {
   const ThemeModeToggle({
     super.key,
@@ -23,31 +24,57 @@ class ThemeModeToggle extends StatefulWidget {
   ];
   static const labels = <String>['Dark', 'System', 'Light'];
 
-  /// 34px icon (16x16 grid) inside a 44x48 drop zone.
-  static const double zoneWidth = 44;
-  static const double zoneHeight = 48;
+  /// 25px icon (16x16 grid) + dot-matrix label inside a 38x40 drop zone.
+  static const double zoneWidth = 38;
+  static const double zoneHeight = 40;
 
   @override
   State<ThemeModeToggle> createState() => _ThemeModeToggleState();
 }
 
 class _ThemeModeToggleState extends State<ThemeModeToggle>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _motion = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: _SandPainter.totalMs),
+    value: 1,
+  );
+  late final AnimationController _colorFade = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: _SandPainter.colorEaseMs),
+    value: 1,
   );
   late ThemeMode _previous = widget.value;
+  Color? _fromColor;
+  Brightness? _brightness;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final brightness = Theme.of(context).brightness;
+    if (_brightness != null && _brightness != brightness) {
+      // Theme flipped underneath (e.g. system theme change): ease the ink color.
+      _fromColor = _inkFor(_brightness == Brightness.dark);
+      _colorFade.forward(from: 0);
+    }
+    _brightness = brightness;
+  }
+
+  static Color _inkFor(bool dark) =>
+      dark ? Colors.white : const Color(0xFF15130E);
 
   @override
   void didUpdateWidget(covariant ThemeModeToggle oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.value != widget.value) {
       _previous = oldWidget.value;
+      _fromColor = _inkFor(Theme.of(context).brightness == Brightness.dark);
       if (MediaQuery.disableAnimationsOf(context)) {
         _motion.value = 1;
+        _colorFade.value = 1;
       } else {
         _motion.forward(from: 0);
+        _colorFade.forward(from: 0);
       }
     }
   }
@@ -55,6 +82,7 @@ class _ThemeModeToggleState extends State<ThemeModeToggle>
   @override
   void dispose() {
     _motion.dispose();
+    _colorFade.dispose();
     super.dispose();
   }
 
@@ -83,14 +111,7 @@ class _ThemeModeToggleState extends State<ThemeModeToggle>
           onTap: () => widget.onChanged(_next),
           child: Row(
             children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurface,
-                  ),
-                ),
-              ),
+              const Spacer(),
               ClipRect(
                 child: SizedBox(
                   width: ThemeModeToggle.zoneWidth,
@@ -101,7 +122,9 @@ class _ThemeModeToggleState extends State<ThemeModeToggle>
                         mode: widget.value,
                         previous: _previous,
                         dark: isDark,
+                        fromColor: _fromColor,
                         animation: _motion,
+                        colorFade: _colorFade,
                       ),
                     ),
                   ),
@@ -115,179 +138,248 @@ class _ThemeModeToggleState extends State<ThemeModeToggle>
   }
 }
 
+class _Pixel {
+  _Pixel(this.row, this.x, this.y, this.size, this.shade, this.jitter,
+      this.drift);
+
+  final int row;
+  final double x;
+  final double y;
+  final double size;
+  final double shade;
+  final double jitter;
+  final double drift;
+}
+
 class _SandPainter extends CustomPainter {
   _SandPainter({
     required this.mode,
     required this.previous,
     required this.dark,
+    required this.fromColor,
     required this.animation,
-  }) : super(repaint: animation);
+    required this.colorFade,
+  }) : super(repaint: Listenable.merge([animation, colorFade]));
 
   final ThemeMode mode;
   final ThemeMode previous;
   final bool dark;
+  final Color? fromColor;
   final Animation<double> animation;
+  final Animation<double> colorFade;
 
   // Timings (ms), identical to the web toggle.
-  static const int totalMs = 660;
-  static const double _outRowStagger = 13;
-  static const double _outFade = 300;
-  static const double _outGravity = 1800; // px/s^2
-  static const double _inBase = 330;
-  static const double _inRowStagger = 13;
-  static const double _inGravity = 2200;
+  static const int totalMs = 600;
+  static const int colorEaseMs = 350;
+  static const double _outRowStagger = 9;
+  static const double _outDuration = 300;
+  static const double _outGravity = 1500; // px/s^2
+  static const double _inStart = 150;
+  static const double _inRowStagger = 9;
+  static const double _inDuration = 260;
+  static const double _inMinDistance = 20;
 
   static const int _grid = 16;
-  static const double _step = 2.125;
-  static const double _cell = _step * 0.8;
+  static const double _step = 1.5625; // 25px icon
+  static const double _labelStep = 1.0; // 0.8px label dots
+  static const double _iconTop = 2;
+  static const double _labelTop = 30;
+  static const double _labelShade = 0.85;
 
-  static const _glyphs = <ThemeMode, List<String>>{
+  /// 16x16 shaded dot-matrix glyphs: each value is the pixel's base shade [0, 1].
+  static const _glyphs = <ThemeMode, List<List<double>>>{
     ThemeMode.dark: [
-      '................',
-      '................',
-      '....#####.......',
-      '...#######...#..',
-      '..#####.....###.',
-      '..####.......#..',
-      '.#####..........',
-      '.#####..........',
-      '.#####.......#..',
-      '.#####..........',
-      '..#####.........',
-      '..#######...#...',
-      '...#########....',
-      '....#######.....',
-      '................',
-      '................',
+      [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0,0.4,0,0,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0.4,1,0.4,0,0],
+      [0,0,0,0,0,0.13,0.18,0,0,0,0,0,0.4,0,0,0],
+      [0,0,0,0.08,0.59,0.64,0.19,0,0,0,0,0,0,0,0,0],
+      [0,0,0.03,0.81,0.8,0.59,0.04,0,0,0,0,0,0,0,0,0],
+      [0,0,0.5,0.98,0.8,0.59,0.03,0,0,0,0,0,0,0,0.4,0],
+      [0,0,0.86,0.99,0.83,0.63,0.14,0,0,0,0,0,0,0.4,1,0.4],
+      [0,0,1,1,0.89,0.7,0.42,0,0,0,0,0,0,0,0.4,0],
+      [0,0,1,1,0.96,0.8,0.64,0.32,0.01,0,0,0,0,0,0,0],
+      [0,0,0.81,1,1,0.93,0.78,0.65,0.5,0.31,0.26,0.31,0.27,0,0,0],
+      [0,0,0.39,1,1,1,0.94,0.83,0.74,0.69,0.67,0.69,0.11,0,0,0],
+      [0,0,0,0.69,1,1,1,0.98,0.94,0.89,0.88,0.43,0,0,0,0],
+      [0,0,0,0.03,0.5,0.94,1,1,1,0.89,0.36,0,0,0,0,0],
+      [0,0,0,0,0,0.06,0.28,0.33,0.25,0.03,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
     ],
     ThemeMode.system: [
-      '................',
-      '................',
-      '.##############.',
-      '.#............#.',
-      '.#............#.',
-      '.#............#.',
-      '.#............#.',
-      '.#............#.',
-      '.#............#.',
-      '.#............#.',
-      '.##############.',
-      '.......##.......',
-      '.......##.......',
-      '....########....',
-      '................',
-      '................',
+      [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+      [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [0,1,0.26,0.26,0.26,0.37,0.37,0.26,0.26,0.26,0.26,0.26,0.26,0.26,0.26,1],
+      [0,1,0.26,0.26,0.26,0.26,0.37,0.37,0.26,0.26,0.26,0.26,0.26,0.26,0.26,1],
+      [0,1,0.26,0.26,0.26,0.26,0.26,0.37,0.37,0.26,0.26,0.26,0.26,0.26,0.26,1],
+      [0,1,0.26,0.26,0.26,0.26,0.26,0.26,0.37,0.37,0.26,0.26,0.26,0.26,0.26,1],
+      [0,1,0.26,0.26,0.26,0.26,0.26,0.26,0.26,0.37,0.37,0.26,0.26,0.26,0.26,1],
+      [0,1,0.26,0.26,0.26,0.26,0.26,0.26,0.26,0.26,0.37,0.37,0.26,0.26,0.26,1],
+      [0,1,0.26,0.26,0.26,0.26,0.26,0.26,0.26,0.26,0.26,0.37,0.37,0.26,0.26,1],
+      [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],
+      [0,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
     ],
     ThemeMode.light: [
-      '.......##.......',
-      '.......##.......',
-      '..#....##....#..',
-      '...#........#...',
-      '.....######.....',
-      '.....######.....',
-      '....########....',
-      '##..########..##',
-      '##..########..##',
-      '....########....',
-      '.....######.....',
-      '.....######.....',
-      '...#........#...',
-      '..#....##....#..',
-      '.......##.......',
-      '.......##.......',
+      [0,0,0,0,0,0,0,0.06,0.06,0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0,0.26,0.26,0,0,0,0,0,0,0],
+      [0,0,0.04,0.09,0,0,0,0.35,0.35,0,0,0,0.09,0.04,0,0],
+      [0,0,0.09,0.52,0.19,0,0,0.44,0.44,0,0,0.19,0.52,0.09,0,0],
+      [0,0,0,0.19,0.76,0.23,0.06,0.37,0.37,0.06,0.23,0.76,0.19,0,0,0],
+      [0,0,0,0,0.23,0.41,0.74,0.9,0.9,0.74,0.41,0.23,0,0,0,0],
+      [0,0,0,0,0.06,0.74,0.99,1,1,0.99,0.74,0.06,0,0,0,0],
+      [0.06,0.26,0.35,0.44,0.37,0.9,1,1,1,1,0.9,0.37,0.44,0.35,0.26,0.06],
+      [0.06,0.26,0.35,0.44,0.37,0.9,1,1,1,1,0.9,0.37,0.44,0.35,0.26,0.06],
+      [0,0,0,0,0.06,0.74,0.99,1,1,0.99,0.74,0.06,0,0,0,0],
+      [0,0,0,0,0.23,0.41,0.74,0.9,0.9,0.74,0.41,0.23,0,0,0,0],
+      [0,0,0,0.19,0.76,0.23,0.06,0.37,0.37,0.06,0.23,0.76,0.19,0,0,0],
+      [0,0,0.09,0.52,0.19,0,0,0.44,0.44,0,0,0.19,0.52,0.09,0,0],
+      [0,0,0.04,0.09,0,0,0,0.35,0.35,0,0,0,0.09,0.04,0,0],
+      [0,0,0,0,0,0,0,0.26,0.26,0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0,0.06,0.06,0,0,0,0,0,0,0],
     ],
   };
 
-  /// Stable pseudo-random value in [0, 1) per pixel so frames don't flicker.
-  static double _rand(int seed) {
-    final v = math.sin(seed * 12.9898 + 78.233) * 43758.5453;
-    return v - v.floorToDouble();
-  }
+  /// Dot-matrix mode labels (mostly 3x5 letters, 1 column gap).
+  static const _labelFont = <ThemeMode, List<String>>{
+    ThemeMode.dark: [
+      '110001001100101',
+      '101010101010101',
+      '101011101100110',
+      '101010101010101',
+      '110010101010101',
+    ],
+    ThemeMode.system: [
+      '011101010011101110111010001',
+      '100001010100000100100011011',
+      '001000100001000100110010101',
+      '000100100000100100100010001',
+      '111000100111000100111010001',
+    ],
+    ThemeMode.light: [
+      '10001001101010111',
+      '10001010001010010',
+      '10001010101110010',
+      '10001010101010010',
+      '11101001101010010',
+    ],
+  };
 
-  List<({int row, int col, int id})> _pixels(ThemeMode m) {
+  static double _frac(double v) => v - v.floorToDouble();
+
+  List<_Pixel> _pixels(ThemeMode m, Size size) {
     final glyph = _glyphs[m] ?? _glyphs[ThemeMode.system]!;
-    final out = <({int row, int col, int id})>[];
+    final dot = _step * 0.8;
+    final labelDot = _labelStep * 0.8;
+    final originX = (size.width - _step * _grid) / 2;
+    final pixels = <_Pixel>[];
+    var id = 0;
+    void add(int row, double x, double y, double s, double shade) {
+      id += 1;
+      final jitter = _frac(math.sin(id * 12.9898 + 78.233) * 43758.5453).abs();
+      final drift =
+          (_frac(math.sin(id * 4.1414 + 11.7) * 24634.6345).abs() - 0.5) * 6;
+      pixels.add(_Pixel(row, x, y, s, shade, jitter, drift));
+    }
+
     for (var r = 0; r < _grid; r++) {
       for (var c = 0; c < _grid; c++) {
-        if (glyph[r][c] == '#') out.add((row: r, col: c, id: r * _grid + c));
+        final shade = glyph[r][c];
+        if (shade <= 0.02) continue;
+        add(r, originX + c * _step, _iconTop + r * _step, dot, shade);
       }
     }
-    return out;
+    final font = _labelFont[m] ?? _labelFont[ThemeMode.system]!;
+    final labelX = (size.width - font[0].length * _labelStep) / 2;
+    for (var r = 0; r < font.length; r++) {
+      for (var c = 0; c < font[r].length; c++) {
+        if (font[r][c] != '1') continue;
+        add(_grid + r, labelX + c * _labelStep, _labelTop + r * _labelStep,
+            labelDot, _labelShade);
+      }
+    }
+    return pixels;
   }
+
+  static double _clamp01(double v) => v.clamp(0.0, 1.0);
+  static double _easeOutCubic(double p) => 1 - math.pow(1 - p, 3).toDouble();
+  static double _easeOutQuad(double p) => 1 - (1 - p) * (1 - p);
 
   @override
   void paint(Canvas canvas, Size size) {
     final lightInk = dark;
-    final color = lightInk ? Colors.white : const Color(0xFF15130E);
+    final target = lightInk ? Colors.white : const Color(0xFF15130E);
+    final colorT = _easeOutCubic(_clamp01(colorFade.value));
+    final color = Color.lerp(fromColor ?? target, target, colorT)!;
     final glow = lightInk && mode != ThemeMode.light;
-    final originX = (size.width - _step * _grid) / 2;
-    final originY = (size.height - _step * _grid) / 2;
     final elapsed = animation.value * totalMs;
     final animating =
         previous != mode && animation.value > 0 && animation.value < 1;
 
     final paint = Paint()..isAntiAlias = false;
     final glowPaint = Paint()
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2);
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.6);
 
-    void draw(double x, double y, double alpha) {
-      if (alpha <= 0.01) return;
-      final a = alpha.clamp(0.0, 1.0);
-      final rect = Rect.fromLTWH(x, y, _cell, _cell);
+    void draw(_Pixel p, double x, double y, double alpha) {
+      // Keep each pixel's base shade while resting and while falling.
+      final a = (p.shade * alpha).clamp(0.0, 1.0);
+      if (a <= 0.01) return;
+      final rect = Rect.fromLTWH(x, y, p.size, p.size);
       if (glow) {
-        glowPaint.color = Colors.white.withValues(alpha: 0.45 * a);
-        canvas.drawRect(rect.inflate(0.4), glowPaint);
+        glowPaint.color = color.withValues(alpha: 0.4 * a);
+        canvas.drawRect(rect.inflate(0.3), glowPaint);
       }
       paint.color = color.withValues(alpha: a);
       canvas.drawRect(rect, paint);
     }
 
-    final incoming = _pixels(mode);
+    final incoming = _pixels(mode, size);
     if (!animating) {
       for (final p in incoming) {
-        draw(originX + p.col * _step, originY + p.row * _step, 1);
+        draw(p, p.x, p.y, 1);
       }
       return;
     }
 
-    // Phase 1: old pixels let go bottom-first, fall like sand and switch off.
-    for (final p in _pixels(previous)) {
-      final jitter = _rand(p.id);
-      final drift = (_rand(p.id + 977) - 0.5) * 7;
-      final x0 = originX + p.col * _step;
-      final y0 = originY + p.row * _step;
-      final delay = (_grid - 1 - p.row) * _outRowStagger + jitter * 50;
-      final tMs = elapsed - delay;
-      if (tMs < 0) {
-        draw(x0, y0, 1);
+    // Phase 1: old pixels (icon + label) let go bottom-first, fall and switch off.
+    for (final p in _pixels(previous, size)) {
+      final delay = (_grid + 4 - p.row) * _outRowStagger + p.jitter * 30;
+      final t = (elapsed - delay) / _outDuration;
+      if (t < 0) {
+        draw(p, p.x, p.y, 1);
         continue;
       }
-      final t = tMs / 1000;
-      final y = y0 + 0.5 * _outGravity * t * t;
+      if (t >= 1) continue;
+      final seconds = t * _outDuration / 1000;
+      final y = p.y + 0.5 * _outGravity * seconds * seconds * 1.6;
       if (y > size.height) continue;
-      draw(x0 + drift * t, y, 1 - tMs / _outFade);
+      draw(p, p.x + p.drift * seconds,
+          y, 1 - _easeOutQuad(t) * 0.35 - t * t * 0.65);
     }
 
-    // Phase 2: new pixels drop in from the top edge of the drop zone only.
+    // Phase 2: new pixels drop in from the top edge and settle with ease-out.
     for (final p in incoming) {
-      final jitter = _rand(p.id + 31);
-      final x = originX + p.col * _step;
-      final y0 = originY + p.row * _step;
-      final startY = -(_cell + 2);
-      final fallMs = math.sqrt(2 * (y0 - startY) / _inGravity) * 1000;
-      final land = _inBase + p.row * _inRowStagger + jitter * 45;
-      final tMs = elapsed - (land - fallMs);
-      if (tMs < 0) continue;
-      if (tMs >= fallMs) {
-        draw(x, y0, 1);
+      final delay = _inStart + p.row * _inRowStagger + p.jitter * 25;
+      final t = (elapsed - delay) / _inDuration;
+      if (t < 0) continue;
+      if (t >= 1) {
+        draw(p, p.x, p.y, 1);
         continue;
       }
-      final t = tMs / 1000;
-      draw(x, startY + 0.5 * _inGravity * t * t, tMs / (fallMs * 0.4));
+      final distance = math.max(_inMinDistance, p.y + p.size + 2);
+      final y = p.y - distance * (1 - _easeOutCubic(t));
+      draw(p, p.x, y, _easeOutQuad(_clamp01(t / 0.45)));
     }
   }
 
   @override
   bool shouldRepaint(covariant _SandPainter old) =>
-      mode != old.mode || previous != old.previous || dark != old.dark;
+      mode != old.mode ||
+      previous != old.previous ||
+      dark != old.dark ||
+      fromColor != old.fromColor;
 }

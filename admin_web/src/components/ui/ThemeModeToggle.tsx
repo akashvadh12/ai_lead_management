@@ -6,6 +6,7 @@ import type { ThemePreference } from '@/app/theme';
 import { cn } from '@/lib/utils';
 
 type ResolvedTheme = 'light' | 'dark';
+type ToggleSize = 'default' | 'compact';
 
 type ThemeModeToggleProps = {
   /** Pass value and onChange for controlled use. */
@@ -25,105 +26,155 @@ type ThemeModeToggleProps = {
 };
 
 const modes: ThemePreference[] = ['dark', 'system', 'light'];
+const modeLabels: Record<ThemePreference, string> = { dark: 'DARK', system: 'SYSTEM', light: 'LIGHT' };
 
-/** 16x16 sharp dot-matrix glyphs. Only "#" pixels are ever drawn. */
-const matrices: Record<ThemePreference, string[]> = {
+/** 16x16 shaded dot-matrix glyphs. Each value is the pixel's base shade/opacity in [0, 1]. */
+const glyphs: Record<ThemePreference, number[][]> = {
   dark: [
-    '................',
-    '................',
-    '....#####.......',
-    '...#######...#..',
-    '..#####.....###.',
-    '..####.......#..',
-    '.#####..........',
-    '.#####..........',
-    '.#####.......#..',
-    '.#####..........',
-    '..#####.........',
-    '..#######...#...',
-    '...#########....',
-    '....#######.....',
-    '................',
-    '................',
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0.4,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0.4,1,0.4,0,0],
+    [0,0,0,0,0,0.13,0.18,0,0,0,0,0,0.4,0,0,0],
+    [0,0,0,0.08,0.59,0.64,0.19,0,0,0,0,0,0,0,0,0],
+    [0,0,0.03,0.81,0.8,0.59,0.04,0,0,0,0,0,0,0,0,0],
+    [0,0,0.5,0.98,0.8,0.59,0.03,0,0,0,0,0,0,0,0.4,0],
+    [0,0,0.86,0.99,0.83,0.63,0.14,0,0,0,0,0,0,0.4,1,0.4],
+    [0,0,1,1,0.89,0.7,0.42,0,0,0,0,0,0,0,0.4,0],
+    [0,0,1,1,0.96,0.8,0.64,0.32,0.01,0,0,0,0,0,0,0],
+    [0,0,0.81,1,1,0.93,0.78,0.65,0.5,0.31,0.26,0.31,0.27,0,0,0],
+    [0,0,0.39,1,1,1,0.94,0.83,0.74,0.69,0.67,0.69,0.11,0,0,0],
+    [0,0,0,0.69,1,1,1,0.98,0.94,0.89,0.88,0.43,0,0,0,0],
+    [0,0,0,0.03,0.5,0.94,1,1,1,0.89,0.36,0,0,0,0,0],
+    [0,0,0,0,0,0.06,0.28,0.33,0.25,0.03,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
   ],
   system: [
-    '................',
-    '................',
-    '.##############.',
-    '.#............#.',
-    '.#............#.',
-    '.#............#.',
-    '.#............#.',
-    '.#............#.',
-    '.#............#.',
-    '.#............#.',
-    '.##############.',
-    '.......##.......',
-    '.......##.......',
-    '....########....',
-    '................',
-    '................',
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    [0,1,0.26,0.26,0.26,0.37,0.37,0.26,0.26,0.26,0.26,0.26,0.26,0.26,0.26,1],
+    [0,1,0.26,0.26,0.26,0.26,0.37,0.37,0.26,0.26,0.26,0.26,0.26,0.26,0.26,1],
+    [0,1,0.26,0.26,0.26,0.26,0.26,0.37,0.37,0.26,0.26,0.26,0.26,0.26,0.26,1],
+    [0,1,0.26,0.26,0.26,0.26,0.26,0.26,0.37,0.37,0.26,0.26,0.26,0.26,0.26,1],
+    [0,1,0.26,0.26,0.26,0.26,0.26,0.26,0.26,0.37,0.37,0.26,0.26,0.26,0.26,1],
+    [0,1,0.26,0.26,0.26,0.26,0.26,0.26,0.26,0.26,0.37,0.37,0.26,0.26,0.26,1],
+    [0,1,0.26,0.26,0.26,0.26,0.26,0.26,0.26,0.26,0.26,0.37,0.37,0.26,0.26,1],
+    [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    [0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],
+    [0,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
   ],
   light: [
-    '.......##.......',
-    '.......##.......',
-    '..#....##....#..',
-    '...#........#...',
-    '.....######.....',
-    '.....######.....',
-    '....########....',
-    '##..########..##',
-    '##..########..##',
-    '....########....',
-    '.....######.....',
-    '.....######.....',
-    '...#........#...',
-    '..#....##....#..',
-    '.......##.......',
-    '.......##.......',
+    [0,0,0,0,0,0,0,0.06,0.06,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0.26,0.26,0,0,0,0,0,0,0],
+    [0,0,0.04,0.09,0,0,0,0.35,0.35,0,0,0,0.09,0.04,0,0],
+    [0,0,0.09,0.52,0.19,0,0,0.44,0.44,0,0,0.19,0.52,0.09,0,0],
+    [0,0,0,0.19,0.76,0.23,0.06,0.37,0.37,0.06,0.23,0.76,0.19,0,0,0],
+    [0,0,0,0,0.23,0.41,0.74,0.9,0.9,0.74,0.41,0.23,0,0,0,0],
+    [0,0,0,0,0.06,0.74,0.99,1,1,0.99,0.74,0.06,0,0,0,0],
+    [0.06,0.26,0.35,0.44,0.37,0.9,1,1,1,1,0.9,0.37,0.44,0.35,0.26,0.06],
+    [0.06,0.26,0.35,0.44,0.37,0.9,1,1,1,1,0.9,0.37,0.44,0.35,0.26,0.06],
+    [0,0,0,0,0.06,0.74,0.99,1,1,0.99,0.74,0.06,0,0,0,0],
+    [0,0,0,0,0.23,0.41,0.74,0.9,0.9,0.74,0.41,0.23,0,0,0,0],
+    [0,0,0,0.19,0.76,0.23,0.06,0.37,0.37,0.06,0.23,0.76,0.19,0,0,0],
+    [0,0,0.09,0.52,0.19,0,0,0.44,0.44,0,0,0.19,0.52,0.09,0,0],
+    [0,0,0.04,0.09,0,0,0,0.35,0.35,0,0,0,0.09,0.04,0,0],
+    [0,0,0,0,0,0,0,0.26,0.26,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0.06,0.06,0,0,0,0,0,0,0],
   ],
 };
+
+/** Dot-matrix mode labels (mostly 3x5 letters, 1 column gap), shade 0.85. */
+const labelFont: Record<ThemePreference, string[]> = {
+  dark: ['110001001100101', '101010101010101', '101011101100110', '101010101010101', '110010101010101'],
+  system: [
+    '011101010011101110111010001',
+    '100001010100000100100011011',
+    '001000100001000100110010101',
+    '000100100000100100100010001',
+    '111000100111000100111010001',
+  ],
+  light: ['10001001101010111', '10001010001010010', '10001010101110010', '10001010101010010', '11101001101010010'],
+};
+const LABEL_SHADE = 0.85;
 
 const GRID = 16;
 
-type ToggleSize = 'default' | 'compact';
-
-/** step = pitch of one dot (dot + gap). Gap is ~1/4 of the dot. */
-const sizes: Record<ToggleSize, { step: number; zoneW: number; zoneH: number }> = {
-  default: { step: 2.125, zoneW: 44, zoneH: 48 }, // 34px icon in a 44x48 drop zone
-  compact: { step: 1.75, zoneW: 36, zoneH: 40 }, // 28px icon in a 36x40 drop zone
+type SizeSpec = { step: number; labelStep: number; zoneW: number; zoneH: number; iconTop: number; labelTop: number };
+const sizes: Record<ToggleSize, SizeSpec> = {
+  // 16 x 1.5625 = 25px icon, label dots 0.8px
+  default: { step: 1.5625, labelStep: 1.0, zoneW: 38, zoneH: 40, iconTop: 2, labelTop: 30 },
+  // 16 x 1.3125 = 21px icon, label dots 0.68px
+  compact: { step: 1.3125, labelStep: 0.85, zoneW: 34, zoneH: 34, iconTop: 1.5, labelTop: 25.5 },
 };
 
-type Pixel = { col: number; row: number; x: number; y: number; jitter: number; drift: number };
+type Pixel = {
+  col: number;
+  row: number;
+  x: number;
+  y: number;
+  size: number;
+  shade: number;
+  jitter: number;
+  drift: number;
+  label: boolean;
+};
+type RGB = [number, number, number];
 
 // Timings (ms)
-const OUT_ROW_STAGGER = 13; // bottom rows leave first
-const OUT_FADE = 300;
-const OUT_GRAVITY = 1800; // px/s^2
-const IN_BASE = 330; // landing time of the bottom row
-const IN_ROW_STAGGER = 13; // upper rows land a bit later
-const IN_GRAVITY = 2200;
-const TOTAL_MS = 660;
+const TOTAL_MS = 600;
+const OUT_ROW_STAGGER = 9; // bottom rows let go first
+const OUT_DURATION = 300; // fade-out length of one falling grain
+const OUT_GRAVITY = 1500; // px/s^2
+const IN_START = 150; // fall-in overlaps the fall-out
+const IN_ROW_STAGGER = 9; // bottom rows settle first
+const IN_DURATION = 260; // flight time of one incoming grain
+const IN_MIN_DISTANCE = 20;
+const COLOR_EASE_MS = 350;
 
-function pixelsFor(mode: ThemePreference, step: number, zoneW: number, zoneH: number): Pixel[] {
+function pixelsFor(mode: ThemePreference, spec: SizeSpec): Pixel[] {
+  const { step, labelStep, zoneW, iconTop, labelTop } = spec;
+  const dot = step * 0.8;
+  const labelDot = labelStep * 0.8;
   const originX = (zoneW - step * GRID) / 2;
-  const originY = (zoneH - step * GRID) / 2;
   const pixels: Pixel[] = [];
-  matrices[mode].forEach((line, row) => {
+  let id = 0;
+  const push = (col: number, row: number, x: number, y: number, size: number, shade: number, label: boolean) => {
+    id += 1;
+    // Deterministic jitter so a grain falls the same way every time it is drawn.
+    const jitter = Math.abs(Math.sin(id * 12.9898 + 78.233) * 43758.5453) % 1;
+    const drift = ((Math.abs(Math.sin(id * 4.1414 + 11.7) * 24634.6345) % 1) - 0.5) * 6;
+    pixels.push({ col, row, x, y, size, shade, jitter, drift, label });
+  };
+  glyphs[mode].forEach((line, row) => {
+    line.forEach((shade, col) => {
+      if (shade <= 0.02) return;
+      push(col, row, originX + col * step, iconTop + row * step, dot, shade, false);
+    });
+  });
+  const font = labelFont[mode];
+  const cols = font[0].length;
+  const labelX = (zoneW - cols * labelStep) / 2;
+  font.forEach((line, row) => {
     [...line].forEach((cell, col) => {
-      if (cell !== '#') return;
-      pixels.push({
-        col,
-        row,
-        x: originX + col * step,
-        y: originY + row * step,
-        jitter: Math.random(),
-        drift: (Math.random() - 0.5) * 7,
-      });
+      if (cell !== '1') return;
+      push(col, GRID + row, labelX + col * labelStep, labelTop + row * labelStep, labelDot, LABEL_SHADE, true);
     });
   });
   return pixels;
 }
+
+const easeOutCubic = (p: number) => 1 - Math.pow(1 - p, 3);
+const easeOutQuad = (p: number) => 1 - (1 - p) * (1 - p);
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+const mix = (a: RGB, b: RGB, t: number): RGB => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+];
 
 function PixelSandCanvas({
   mode,
@@ -138,104 +189,126 @@ function PixelSandCanvas({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const lastMode = useRef<ThemePreference | null>(null);
+  const colorRef = useRef<RGB | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
-    const { step, zoneW, zoneH } = sizes[size];
-    const cell = step * 0.8;
+    const spec = sizes[size];
+    const { zoneW, zoneH } = spec;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     canvas.width = Math.round(zoneW * dpr);
     canvas.height = Math.round(zoneH * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const lightInk = darkSurface || resolvedTheme === 'dark';
-    const color = lightInk ? '#ffffff' : '#15130e';
+    const targetColor: RGB = lightInk ? [255, 255, 255] : [21, 19, 14];
     // Glow only for white pixels on a dark theme; the sun stays matte.
     const glow = lightInk && mode !== 'light';
+    const startColor = colorRef.current ?? targetColor;
 
     const snap = (v: number) => Math.round(v * dpr) / dpr;
-    const drawPixel = (x: number, y: number, alpha: number, still: boolean) => {
-      if (alpha <= 0.01) return;
-      ctx.globalAlpha = Math.min(alpha, 1);
-      ctx.fillRect(still ? snap(x) : x, still ? snap(y) : y, cell, cell);
+    const drawPixel = (p: Pixel, x: number, y: number, alpha: number, still: boolean) => {
+      const a = p.shade * alpha;
+      if (a <= 0.01) return;
+      ctx.globalAlpha = Math.min(a, 1);
+      ctx.fillRect(still ? snap(x) : x, still ? snap(y) : y, p.size, p.size);
     };
-    const begin = () => {
+    const applyColor = (c: RGB) => {
+      const css = `rgb(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])})`;
+      ctx.fillStyle = css;
+      ctx.shadowColor = glow ? css : 'transparent';
+      ctx.shadowBlur = glow ? 2.5 : 0;
+    };
+    const drawFrame = (
+      outgoing: Pixel[] | null,
+      incoming: Pixel[],
+      elapsed: number,
+      colorT: number,
+    ) => {
       ctx.clearRect(0, 0, zoneW, zoneH);
-      ctx.fillStyle = color;
-      ctx.shadowColor = glow ? 'rgba(255,255,255,0.65)' : 'transparent';
-      ctx.shadowBlur = glow ? 3.5 : 0;
-    };
-    const end = () => {
+      applyColor(mix(startColor, targetColor, colorT));
+
+      if (outgoing) {
+        // Phase 1: old pixels (icon + label) let go bottom-first, fall like sand and switch off.
+        for (const p of outgoing) {
+          const delay = (GRID + 4 - p.row) * OUT_ROW_STAGGER + p.jitter * 30;
+          const t = (elapsed - delay) / OUT_DURATION;
+          if (t < 0) {
+            drawPixel(p, p.x, p.y, 1, true);
+            continue;
+          }
+          if (t >= 1) continue;
+          const seconds = (t * OUT_DURATION) / 1000;
+          const y = p.y + 0.5 * OUT_GRAVITY * seconds * seconds * 1.6;
+          if (y > zoneH) continue;
+          drawPixel(p, p.x + p.drift * seconds, y, 1 - easeOutQuad(t) * 0.35 - t * t * 0.65, false);
+        }
+
+        // Phase 2: new pixels drop in from the top edge of the drop zone and settle with ease-out.
+        for (const p of incoming) {
+          const delay = IN_START + p.row * IN_ROW_STAGGER + p.jitter * 25;
+          const t = (elapsed - delay) / IN_DURATION;
+          if (t < 0) continue;
+          if (t >= 1) {
+            drawPixel(p, p.x, p.y, 1, true);
+            continue;
+          }
+          const distance = Math.max(IN_MIN_DISTANCE, p.y + p.size + 2);
+          const y = p.y - distance * (1 - easeOutCubic(t));
+          drawPixel(p, p.x, y, easeOutQuad(clamp01(t / 0.45)), false);
+        }
+      } else {
+        for (const p of incoming) drawPixel(p, p.x, p.y, 1, true);
+      }
       ctx.globalAlpha = 1;
       ctx.shadowBlur = 0;
     };
 
-    const incoming = pixelsFor(mode, step, zoneW, zoneH);
-    const drawStatic = () => {
-      begin();
-      for (const p of incoming) drawPixel(p.x, p.y, 1, true);
-      end();
-    };
-
+    const incoming = pixelsFor(mode, spec);
     const reduceMotion = window.matchMedia
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
       : false;
     const previousMode = lastMode.current;
     lastMode.current = mode;
+    const animating = previousMode !== null && previousMode !== mode && !reduceMotion;
 
-    if (previousMode === null || previousMode === mode || reduceMotion) {
-      drawStatic();
-      return;
+    let frame = 0;
+    if (!animating) {
+      // Still ease the ink color if the theme changed underneath (e.g. system theme flip).
+      const start = performance.now();
+      const tick = (now: number) => {
+        const t = clamp01((now - start) / COLOR_EASE_MS);
+        const c = mix(startColor, targetColor, easeOutCubic(t));
+        colorRef.current = c;
+        drawFrame(null, incoming, 0, easeOutCubic(t));
+        if (t < 1) frame = requestAnimationFrame(tick);
+      };
+      if (previousMode === null || reduceMotion) {
+        colorRef.current = targetColor;
+        drawFrame(null, incoming, 0, 1);
+      } else {
+        tick(start);
+      }
+      return () => cancelAnimationFrame(frame);
     }
 
-    const outgoing = pixelsFor(previousMode, step, zoneW, zoneH);
-    let frame = 0;
+    const outgoing = pixelsFor(previousMode, spec);
     let startTime = 0;
-
     const animate = (time: number) => {
       if (!startTime) startTime = time;
       const elapsed = time - startTime;
+      const colorT = easeOutCubic(clamp01(elapsed / COLOR_EASE_MS));
+      colorRef.current = mix(startColor, targetColor, colorT);
       if (elapsed >= TOTAL_MS) {
-        drawStatic();
+        drawFrame(null, incoming, 0, colorT);
+        if (colorT < 1) frame = requestAnimationFrame(animate);
+        else colorRef.current = targetColor;
         return;
       }
-      begin();
-
-      // Phase 1: old pixels let go bottom-first, fall like sand and switch off.
-      for (const p of outgoing) {
-        const delay = (GRID - 1 - p.row) * OUT_ROW_STAGGER + p.jitter * 50;
-        const t = (elapsed - delay) / 1000;
-        if (t < 0) {
-          drawPixel(p.x, p.y, 1, true);
-          continue;
-        }
-        const y = p.y + 0.5 * OUT_GRAVITY * t * t;
-        const x = p.x + p.drift * t;
-        if (y > zoneH) continue;
-        drawPixel(x, y, 1 - (t * 1000) / OUT_FADE, false);
-      }
-
-      // Phase 2: new pixels drop in from the top edge of the drop zone only.
-      for (const p of incoming) {
-        const fall = Math.sqrt((2 * (p.y + cell + 2)) / IN_GRAVITY) * 1000;
-        const land = IN_BASE + p.row * IN_ROW_STAGGER + p.jitter * 45;
-        const t = elapsed - (land - fall);
-        if (t < 0) continue;
-        if (t >= fall) {
-          drawPixel(p.x, p.y, 1, true);
-          continue;
-        }
-        // Constant gravity from just above the top edge down to the target row.
-        const seconds = t / 1000;
-        const startY = -(cell + 2);
-        const y = startY + 0.5 * IN_GRAVITY * seconds * seconds;
-        drawPixel(p.x, y, Math.min(1, t / (fall * 0.4)), false);
-      }
-
-      end();
+      drawFrame(outgoing, incoming, elapsed, colorT);
       frame = requestAnimationFrame(animate);
     };
     frame = requestAnimationFrame(animate);
@@ -306,6 +379,7 @@ export function ThemeModeToggle({
           darkSurface={surface === 'sidebar'}
           size={size}
         />
+        <span className="theme-mode-toggle__sr-label">{modeLabels[selected]}</span>
       </button>
     </div>
   );
