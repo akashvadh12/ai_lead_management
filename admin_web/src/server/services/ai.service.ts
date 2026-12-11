@@ -280,7 +280,17 @@ export async function resolveServerAiConfigForUser(
       try {
         userKey = decryptSecret(secretRow, uid);
       } catch {
-        throw new ApiError(500, 'INTERNAL_ERROR', 'Failed to decrypt the stored Gemini key.');
+        // The key was saved by a server using a different ENCRYPTION_MASTER_KEY.
+        // Fall back to the server GEMINI_API_KEY chain when configured; otherwise
+        // ask the user to save their key again instead of failing with a 500.
+        if (geminiKeyChain('').length === 0) {
+          throw new ApiError(
+            409,
+            'CONFLICT',
+            'Your saved Gemini key can no longer be read on this server. Please open AI Settings and save your key again.',
+          );
+        }
+        userKey = '';
       }
     }
   }

@@ -1,3 +1,4 @@
+import '../../core/errors/app_exception.dart';
 import '../../features/ai_analysis/data/ai_service.dart';
 import '../../features/ai_analysis/domain/ai_analysis_record.dart';
 import 'pdf_labels.dart';
@@ -35,7 +36,12 @@ class PdfTranslator {
       if (!cache.containsKey(text) && seen.add(text)) missing['t${missing.length}'] = text;
     }
     if (missing.isNotEmpty) {
-      final translated = await _ai.translateTexts(missing, target);
+      final translated = await _ai
+          .translateTexts(missing, target)
+          .timeout(
+            const Duration(seconds: 100),
+            onTimeout: () => throw const AppException('The translation took too long. Try again.'),
+          );
       for (final e in missing.entries) {
         final t = translated[e.key];
         if (t != null && t.trim().isNotEmpty) cache[e.value] = t;

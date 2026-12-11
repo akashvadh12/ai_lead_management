@@ -79,3 +79,18 @@ class AppSizes {
   static const double icon = 20;
   static const double iconLg = 24;
 }
+
+/// App-wide type: Fraunces (bundled variable font) for all UI text.
+///
+/// Devanagari text (Hindi) has no glyphs in Fraunces, so it falls back to
+/// [fallback]. Noto Sans Devanagari is listed first for when it is registered
+/// as an app font; otherwise the platform's Devanagari font is used.
+class AppFonts {
+  const AppFonts._();
+
+  /// Font family registered in pubspec.yaml.
+  static const String family = 'Fraunces';
+
+  /// Families tried, in order, for glyphs missing from [family].
+  static const List<String> fallback = <String>['Noto Sans Devanagari', 'serif'];
+}
