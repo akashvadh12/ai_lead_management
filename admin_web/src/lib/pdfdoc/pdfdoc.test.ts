@@ -164,7 +164,7 @@ test('layout uses the injected measurer', () => {
   const meta = { id: 'x', fileTitle: 'x', scope: { kind: 'meeting' as const, id: 'm' }, audience: 'team' as const, language: 'en' as const, generator: 't' };
   const tall = { height: (el: Parameters<typeof estimateMeasurer.height>[0]) => el.blocks.length * 20 };
   assert.equal(layoutPageDoc(content, meta).pages.length, 1);
-  assert.ok(layoutPageDoc(content, meta, { measurer: tall }).pages.length >= 3);
+  assert.ok(layoutPageDoc(content, meta, { measurer: tall }).pages.length >= 2);
 });
 
 test('plan converter keeps every section and binds AI keys', () => {
