@@ -96,9 +96,13 @@ export async function listProviderModelsServer(cfg: ResolvedAiExecutionConfig): 
   return [...new Set(GEMINI_MODELS)];
 }
 
-export async function verifyGeminiKey(apiKey: string, model: string = AI_PROVIDERS.gemini.defaultModel): Promise<string> {
+export async function verifyGeminiKey(
+  apiKeyOrKeys: string | string[],
+  model: string = AI_PROVIDERS.gemini.defaultModel,
+): Promise<string> {
+  const keys = Array.isArray(apiKeyOrKeys) ? apiKeyOrKeys.filter(Boolean) : [apiKeyOrKeys].filter(Boolean);
   const res = await geminiGenerate({
-    cfg: { apiKey, geminiKeys: [] },
+    cfg: { apiKey: keys[0] ?? '', geminiKeys: keys },
     model,
     system: 'You are a connectivity probe.',
     prompt: 'Reply with the single word OK.',

@@ -9,6 +9,7 @@ import { scheduleRealtimeSignal } from '../realtime/signals.ts';
 import { buildMaskedAiSettings } from '../ai/mask.ts';
 import { decideOverviewRefresh, decideTranscriptRouting } from '../ai/gemini/decisions.ts';
 import { geminiKeyChain } from '../ai/gemini/client.ts';
+import { splitKeyList } from '../ai/gemini/key-chain.ts';
 import { GEMINI_FAST_MODEL, normalizeGeminiModel } from '../../lib/ai/gemini-models.ts';
 import {
   analyzeTranscriptServer,
@@ -29,9 +30,25 @@ export const updateAiSettingsSchema = z.object({
   analysisModel: z.string().trim().max(120).optional(),
 });
 
-export const saveProviderKeySchema = z.object({
-  apiKey: z.string().trim().min(4).max(500),
-});
+const MAX_USER_GEMINI_KEYS = 10;
+
+export const saveProviderKeySchema = z.union([
+  z.object({
+    action: z.literal('add'),
+    apiKey: z.string().trim().min(4).max(2000),
+  }),
+  z.object({
+    action: z.literal('remove'),
+    index: z.number().int().min(0).max(MAX_USER_GEMINI_KEYS - 1),
+  }),
+  z.object({
+    action: z.literal('promote'),
+    index: z.number().int().min(1).max(MAX_USER_GEMINI_KEYS - 1),
+  }),
+  z.object({
+    apiKey: z.string().trim().min(4).max(2000),
+  }),
+]);
 
 export const probeModelsSchema = z.object({
   candidateApiKey: z.string().trim().max(500).optional(),
@@ -246,6 +263,70 @@ export async function saveEncryptedProviderKey(
   return { provider, configured: true, masked: maskSecret(apiKey), keyVersion: encrypted.keyVersion };
 }
 
+export async function manageEncryptedProviderKeys(
+  ctx: AuthContext,
+  providerRaw: string,
+  input: z.infer<typeof saveProviderKeySchema>,
+) {
+  const provider = providerRaw.toLowerCase();
+  if (provider !== 'gemini') {
+    throw new ApiError(400, 'VALIDATION_ERROR', 'Gemini is the only supported AI provider.');
+  }
+
+  if (!('action' in input)) {
+    const keys = splitKeyList(input.apiKey).slice(0, MAX_USER_GEMINI_KEYS);
+    if (!keys.length) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Provide at least one valid Gemini API key.');
+    }
+    return saveEncryptedProviderKey(ctx, provider, keys.join('\n'));
+  }
+
+  const res = await loadProfileAndSecrets(ctx.uid);
+  const existingRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
+  let existingKeys: string[] = [];
+  if (existingRow) {
+    try {
+      existingKeys = splitKeyList(decryptSecret(existingRow, ctx.uid));
+    } catch {
+      existingKeys = [];
+    }
+  }
+
+  if (input.action === 'add') {
+    const incoming = splitKeyList(input.apiKey);
+    if (!incoming.length) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Provide a valid Gemini API key to add.');
+    }
+    const merged = Array.from(new Set([...existingKeys, ...incoming]));
+    if (merged.length > MAX_USER_GEMINI_KEYS) {
+      throw new ApiError(400, 'VALIDATION_ERROR', `You can configure up to ${MAX_USER_GEMINI_KEYS} Gemini API keys.`);
+    }
+    return saveEncryptedProviderKey(ctx, provider, merged.join('\n'));
+  }
+
+  if (input.action === 'remove') {
+    if (input.index < 0 || input.index >= existingKeys.length) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Selected API key index is out of range.');
+    }
+    const remaining = existingKeys.filter((_, idx) => idx !== input.index);
+    if (remaining.length === 0) {
+      return deleteProviderKey(ctx, provider);
+    }
+    return saveEncryptedProviderKey(ctx, provider, remaining.join('\n'));
+  }
+
+  if (input.action === 'promote') {
+    if (input.index < 1 || input.index >= existingKeys.length) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Selected API key index is out of range.');
+    }
+    const selected = existingKeys[input.index]!;
+    const reordered = [selected, ...existingKeys.filter((_, idx) => idx !== input.index)];
+    return saveEncryptedProviderKey(ctx, provider, reordered.join('\n'));
+  }
+
+  throw new ApiError(400, 'VALIDATION_ERROR', 'Unsupported key action.');
+}
+
 export async function deleteProviderKey(ctx: AuthContext, providerRaw: string) {
   const provider = providerRaw.toLowerCase();
   if (provider !== 'gemini') {
@@ -355,7 +436,8 @@ export async function runServerAiAnalyze(
       candidateApiKey: input.candidateApiKey,
       model: input.model,
     });
-    const reply = await verifyGeminiKey(cfg.apiKey, cfg.analysisModel);
+    const keys = cfg.geminiKeys?.length ? cfg.geminiKeys : [cfg.apiKey];
+    const reply = await verifyGeminiKey(keys, cfg.analysisModel);
     return { reply: reply.slice(0, 60), provider: 'gemini', model: cfg.analysisModel };
   }
 

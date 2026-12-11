@@ -2,7 +2,7 @@ import { requireAuth } from '@/server/auth/context';
 import { ok, withApiRoute } from '@/server/http/response';
 import {
   deleteProviderKey,
-  saveEncryptedProviderKey,
+  manageEncryptedProviderKeys,
   saveProviderKeySchema,
 } from '@/server/services/ai.service';
 
@@ -12,7 +12,7 @@ export const PUT = withApiRoute<Params>(async (req, { params }, requestId) => {
   const ctx = await requireAuth(req);
   const { provider } = await params;
   const body = saveProviderKeySchema.parse(await req.json());
-  const result = await saveEncryptedProviderKey(ctx, provider, body.apiKey);
+  const result = await manageEncryptedProviderKeys(ctx, provider, body);
   return ok(result, { requestId });
 });
 

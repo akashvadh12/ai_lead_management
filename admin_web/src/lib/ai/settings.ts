@@ -4,6 +4,8 @@ import { AI_PROVIDERS, type AiProviderKey, type AiSettingsState } from './types'
 export interface MaskedKeyMeta {
   configured: boolean;
   masked: string;
+  maskedList?: string[];
+  keyCount?: number;
   keyVersion: number;
   updatedAt?: string;
 }
@@ -67,8 +69,23 @@ export async function saveAiSettings(
 
   const clean = candidateKey?.trim() || '';
   if (clean) {
-    await apiPut(`/ai/keys/${next.provider}`, { apiKey: clean });
+    await apiPut(`/ai/keys/${next.provider}`, { action: 'add', apiKey: clean });
   }
+  return syncAiSettingsFromSql();
+}
+
+export async function addAiBackupKey(provider: AiProviderKey, apiKey: string): Promise<MaskedAiSettings> {
+  await apiPut(`/ai/keys/${provider}`, { action: 'add', apiKey: apiKey.trim() });
+  return syncAiSettingsFromSql();
+}
+
+export async function removeAiApiKeyAt(provider: AiProviderKey, index: number): Promise<MaskedAiSettings> {
+  await apiPut(`/ai/keys/${provider}`, { action: 'remove', index });
+  return syncAiSettingsFromSql();
+}
+
+export async function promoteAiApiKey(provider: AiProviderKey, index: number): Promise<MaskedAiSettings> {
+  await apiPut(`/ai/keys/${provider}`, { action: 'promote', index });
   return syncAiSettingsFromSql();
 }
 
