@@ -220,3 +220,52 @@ body:has(.admin-frame) {
     border-width: 1px;
   }
 }
+
+/* AI progressive word-by-word fade-in + blur reveal */
+@keyframes aiWordReveal {
+  0% {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translateY(3px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+.ai-word-reveal {
+  display: inline-block;
+  opacity: 0;
+  animation: aiWordReveal 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: opacity, filter, transform;
+}
+
+@keyframes aiProcessingDot {
+  0%, 80%, 100% {
+    opacity: 0.28;
+    transform: translateY(0) scale(0.85);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.1);
+  }
+}
+
+.ai-processing-dot {
+  animation: aiProcessingDot 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-word-reveal {
+    animation: none;
+    opacity: 1;
+    filter: none;
+    transform: none;
+  }
+  .ai-processing-dot {
+    animation: none;
+    opacity: 0.8;
+  }
+}
