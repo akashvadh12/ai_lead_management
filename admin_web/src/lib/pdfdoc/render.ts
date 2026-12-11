@@ -24,7 +24,8 @@ function imageUrl(src: ImageSource | undefined, opts: RenderOptions): string | n
   if (src.kind === 'url') return safeUrl(src.url);
   if (src.kind === 'data') return safeUrl(src.dataUrl, true);
   const resolved = opts.resolveAsset?.(src.assetId);
-  return resolved ? (safeUrl(resolved, true) ?? (resolved.startsWith('/') ? resolved : null)) : null;
+  // Resolved assets come from our own loader: same-origin paths and in-memory blob URLs are allowed too.
+  return resolved ? (safeUrl(resolved, true) ?? (/^(\/(?!\/)|blob:)/.test(resolved) ? resolved : null)) : null;
 }
 
 function box(el: PageElement, auto = false): string {

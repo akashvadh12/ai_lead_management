@@ -1,0 +1,606 @@
+'use client';
+
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
+  CloudOff,
+  History,
+  ImagePlus,
+  Loader2,
+  Minus,
+  Plus,
+  Printer,
+  Redo2,
+  Scan,
+  Shapes,
+  Sparkles,
+  Square,
+  Table2,
+  Type,
+  Undo2,
+} from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { useToast } from '@/components/ui/toast';
+import { browserFontCss, runPdfJob } from '@/lib/pdf/client';
+import type { SaveSnapshot } from '@/lib/pdfdoc/editor/autosave';
+import { fitImageSize, newImage, newShape, newTable, newTextBox } from '@/lib/pdfdoc/editor/factories';
+import type { DocumentPersistence, DocumentRecord } from '@/lib/pdfdoc/editor/persistence';
+import type { EditorAction } from '@/lib/pdfdoc/editor/state';
+import { editorPageCss, MM_PX } from '@/lib/pdfdoc/editor/view';
+import { printPageDocInFrame } from '@/lib/pdfdoc/print';
+import type { PageElement } from '@/lib/pdfdoc/types';
+import { cn } from '@/lib/utils';
+import { EditorCanvas } from './EditorCanvas';
+import { HistoryPanel } from './HistoryPanel';
+import { Inspector } from './Inspector';
+import { PagesPanel } from './PagesPanel';
+import { EMPTY_FORMAT, readFormatState, type FormatState } from './format';
+import { TextFormatBar } from './TextFormatBar';
+import { useDocumentEditor } from './useDocumentEditor';
+
+const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+const IMAGE_TYPES = 'image/png,image/jpeg,image/webp,image/gif';
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+function isTypingTarget(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  return t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
+}
+
+function SaveIndicator({ save, readOnly, onRetry }: { save: SaveSnapshot; readOnly: boolean; onRetry: () => void }) {
+  if (readOnly) return <span className="text-[11px] text-[var(--text-muted)]">View only</span>;
+  const time = save.savedAt ? new Date(save.savedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
+  const map: Record<SaveSnapshot['status'], { icon: ReactNode; text: string; cls: string }> = {
+    saved: { icon: <Check className="h-3.5 w-3.5" />, text: time ? `Saved · ${time}` : 'Saved', cls: 'text-emerald-600' },
+    dirty: { icon: <Circle className="h-2.5 w-2.5 fill-current" />, text: 'Unsaved changes', cls: 'text-amber-600' },
+    saving: { icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />, text: 'Saving…', cls: 'text-[var(--text-muted)]' },
+    error: { icon: <CloudOff className="h-3.5 w-3.5" />, text: 'Save failed · retrying', cls: 'text-red-600' },
+    conflict: { icon: <AlertTriangle className="h-3.5 w-3.5" />, text: 'Changed elsewhere', cls: 'text-red-600' },
+  };
+  const m = map[save.status];
+  return (
+    <span className={cn('inline-flex items-center gap-1 text-[11px] font-medium', m.cls)} role="status" aria-live="polite" title={save.error ?? undefined}>
+      {m.icon}
+      {m.text}
+      {save.status === 'error' && (
+        <button type="button" onClick={onRetry} className="ml-1 underline">
+          Retry now
+        </button>
+      )}
+    </span>
+  );
+}
+
+function ToolBtn({ label, onClick, disabled, children, active }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode; active?: boolean }) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        'inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)] disabled:pointer-events-none disabled:opacity-40',
+        active && 'bg-[#2563eb]/10 text-[#2563eb]',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function DocumentEditor({
+  persistence,
+  initial,
+  readOnly,
+  canExport,
+  backHref,
+  onReload,
+}: {
+  persistence: DocumentPersistence;
+  initial: DocumentRecord;
+  readOnly: boolean;
+  canExport: boolean;
+  backHref: string;
+  onReload: () => void;
+}) {
+  const router = useRouter();
+  const { toast } = useToast();
+  const { state, dispatch: rawDispatch, save, flush, applyRecord, assets, resolveAsset, refreshAssets } = useDocumentEditor(persistence, initial, readOnly);
+  const { doc, pageIndex, selection } = state;
+  const page = doc.pages[pageIndex] ?? doc.pages[0]!;
+
+  const [editingState, setEditingIdState] = useState<string | null>(null);
+  const [zoomMode, setZoomMode] = useState<'fit' | number>('fit');
+  const [fitZoom, setFitZoom] = useState(1);
+  const [showMarkers, setShowMarkers] = useState(true);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [shapeMenu, setShapeMenu] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [format, setFormat] = useState<FormatState>(EMPTY_FORMAT);
+  const editableRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const replaceTargetRef = useRef<string | null>(null);
+
+  const zoom = zoomMode === 'fit' ? fitZoom : zoomMode;
+  // Editing ends by itself when the edited box disappears (undo, delete, page change).
+  const editingId = editingState && page.elements.some((el) => el.id === editingState && !el.locked) ? editingState : null;
+
+  const setEditingId = useCallback((id: string | null) => {
+    setEditingIdState(id);
+    if (!id) setFormat(EMPTY_FORMAT);
+  }, []);
+
+  /** Read-only users can select and look, never change. */
+  const dispatch = useCallback(
+    (a: EditorAction) => {
+      if (readOnly && !['select', 'setPage', 'copy'].includes(a.type)) return;
+      rawDispatch(a);
+    },
+    [readOnly, rawDispatch],
+  );
+
+  // Fit the page to the viewport.
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const compute = () => {
+      const w = vp.clientWidth - 64;
+      const h = vp.clientHeight - 64;
+      const z = Math.min(w / (page.w * MM_PX), h / (page.h * MM_PX));
+      setFitZoom(Math.max(0.2, Math.min(2, Math.round(z * 100) / 100)));
+    };
+    compute();
+    const ro = new ResizeObserver(compute);
+    ro.observe(vp);
+    return () => ro.disconnect();
+  }, [page.w, page.h]);
+
+  const stepZoom = useCallback(
+    (dir: 1 | -1) => {
+      setZoomMode(() => {
+        const current = zoom;
+        const next = dir > 0 ? ZOOM_STEPS.find((z) => z > current + 0.001) : [...ZOOM_STEPS].reverse().find((z) => z < current - 0.001);
+        return next ?? current;
+      });
+    },
+    [zoom],
+  );
+
+
+  const selected = useMemo(() => page.elements.filter((el) => selection.includes(el.id)), [page, selection]);
+
+  const placeAt = (w: number, h: number) => ({ x: Math.max(0, (page.w - w) / 2), y: Math.max(0, Math.min(page.h - h, page.h / 3 - h / 2)) });
+
+  const addText = () => {
+    const el = newTextBox(doc.theme, placeAt(80, 12));
+    dispatch({ type: 'addElement', element: el });
+    setEditingId(el.id);
+  };
+  const addShape = (shape: 'rect' | 'ellipse' | 'line') => {
+    setShapeMenu(false);
+    const probe = newShape(doc.theme, shape, { x: 0, y: 0 });
+    dispatch({ type: 'addElement', element: { ...probe, ...placeAt(probe.w, probe.h) } });
+  };
+  const addTable = () => {
+    const probe = newTable(doc.theme, { x: 0, y: 0 });
+    dispatch({ type: 'addElement', element: { ...probe, ...placeAt(probe.w, probe.h) } });
+  };
+
+  async function onImageFile(file: File) {
+    if (!IMAGE_TYPES.split(',').includes(file.type)) {
+      toast('Only PNG, JPEG, WebP or GIF images can be added.', 'error');
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      toast('Images can be up to 10 MB.', 'error');
+      return;
+    }
+    const localUrl = URL.createObjectURL(file);
+    try {
+      const dims = await new Promise<{ w: number; h: number }>((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
+        img.onerror = () => resolve({ w: 0, h: 0 });
+        img.src = localUrl;
+      });
+      const uploaded = await persistence.uploadImage(file);
+      assets.put(uploaded.assetId, localUrl);
+      refreshAssets();
+      const target = replaceTargetRef.current;
+      replaceTargetRef.current = null;
+      const existing = target ? page.elements.find((el) => el.id === target) : undefined;
+      if (existing && existing.type === 'image') {
+        dispatch({ type: 'updateElement', id: existing.id, element: { ...existing, src: { kind: 'asset', assetId: uploaded.assetId } } });
+      } else {
+        const size = fitImageSize(dims.w, dims.h);
+        dispatch({ type: 'addElement', element: newImage({ kind: 'asset', assetId: uploaded.assetId }, placeAt(size.w, size.h), size, file.name.replace(/\.[a-z0-9]+$/i, '')) });
+      }
+    } catch (err) {
+      URL.revokeObjectURL(localUrl);
+      toast(err instanceof Error ? err.message : 'Could not upload the image.', 'error');
+    }
+  }
+
+  const exportPdf = useCallback(async () => {
+    setEditingId(null);
+    setExporting(true);
+    try {
+      await runPdfJob(async () => {
+        const urls = await assets.dataUrls(doc);
+        await printPageDocInFrame(doc, { resolveAsset: (id) => urls[id] });
+      });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not prepare the PDF.', 'error');
+    } finally {
+      setExporting(false);
+    }
+  }, [assets, doc, setEditingId, toast]);
+
+  async function restore(revision: number) {
+    await flush();
+    try {
+      const record = await persistence.restore(revision);
+      setEditingId(null);
+      applyRecord(record);
+      toast(`Restored version ${revision}.`, 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not restore this version.', 'error');
+      throw err;
+    }
+  }
+
+  // Keyboard shortcuts (ignored while typing in a field or text box, except Escape / save).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === 's') {
+        e.preventDefault();
+        void flush();
+        return;
+      }
+      if (mod && key === 'p' && canExport) {
+        e.preventDefault();
+        void exportPdf();
+        return;
+      }
+      if (isTypingTarget(e.target)) return;
+      if (mod && key === 'z') {
+        e.preventDefault();
+        dispatch({ type: e.shiftKey ? 'redo' : 'undo' });
+        return;
+      }
+      if (mod && key === 'y') {
+        e.preventDefault();
+        dispatch({ type: 'redo' });
+        return;
+      }
+      if (mod && key === 'c') {
+        if (selection.length) {
+          e.preventDefault();
+          dispatch({ type: 'copy' });
+        }
+        return;
+      }
+      if (mod && key === 'v') {
+        e.preventDefault();
+        dispatch({ type: 'paste' });
+        return;
+      }
+      if (mod && key === 'd') {
+        e.preventDefault();
+        dispatch({ type: 'duplicateSelected' });
+        return;
+      }
+      if (mod && key === 'a') {
+        e.preventDefault();
+        dispatch({ type: 'select', ids: page.elements.filter((el) => !el.hidden).map((el) => el.id) });
+        return;
+      }
+      if (mod && (key === '=' || key === '+')) {
+        e.preventDefault();
+        stepZoom(1);
+        return;
+      }
+      if (mod && key === '-') {
+        e.preventDefault();
+        stepZoom(-1);
+        return;
+      }
+      if (mod && key === '0') {
+        e.preventDefault();
+        setZoomMode('fit');
+        return;
+      }
+      if (key === 'delete' || key === 'backspace') {
+        if (selection.length) {
+          e.preventDefault();
+          dispatch({ type: 'deleteSelected' });
+        }
+        return;
+      }
+      if (key === 'escape') {
+        dispatch({ type: 'select', ids: [] });
+        return;
+      }
+      if (key === 'enter' && selected.length === 1 && selected[0]!.type === 'text' && !selected[0]!.locked && !readOnly) {
+        e.preventDefault();
+        setEditingId(selected[0]!.id);
+        return;
+      }
+      const arrows: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+      const arrow = arrows[key];
+      if (arrow && selection.length) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        dispatch({ type: 'nudge', dx: arrow[0] * step, dy: arrow[1] * step });
+        return;
+      }
+      if (key === 'pagedown' || key === 'pageup') {
+        e.preventDefault();
+        dispatch({ type: 'setPage', index: pageIndex + (key === 'pagedown' ? 1 : -1) });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [canExport, dispatch, exportPdf, flush, page.elements, pageIndex, readOnly, selected, selection.length, setEditingId, stepZoom]);
+
+  // Ctrl/⌘ + wheel zooms around the page.
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      setZoomMode(() => Math.max(0.2, Math.min(3, Math.round(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1) * 100) / 100)));
+    };
+    vp.addEventListener('wheel', onWheel, { passive: false });
+    return () => vp.removeEventListener('wheel', onWheel);
+  }, [zoom]);
+
+  const fontCss = useMemo(() => (typeof window === 'undefined' ? '' : browserFontCss()), []);
+  const pageCss = useMemo(() => editorPageCss(doc.theme.fontFamily), [doc.theme.fontFamily]);
+  const refreshFormat = useCallback(() => setFormat(readFormatState(editableRef.current)), []);
+
+  const audienceLabel = doc.audience === 'client' ? 'Client version' : 'Team member version';
+  const canUndo = state.past.length > 0;
+  const canRedo = state.future.length > 0;
+
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col bg-[var(--bg-ground)] text-[var(--text-primary)]" data-testid="pdf-editor">
+      <style>{`${fontCss}\n${pageCss}`}</style>
+
+      {/* Top bar */}
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-3">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Back"
+          title="Back"
+          onClick={() => {
+            void flush();
+            if (window.history.length > 1) router.back();
+            else router.push(backHref);
+          }}
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </Button>
+        <div className="min-w-0">
+          <input
+            aria-label="Document title"
+            className="w-[min(34vw,420px)] truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-[14px] font-semibold outline-none hover:border-[var(--border-subtle)] focus:border-[#2563eb]"
+            value={doc.title}
+            readOnly={readOnly}
+            onChange={(e) => dispatch({ type: 'setTitle', title: e.target.value })}
+          />
+          <div className="flex items-center gap-2 px-1.5">
+            <span className={cn('rounded px-1.5 text-[10px] font-semibold', doc.audience === 'client' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' : 'bg-[#2563eb]/10 text-[#2563eb]')}>{audienceLabel}</span>
+            <SaveIndicator save={save} readOnly={readOnly} onRetry={() => void flush()} />
+            {save.status === 'conflict' && (
+              <button type="button" className="text-[11px] font-medium text-[#2563eb] underline" onClick={onReload}>
+                Reload latest
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="mx-auto flex items-center gap-0.5">
+          {!readOnly && (
+            <>
+              <ToolBtn label="Add text box" onClick={addText}>
+                <Type className="h-4 w-4" /> Text
+              </ToolBtn>
+              <ToolBtn label="Upload an image" onClick={() => fileRef.current?.click()}>
+                <ImagePlus className="h-4 w-4" /> Image
+              </ToolBtn>
+              <div className="relative">
+                <ToolBtn label="Add shape" onClick={() => setShapeMenu((v) => !v)} active={shapeMenu}>
+                  <Shapes className="h-4 w-4" /> Shape
+                </ToolBtn>
+                {shapeMenu && (
+                  <>
+                    <div className="fixed inset-0 z-10" onClick={() => setShapeMenu(false)} />
+                    <div role="menu" className="absolute top-full left-0 z-20 mt-1 w-40 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 shadow-xl">
+                      {(
+                        [
+                          ['rect', 'Rectangle', <Square key="r" className="h-4 w-4" />],
+                          ['ellipse', 'Circle / ellipse', <Circle key="e" className="h-4 w-4" />],
+                          ['line', 'Line', <Minus key="l" className="h-4 w-4" />],
+                        ] as const
+                      ).map(([shape, label, icon]) => (
+                        <button key={shape} role="menuitem" type="button" onClick={() => addShape(shape)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--bg-elevated)]">
+                          {icon} {label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+              <ToolBtn label="Add table" onClick={addTable}>
+                <Table2 className="h-4 w-4" /> Table
+              </ToolBtn>
+              <span className="mx-1.5 h-6 w-px bg-[var(--border-subtle)]" />
+              <ToolBtn label="Undo (Ctrl+Z)" onClick={() => { setEditingId(null); dispatch({ type: 'undo' }); }} disabled={!canUndo}>
+                <Undo2 className="h-4 w-4" />
+              </ToolBtn>
+              <ToolBtn label="Redo (Ctrl+Y)" onClick={() => { setEditingId(null); dispatch({ type: 'redo' }); }} disabled={!canRedo}>
+                <Redo2 className="h-4 w-4" />
+              </ToolBtn>
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1">
+          <ToolBtn label={showMarkers ? 'Hide AI / edited markers' : 'Show AI / edited markers'} onClick={() => setShowMarkers((v) => !v)} active={showMarkers}>
+            <Sparkles className="h-4 w-4" />
+          </ToolBtn>
+          <ToolBtn label="Version history" onClick={() => setHistoryOpen((v) => !v)} active={historyOpen}>
+            <History className="h-4 w-4" />
+          </ToolBtn>
+          {canExport && (
+            <Button size="sm" variant="solid" onClick={() => void exportPdf()} disabled={exporting} title="Print or save as PDF (Ctrl+P)">
+              {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} Export PDF
+            </Button>
+          )}
+        </div>
+      </header>
+
+      {editingId && (
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-3">
+          <TextFormatBar editableRef={editableRef} format={format} onChanged={refreshFormat} />
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setEditingId(null)}>
+            Done
+          </Button>
+        </div>
+      )}
+
+      {initial.store === 'memory' && (
+        <div className="shrink-0 bg-amber-500/10 px-4 py-1.5 text-center text-[11px] text-amber-700 dark:text-amber-400">
+          Development store: this document is saved on this computer only until the PDF document tables are deployed to Data Connect.
+        </div>
+      )}
+
+      <div className="flex min-h-0 flex-1">
+        <aside className="w-[168px] shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-card)]">
+          <PagesPanel doc={doc} pageIndex={pageIndex} dispatch={dispatch} readOnly={readOnly} resolveAsset={resolveAsset} />
+        </aside>
+
+        <main className="relative flex min-w-0 flex-1 flex-col">
+          <div
+            ref={viewportRef}
+            className="flex flex-1 overflow-auto bg-[#e5e7eb] dark:bg-[#1f2430]"
+            onPointerDown={(e) => {
+              if (e.target === e.currentTarget || (e.target as HTMLElement).dataset.canvasPad) {
+                setEditingId(null);
+                dispatch({ type: 'select', ids: [] });
+              }
+            }}
+          >
+            <div data-canvas-pad="1" className="m-auto p-8">
+              <EditorCanvas
+                doc={doc}
+                page={page}
+                selection={selection}
+                dispatch={dispatch}
+                zoom={zoom}
+                readOnly={readOnly}
+                showMarkers={showMarkers}
+                resolveAsset={resolveAsset}
+                editingId={editingId}
+                setEditingId={setEditingId}
+                editableRef={editableRef}
+                onTextSelectionChange={refreshFormat}
+              />
+            </div>
+          </div>
+          <div className="flex h-10 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-[12px]">
+            <div className="flex items-center gap-1">
+              <button type="button" aria-label="Previous page" className="rounded p-1 hover:bg-[var(--bg-elevated)] disabled:opacity-30" disabled={pageIndex === 0} onClick={() => dispatch({ type: 'setPage', index: pageIndex - 1 })}>
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="tabular-nums">
+                Page {pageIndex + 1} of {doc.pages.length}
+              </span>
+              <button type="button" aria-label="Next page" className="rounded p-1 hover:bg-[var(--bg-elevated)] disabled:opacity-30" disabled={pageIndex >= doc.pages.length - 1} onClick={() => dispatch({ type: 'setPage', index: pageIndex + 1 })}>
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex items-center gap-1" aria-label="Zoom">
+              <button type="button" aria-label="Zoom out" className="rounded p-1 hover:bg-[var(--bg-elevated)]" onClick={() => stepZoom(-1)}>
+                <Minus className="h-4 w-4" />
+              </button>
+              <select
+                aria-label="Zoom level"
+                className="h-7 rounded-md border border-[var(--border-strong)] bg-[var(--bg-card)] px-1 text-[12px] tabular-nums"
+                value={zoomMode === 'fit' ? 'fit' : String(zoomMode)}
+                onChange={(e) => setZoomMode(e.target.value === 'fit' ? 'fit' : Number(e.target.value))}
+              >
+                <option value="fit">Fit ({Math.round(fitZoom * 100)}%)</option>
+                {ZOOM_STEPS.map((z) => (
+                  <option key={z} value={String(z)}>
+                    {Math.round(z * 100)}%
+                  </option>
+                ))}
+                {zoomMode !== 'fit' && !ZOOM_STEPS.includes(zoomMode) && <option value={String(zoomMode)}>{Math.round(zoomMode * 100)}%</option>}
+              </select>
+              <button type="button" aria-label="Zoom in" className="rounded p-1 hover:bg-[var(--bg-elevated)]" onClick={() => stepZoom(1)}>
+                <Plus className="h-4 w-4" />
+              </button>
+              <button type="button" aria-label="Fit page" title="Fit page (Ctrl+0)" className="rounded p-1 hover:bg-[var(--bg-elevated)]" onClick={() => setZoomMode('fit')}>
+                <Scan className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </main>
+
+        <aside className="w-[288px] shrink-0 overflow-y-auto border-l border-[var(--border-subtle)] bg-[var(--bg-card)]">
+          {historyOpen ? (
+            <HistoryPanel
+              persistence={persistence}
+              currentRevision={save.revision}
+              canRestore={!readOnly}
+              onRestore={restore}
+              onClose={() => setHistoryOpen(false)}
+              resolveAsset={resolveAsset}
+            />
+          ) : (
+            <Inspector
+              doc={doc}
+              page={page}
+              pageIndex={pageIndex}
+              selected={selected as PageElement[]}
+              dispatch={dispatch}
+              readOnly={readOnly}
+              onReplaceImage={(id) => {
+                replaceTargetRef.current = id;
+                fileRef.current?.click();
+              }}
+            />
+          )}
+        </aside>
+      </div>
+
+      <input
+        ref={fileRef}
+        type="file"
+        accept={IMAGE_TYPES}
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void onImageFile(file);
+        }}
+      />
+    </div>
+  );
+}

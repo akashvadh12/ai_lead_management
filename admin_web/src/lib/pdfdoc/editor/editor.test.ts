@@ -146,3 +146,67 @@ test('local persistence: optimistic revisions, conflicts and restore as a new re
   assert.deepEqual(revs.map((r) => [r.revision, r.reason]), [[3, 'restore'], [2, 'save'], [1, 'create']]);
   assert.equal(revs[0]!.restoredFrom, 1);
 });
+
+test('AI updates: keep mine makes the pending text the new base; accept replaces the text', async () => {
+  let s = createEditorState(sampleDoc());
+  const box = firstAiBox(s);
+  const pending = { text: 'Use Flutter\nWeekly demos\nShip in March', hash: hashText('Use Flutter\nWeekly demos\nShip in March'), at: '2026-12-11T00:00:00Z' };
+  const withPending = { ...s.doc, pages: s.doc.pages.map((p, i) => (i === 0 ? { ...p, elements: p.elements.map((e) => (e.id === box.id ? { ...e, pendingAi: pending } : e)) } : p)) };
+  s = editorReducer(s, { type: 'replaceDoc', doc: withPending, resetHistory: true });
+  const kept = editorReducer(s, { type: 'dismissAi', id: box.id });
+  const keptBox = kept.doc.pages[0]!.elements.find((e) => e.id === box.id) as TextElement;
+  assert.equal(keptBox.pendingAi, undefined);
+  assert.equal(keptBox.userEdited, true);
+  assert.equal(keptBox.ai?.baseHash, pending.hash);
+  assert.deepEqual(keptBox.blocks, box.blocks, 'the text is untouched');
+  const accepted = editorReducer(s, { type: 'acceptAi', id: box.id });
+  const acceptedBox = accepted.doc.pages[0]!.elements.find((e) => e.id === box.id) as TextElement;
+  assert.equal(acceptedBox.blocks.length, 3);
+  assert.equal(acceptedBox.pendingAi, undefined);
+});
+
+test('title, page background, and thin lines keep their thickness when moved', () => {
+  let s = createEditorState(sampleDoc());
+  s = editorReducer(s, { type: 'setTitle', title: 'Kickoff (edited)' }, 1000);
+  s = editorReducer(s, { type: 'setTitle', title: 'Kickoff (edited) v2' }, 1100);
+  assert.equal(s.doc.title, 'Kickoff (edited) v2');
+  assert.equal(s.doc.fileTitle, 'Kickoff (edited) v2');
+  assert.equal(s.past.length, 1, 'typing a title is one undo step');
+  s = editorReducer(s, { type: 'patchPage', index: 0, patch: { background: '#fef9c3' } }, 5000);
+  assert.equal(s.doc.pages[0]!.background, '#fef9c3');
+  const line = { ...newShape(s.doc.theme, 'line', { x: 10, y: 10 }) };
+  s = editorReducer(s, { type: 'addElement', element: line });
+  s = editorReducer(s, { type: 'patchElements', patches: { [line.id]: { x: 20, y: 30 } } });
+  const moved = s.doc.pages[0]!.elements.find((e) => e.id === line.id)!;
+  assert.deepEqual([moved.x, moved.y, moved.h], [20, 30, line.h]);
+  s = editorReducer(s, { type: 'patchElements', patches: { [line.id]: { rotation: 44.96 } } });
+  assert.equal(s.doc.pages[0]!.elements.find((e) => e.id === line.id)!.rotation, 45);
+});
+
+test('numbered lists validate and render as ordered lists, separate from bullets', async () => {
+  const { textBlocksHtml } = await import('../text.ts');
+  const { editorPageCss } = await import('./view.ts');
+  const tb = newTextBox(sampleDoc().theme, { x: 0, y: 0 });
+  tb.blocks = [
+    { id: 'a', kind: 'numbered', runs: [{ text: 'one' }] },
+    { id: 'b', kind: 'numbered', runs: [{ text: 'two' }] },
+    { id: 'c', kind: 'bullet', runs: [{ text: 'dot' }] },
+    { id: 'd', kind: 'paragraph', runs: [{ text: 'end', bold: true }] },
+  ];
+  const doc = sampleDoc();
+  doc.pages[0]!.elements.push(tb);
+  assert.equal(safeParsePageDoc(doc).success, true);
+  assert.equal(textBlocksHtml(tb.blocks), '<ol><li>one</li><li>two</li></ol><ul><li>dot</li></ul><p><strong>end</strong></p>');
+  const css = editorPageCss('BrieflyNoto');
+  assert.ok(css.includes('.pdoc .tb ul,.pdoc .tb ol{'), 'text CSS is scoped to the editor page');
+  assert.ok(!/(^|[,}\n])\.tb/.test(css), 'no unscoped .tb rules leak into the app');
+});
+
+test('inserted images: big ones shrink to fit, tiny ones grow to a usable size, aspect kept', async () => {
+  const { fitImageSize } = await import('./factories.ts');
+  const big = fitImageSize(4000, 2000);
+  assert.deepEqual(big, { w: 120, h: 60 });
+  const tiny = fitImageSize(2, 1);
+  assert.deepEqual(tiny, { w: 30, h: 15 });
+  assert.deepEqual(fitImageSize(0, 0), { w: 60, h: 40 });
+});

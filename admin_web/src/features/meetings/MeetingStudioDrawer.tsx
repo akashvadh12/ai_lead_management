@@ -24,6 +24,8 @@ import { formatDate, formatDuration } from '@/lib/formatters';
 import { printMeetingPdf } from '@/lib/pdf/actions';
 import { DOC_LANGUAGES, type DocLanguage } from '@/lib/pdf/labels';
 import { isRealtimeConnected, notifySql, subscribeSql } from '@/lib/sqlSync';
+import { EditPdfButton } from '@/features/documents/EditPdfButton';
+import { openMeetingPdfDocument } from '@/features/documents/openers';
 import { LongMeetingProgress } from './LongMeetingProgress';
 
 export interface MeetingDetailModel {
@@ -403,6 +405,26 @@ export function MeetingStudioDrawer({
             <Button size="sm" variant="outline" onClick={() => void printPdfReport()} disabled={pdfBusy} title="Print / PDF in the selected language">
               {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} PDF
             </Button>
+            <EditPdfButton
+              orgId={activeMeeting.organizationId}
+              disabled={!analysis}
+              disabledReason="Analyse the session first"
+              open={(audience) =>
+                openMeetingPdfDocument({
+                  orgId: activeMeeting.organizationId,
+                  meetingId: activeMeeting.id,
+                  projectId: activeMeeting.projectId,
+                  audience,
+                  language: pdfLang,
+                  title: activeMeeting.title,
+                  subtitle: [activeMeeting.projectName, formatDate(activeMeeting.createdAt)].filter(Boolean).join(' · '),
+                  analysis,
+                  summary: activeMeeting.summary,
+                  primaryTranscript: activeMeeting.transcript,
+                  transcripts: activeMeeting.transcripts,
+                })
+              }
+            />
             {canEdit && (
               <Button
                 size="sm"

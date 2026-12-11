@@ -283,7 +283,7 @@ export function EditorCanvas({
               <div
                 key={el.id}
                 data-hit={el.id}
-                title={el.locked ? 'Locked' : undefined}
+                title={el.locked ? 'Locked' : el.pendingAi ? 'AI has an update' : aiEdited ? 'AI text you edited' : aiClean ? 'AI text (not edited)' : undefined}
                 onPointerDown={(e) => startMove(e, el)}
                 onDoubleClick={() => startEditing(el)}
                 style={{
@@ -310,8 +310,8 @@ export function EditorCanvas({
                     <ImageIcon style={{ width: px(14), height: px(14) }} /> {el.type === 'logo' ? 'Logo' : 'Image'}
                   </div>
                 )}
-                {showMarkers && (aiClean || aiEdited) && !el.pendingAi && (isSel || el.type === 'text') && (
-                  <span style={{ ...chip(aiEdited ? '#d97706' : '#7c3aed'), left: 0, top: px(-16), opacity: isSel ? 1 : 0.75 }}>
+                {showMarkers && (aiClean || aiEdited) && !el.pendingAi && isSel && (
+                  <span style={{ ...chip(aiEdited ? '#d97706' : '#7c3aed'), left: 0, top: px(-16) }}>
                     {aiEdited ? 'Edited' : 'AI'}
                   </span>
                 )}
@@ -435,7 +435,9 @@ function TextBoxEditor({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const blocksRef = useRef(el.blocks);
-  blocksRef.current = el.blocks;
+  useLayoutEffect(() => {
+    blocksRef.current = el.blocks;
+  });
 
   useLayoutEffect(() => {
     const node = ref.current;

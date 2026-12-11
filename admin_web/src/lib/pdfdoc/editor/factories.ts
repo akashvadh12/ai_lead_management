@@ -53,7 +53,9 @@ export function fitImageSize(naturalW: number, naturalH: number, max = { w: 120,
   const pxToMm = 25.4 / 96;
   let w = naturalW * pxToMm;
   let h = naturalH * pxToMm;
-  const scale = Math.min(1, max.w / w, max.h / h);
+  // Shrink big images to fit; blow tiny ones (icons, 1x pixel art) up to a usable 30 mm.
+  const longest = Math.max(w, h);
+  const scale = longest < 30 ? 30 / longest : Math.min(1, max.w / w, max.h / h);
   w *= scale;
   h *= scale;
   return { w: Math.round(w * 10) / 10, h: Math.round(h * 10) / 10 };

@@ -15,6 +15,8 @@ export function editorPageCss(fontFamily: string): string {
   const tb = textBoxCss().replace(/(^|[,}\n])\.tb/g, '$1.pdoc .tb');
   return `.pdoc{position:relative;overflow:hidden;background:#fff;box-sizing:border-box;color:#1b1428;font-family:'${fontFamily}','Noto Sans','Noto Sans Devanagari',Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .pdoc *{box-sizing:border-box}
+.pdoc ul{list-style:disc outside}.pdoc ol{list-style:decimal outside}.pdoc li{display:list-item}
+.pdoc img.el{max-width:none}
 .pdoc .el{position:absolute;display:block}
 .pdoc .tbl{border-collapse:collapse;table-layout:fixed}
 .pdoc .tbl th,.pdoc .tbl td{padding:1.5mm 2mm;vertical-align:top;text-align:left}

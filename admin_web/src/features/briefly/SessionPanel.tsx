@@ -25,6 +25,8 @@ import { useAuth } from '@/features/auth/useAuth';
 import { useOrg } from '@/features/organizations/useOrg';
 import { apiDelete } from '@/lib/api/client';
 import { brieflyApi, type SessionRecord } from '@/lib/briefly/api';
+import { EditPdfButton } from '@/features/documents/EditPdfButton';
+import { openMeetingPdfDocument } from '@/features/documents/openers';
 import { LongMeetingProgress } from '@/features/meetings/LongMeetingProgress';
 import { formatDate, formatDuration } from '@/lib/formatters';
 import { printMeetingPdf } from '@/lib/pdf/actions';
@@ -357,6 +359,26 @@ export function SessionPanel({
           <Button size="sm" variant="outline" onClick={() => void printPdfReport()} disabled={pdfBusy} title="Print or save PDF in the selected language">
             {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} PDF
           </Button>
+          <EditPdfButton
+            orgId={orgId}
+            disabled={!session.analysis}
+            disabledReason="Analyse the session first"
+            open={(audience) =>
+              openMeetingPdfDocument({
+                orgId,
+                meetingId: session.id,
+                projectId: session.projectId,
+                audience,
+                language: pdfLang,
+                title: session.title,
+                subtitle: [session.projectName, formatDate(session.createdAt)].filter(Boolean).join(' · '),
+                analysis: session.analysis as Record<string, unknown> | null,
+                summary: session.summary,
+                primaryTranscript: session.transcript,
+                transcripts: session.transcripts,
+              })
+            }
+          />
           <Button size="sm" variant="solid" disabled={!session.analysis} onClick={() => setSendOpen(true)}>
             <Send className="h-3.5 w-3.5" /> Send
           </Button>

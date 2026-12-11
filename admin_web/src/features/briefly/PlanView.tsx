@@ -7,6 +7,8 @@ import { StatusDot, formatDate } from '@/components/briefly/ui';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
+import { EditPdfButton } from '@/features/documents/EditPdfButton';
+import { openPlanPdfDocument } from '@/features/documents/openers';
 import { printPlanPdf } from '@/lib/pdf/actions';
 import { DOC_LANGUAGES, normalizeDocLanguage, type DocLanguage } from '@/lib/pdf/labels';
 import { planStats, type ProjectPlanRecord } from '@/lib/plans/types';
@@ -87,6 +89,10 @@ export function PlanView({
           <Button size="sm" variant="outline" onClick={() => void exportPdf()} disabled={pdfBusy} title="Print or save PDF in the selected language">
             {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} PDF
           </Button>
+          <EditPdfButton
+            orgId={plan.organizationId}
+            open={(audience) => openPlanPdfDocument({ orgId: plan.organizationId, plan, projectName, audience, language: pdfLang })}
+          />
         </div>
         {canEdit && (
           <div className="flex gap-2">

@@ -15,13 +15,15 @@ export function useDocumentEditor(persistence: DocumentPersistence, initial: Doc
   const [state, dispatch] = useReducer(reducer, initial.doc, createEditorState);
   const [save, setSave] = useState<SaveSnapshot>({ status: 'saved', revision: initial.revision, savedAt: initial.updatedAt, error: null });
   const saveRef = useRef(save);
-  saveRef.current = save;
 
   const saverRef = useRef<AutoSaver | null>(null);
   /** The document known to be stored on the server (skips saving right after load / restore). */
   const persistedRef = useRef<PageDoc | null>(initial.doc);
   const latestDocRef = useRef(state.doc);
-  latestDocRef.current = state.doc;
+  useEffect(() => {
+    saveRef.current = save;
+    latestDocRef.current = state.doc;
+  });
 
   useEffect(() => {
     const current = saveRef.current;
