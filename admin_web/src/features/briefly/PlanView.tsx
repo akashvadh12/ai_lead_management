@@ -91,7 +91,8 @@ export function PlanView({
           </Button>
           <EditPdfButton
             orgId={plan.organizationId}
-            open={(audience) => openPlanPdfDocument({ orgId: plan.organizationId, plan, projectName, audience, language: pdfLang })}
+            defaultLanguage={pdfLang}
+            open={(audience, language) => openPlanPdfDocument({ orgId: plan.organizationId, plan, projectName, audience, language })}
           />
         </div>
         {canEdit && (

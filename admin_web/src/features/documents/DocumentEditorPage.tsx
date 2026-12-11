@@ -2,23 +2,27 @@
 
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useOrg } from '@/features/organizations/useOrg';
 import { ApiClientError } from '@/lib/api/client';
 import { createApiPersistence } from '@/lib/pdfdoc/editor/api';
 import type { DocumentRecord } from '@/lib/pdfdoc/editor/persistence';
-import { DocumentEditor } from './editor/DocumentEditor';
+import { DocumentEditor, type EditorVersions } from './editor/DocumentEditor';
+import { copyToSibling, openVersionOf } from './siblings';
 
 function backHrefFor(record: DocumentRecord | null): string {
   if (!record) return '/meetings';
-  return record.doc.scope.kind === 'plan' ? '/plans' : '/meetings';
+  const { kind, id } = record.doc.scope;
+  if (kind === 'project') return `/projects/${encodeURIComponent(id)}`;
+  return kind === 'plan' ? '/plans' : '/meetings';
 }
 
 /** Loads a saved PDF document and opens it in the canvas editor. */
 export function DocumentEditorPage({ docId }: { docId: string }) {
   const params = useSearchParams();
+  const router = useRouter();
   const { activeOrgId, can } = useOrg();
   const orgId = params.get('org') || activeOrgId;
   const persistence = useMemo(() => (orgId ? createApiPersistence(orgId, docId) : null), [orgId, docId]);
@@ -50,6 +54,16 @@ export function DocumentEditorPage({ docId }: { docId: string }) {
       cancelled = true;
     };
   }, [persistence, loadKey]);
+
+  const versions = useMemo<EditorVersions | undefined>(() => {
+    if (!orgId || !record) return undefined;
+    const go = (id: string) => router.push(`/documents/${encodeURIComponent(id)}?org=${encodeURIComponent(orgId)}`);
+    return {
+      go,
+      open: async (audience, language) => go(await openVersionOf(orgId, record.doc, record.projectId, audience, language)),
+      copy: (payload, loadAsset) => copyToSibling({ orgId, doc: record.doc, projectId: record.projectId, payload, loadAsset }),
+    };
+  }, [orgId, record, router]);
 
   if (error) {
     return (
@@ -86,6 +100,7 @@ export function DocumentEditorPage({ docId }: { docId: string }) {
       canExport={can('documents.export')}
       backHref={backHrefFor(record)}
       onReload={reload}
+      versions={versions}
     />
   );
 }

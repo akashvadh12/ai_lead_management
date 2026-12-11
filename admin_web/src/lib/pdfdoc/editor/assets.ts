@@ -45,6 +45,8 @@ export interface AssetLoader {
   put(assetId: string, url: string): void;
   /** Data URLs for printing. */
   dataUrls(doc: PageDoc): Promise<Record<string, string>>;
+  /** The image file itself (e.g. to copy it into another document). */
+  blob(assetId: string): Promise<Blob>;
   dispose(): void;
 }
 
@@ -88,6 +90,15 @@ export function createAssetLoader(persistence: DocumentPersistence): AssetLoader
         for (const id of todo) loading.delete(id);
         onLoaded();
       });
+    },
+    async blob(assetId) {
+      const known = blobs.get(assetId);
+      if (known) return known;
+      const src = urls.get(assetId) ?? persistence.assetUrl(assetId);
+      if (!src) throw new Error('Unknown image.');
+      const blob = src.startsWith('blob:') || src.startsWith('data:') ? await (await fetch(src)).blob() : await fetchBlob(src);
+      blobs.set(assetId, blob);
+      return blob;
     },
     async dataUrls(doc) {
       const out: Record<string, string> = {};

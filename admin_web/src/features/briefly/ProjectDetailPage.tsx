@@ -26,6 +26,8 @@ import { Input, Select, Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { SlidingTabs } from '@/components/ui/sliding-tabs';
 import { useToast } from '@/components/ui/toast';
+import { EditPdfButton } from '@/features/documents/EditPdfButton';
+import { openProjectPdfDocument } from '@/features/documents/openers';
 import { AudioRecorderModal } from '@/features/meetings/AudioRecorderModal';
 import type { OrgMemberDoc } from '@/features/organizations/types';
 import { useOrg } from '@/features/organizations/useOrg';
@@ -490,6 +492,15 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             <Button size="sm" variant="outline" onClick={() => setRecordOpen(true)}>
               <Mic className="h-3.5 w-3.5" /> Record / Upload session
             </Button>
+          )}
+          {project && (
+            <EditPdfButton
+              orgId={activeOrgId}
+              label="Edit project PDF"
+              disabled={analysed === 0}
+              disabledReason="Analyse at least one session first"
+              open={(audience, language) => openProjectPdfDocument({ orgId: activeOrgId, project, sessions, audience, language })}
+            />
           )}
           {canEdit && (
             <Button

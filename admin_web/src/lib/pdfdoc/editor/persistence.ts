@@ -7,6 +7,8 @@ export interface DocumentRecord {
   revision: number;
   updatedAt: string;
   doc: PageDoc;
+  /** Project the document belongs to (API only). */
+  projectId?: string | null;
   /** Server storage in use (`memory` = local development store, before the tables are deployed). */
   store?: 'dataconnect' | 'memory';
 }

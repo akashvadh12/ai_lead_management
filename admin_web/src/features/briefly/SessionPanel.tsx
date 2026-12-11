@@ -363,13 +363,14 @@ export function SessionPanel({
             orgId={orgId}
             disabled={!session.analysis}
             disabledReason="Analyse the session first"
-            open={(audience) =>
+            defaultLanguage={pdfLang}
+            open={(audience, language) =>
               openMeetingPdfDocument({
                 orgId,
                 meetingId: session.id,
                 projectId: session.projectId,
                 audience,
-                language: pdfLang,
+                language,
                 title: session.title,
                 subtitle: [session.projectName, formatDate(session.createdAt)].filter(Boolean).join(' · '),
                 analysis: session.analysis as Record<string, unknown> | null,

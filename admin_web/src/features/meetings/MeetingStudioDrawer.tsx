@@ -409,13 +409,14 @@ export function MeetingStudioDrawer({
               orgId={activeMeeting.organizationId}
               disabled={!analysis}
               disabledReason="Analyse the session first"
-              open={(audience) =>
+              defaultLanguage={pdfLang}
+              open={(audience, language) =>
                 openMeetingPdfDocument({
                   orgId: activeMeeting.organizationId,
                   meetingId: activeMeeting.id,
                   projectId: activeMeeting.projectId,
                   audience,
-                  language: pdfLang,
+                  language,
                   title: activeMeeting.title,
                   subtitle: [activeMeeting.projectName, formatDate(activeMeeting.createdAt)].filter(Boolean).join(' · '),
                   analysis,

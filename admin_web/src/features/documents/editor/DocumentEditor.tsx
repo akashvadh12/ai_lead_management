@@ -22,6 +22,7 @@ import {
   Table2,
   Type,
   Undo2,
+  X,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -32,10 +33,12 @@ import { browserFontCss, runPdfJob } from '@/lib/pdf/client';
 import type { SaveSnapshot } from '@/lib/pdfdoc/editor/autosave';
 import { fitImageSize, newImage, newShape, newTable, newTextBox } from '@/lib/pdfdoc/editor/factories';
 import type { DocumentPersistence, DocumentRecord } from '@/lib/pdfdoc/editor/persistence';
+import { audienceLabel as audienceName, type CopyPayload } from '@/lib/pdfdoc/editor/copy';
 import type { EditorAction } from '@/lib/pdfdoc/editor/state';
+import type { DocLanguage } from '@/lib/pdf/labels';
 import { editorPageCss, MM_PX } from '@/lib/pdfdoc/editor/view';
 import { printPageDocInFrame } from '@/lib/pdfdoc/print';
-import type { PageElement } from '@/lib/pdfdoc/types';
+import type { DocAudience, PageElement } from '@/lib/pdfdoc/types';
 import { cn } from '@/lib/utils';
 import { EditorCanvas } from './EditorCanvas';
 import { HistoryPanel } from './HistoryPanel';
@@ -44,6 +47,17 @@ import { PagesPanel } from './PagesPanel';
 import { EMPTY_FORMAT, readFormatState, type FormatState } from './format';
 import { TextFormatBar } from './TextFormatBar';
 import { useDocumentEditor } from './useDocumentEditor';
+import { VersionsMenu, type CopyScope } from './VersionsMenu';
+
+/** Other versions of the document (client / team, English / Hindi); provided by the page. */
+export interface EditorVersions {
+  /** Opens (building it the first time) another version and navigates to it. */
+  open: (audience: DocAudience, language: DocLanguage) => Promise<void>;
+  /** Copies into the other audience's version; resolves with feedback and its document id. */
+  copy: (payload: CopyPayload, loadAsset: (assetId: string) => Promise<Blob>) => Promise<{ targetId: string; targetAudience: DocAudience; message: string }>;
+  /** Navigates to a document by id. */
+  go: (docId: string) => void;
+}
 
 const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 const IMAGE_TYPES = 'image/png,image/jpeg,image/webp,image/gif';
@@ -104,6 +118,7 @@ export function DocumentEditor({
   canExport,
   backHref,
   onReload,
+  versions,
 }: {
   persistence: DocumentPersistence;
   initial: DocumentRecord;
@@ -111,6 +126,7 @@ export function DocumentEditor({
   canExport: boolean;
   backHref: string;
   onReload: () => void;
+  versions?: EditorVersions;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -126,6 +142,7 @@ export function DocumentEditor({
   const [shapeMenu, setShapeMenu] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [format, setFormat] = useState<FormatState>(EMPTY_FORMAT);
+  const [copyNotice, setCopyNotice] = useState<{ targetId: string; targetAudience: DocAudience; message: string } | null>(null);
   const editableRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -245,6 +262,31 @@ export function DocumentEditor({
       setExporting(false);
     }
   }, [assets, doc, setEditingId, toast]);
+
+  async function openVersion(audience: DocAudience, language: DocLanguage) {
+    if (!versions) return;
+    setEditingId(null);
+    await flush();
+    try {
+      await versions.open(audience, language);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not open that version.', 'error');
+    }
+  }
+
+  async function copyToOther(scope: CopyScope) {
+    if (!versions || readOnly) return;
+    setEditingId(null);
+    const payload: CopyPayload =
+      scope === 'elements' ? { kind: 'elements', pageIndex, elements: selected as PageElement[] } : { kind: 'pages', pages: scope === 'page' ? [page] : doc.pages };
+    if (payload.kind === 'elements' && !payload.elements.length) return;
+    try {
+      const result = await versions.copy(payload, (id) => assets.blob(id));
+      setCopyNotice(result);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not copy to the other version.', 'error');
+    }
+  }
 
   async function restore(revision: number) {
     await flush();
@@ -461,6 +503,18 @@ export function DocumentEditor({
         </div>
 
         <div className="flex items-center gap-1">
+          {versions && (
+            <VersionsMenu
+              audience={doc.audience}
+              language={doc.language}
+              readOnly={readOnly}
+              selectionCount={selected.length}
+              pageNumber={pageIndex + 1}
+              pageCount={doc.pages.length}
+              onOpen={openVersion}
+              onCopy={copyToOther}
+            />
+          )}
           <ToolBtn label={showMarkers ? 'Hide AI / edited markers' : 'Show AI / edited markers'} onClick={() => setShowMarkers((v) => !v)} active={showMarkers}>
             <Sparkles className="h-4 w-4" />
           </ToolBtn>
@@ -523,6 +577,27 @@ export function DocumentEditor({
               />
             </div>
           </div>
+          {copyNotice && (
+            <div role="status" className="absolute bottom-14 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-2.5 text-[12px] shadow-xl">
+              <Check className="h-4 w-4 shrink-0 text-emerald-600" />
+              <span>{copyNotice.message}</span>
+              {versions && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void flush();
+                    versions.go(copyNotice.targetId);
+                  }}
+                >
+                  Open {audienceName(copyNotice.targetAudience).toLowerCase()}
+                </Button>
+              )}
+              <button type="button" aria-label="Dismiss" className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]" onClick={() => setCopyNotice(null)}>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
           <div className="flex h-10 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-[12px]">
             <div className="flex items-center gap-1">
               <button type="button" aria-label="Previous page" className="rounded p-1 hover:bg-[var(--bg-elevated)] disabled:opacity-30" disabled={pageIndex === 0} onClick={() => dispatch({ type: 'setPage', index: pageIndex - 1 })}>

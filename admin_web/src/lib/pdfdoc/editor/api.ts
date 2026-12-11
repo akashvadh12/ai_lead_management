@@ -20,6 +20,7 @@ interface ApiDocument {
   updatedAt: string;
   doc: PageDoc;
   store?: 'dataconnect' | 'memory';
+  projectId?: string | null;
 }
 
 export function documentsBase(orgId: string): string {
@@ -28,7 +29,7 @@ export function documentsBase(orgId: string): string {
 
 export function createApiPersistence(orgId: string, docId: string): DocumentPersistence {
   const base = `${documentsBase(orgId)}/${encodeURIComponent(docId)}`;
-  const toRecord = (d: ApiDocument): DocumentRecord => ({ id: d.id, revision: d.revision, updatedAt: d.updatedAt, doc: d.doc, store: d.store });
+  const toRecord = (d: ApiDocument): DocumentRecord => ({ id: d.id, revision: d.revision, updatedAt: d.updatedAt, doc: d.doc, store: d.store, projectId: d.projectId ?? null });
   return {
     async load() {
       return toRecord((await apiRequest<ApiDocument>(base, { cache: 'no-store' })).data);
