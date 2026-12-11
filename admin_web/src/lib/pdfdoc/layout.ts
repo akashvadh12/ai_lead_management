@@ -9,7 +9,7 @@
 
 import { estimateMeasurer, type TextMeasurer } from './measure.ts';
 import { blockText } from './text.ts';
-import { PX, PT, blankPage, createIdFactory, hashText, roundMm, DEFAULT_THEME } from './units.ts';
+import { PX, PT, blankPage, contentHash, createIdFactory, hashText, roundMm, DEFAULT_THEME } from './units.ts';
 import {
   PAGE_DOC_SCHEMA_VERSION,
   type DocAudience,
@@ -113,7 +113,7 @@ export function styles(theme: DocTheme) {
   };
 }
 
-function textBlock(id: string, kind: TextBlock['kind'], text: string, aiKey?: string): TextBlock {
+export function textBlock(id: string, kind: TextBlock['kind'], text: string, aiKey?: string): TextBlock {
   const block: TextBlock = { id, kind, runs: [{ text }] };
   if (aiKey) block.ai = { key: aiKey, baseHash: hashText(text), baseText: text };
   return block;
@@ -148,6 +148,86 @@ function splitBlockAt(block: TextBlock, words: number, nextId: string): [TextBlo
 
 function wordCount(text: string): number {
   return text.trim() ? text.trim().split(/\s+/).length : 0;
+}
+
+/** Text of a generated section as AI sync compares it. */
+export function contentSectionText(section: ContentSection): string {
+  return section.blocks
+    .filter((b) => b.text.trim())
+    .map((b) => b.text)
+    .join('\n');
+}
+
+/**
+ * Element binding of a section body: AI sections and transcripts (so a re-processed meeting
+ * can refresh them); the hash ignores whitespace so split paragraphs still match.
+ */
+export function sectionBinding(section: ContentSection): { key: string; baseHash: string; baseText: string } | undefined {
+  if (!section.ai && !section.transcript) return undefined;
+  const text = contentSectionText(section);
+  return { key: section.key, baseHash: contentHash(text), baseText: text };
+}
+
+/** The body blocks of a generated section, with item bindings. */
+export function sectionBlocks(section: ContentSection, newBlockId: (prefix: string) => string): TextBlock[] {
+  return section.blocks.filter((b) => b.text.trim()).map((b) => textBlock(newBlockId('b'), b.kind, b.text, section.ai ? b.aiKey : undefined));
+}
+
+/**
+ * Lays out sections as one continuous strip starting at y = 0 (no page breaks), with the same
+ * styles and spacing as `layoutPageDoc`. AI sync inserts new sections with it and lets the
+ * overflow step move what does not fit onto a new page.
+ */
+export function stackSections(
+  sections: ReadonlyArray<ContentSection>,
+  opts: { x: number; width: number; theme: DocTheme; measurer?: TextMeasurer; newId: (prefix: string) => string; leadingGap?: boolean },
+): { elements: PageElement[]; height: number } {
+  const st = styles(opts.theme);
+  const measurer = opts.measurer ?? estimateMeasurer;
+  const els: PageElement[] = [];
+  let y = 0;
+  const txt = (role: NonNullable<TextElement['role']>, style: TextStyle, blocks: TextBlock[], extra: Partial<TextElement> = {}): TextElement => {
+    const el: TextElement = { id: opts.newId('el'), type: 'text', role, x: opts.x, y: roundMm(y), w: roundMm(opts.width), h: 0, source: 'template', style, blocks, ...extra };
+    el.h = roundMm(measurer.height(el, opts.width));
+    return el;
+  };
+  const rule = (thickness: number, color: string, group: string) => {
+    els.push({ id: opts.newId('el'), type: 'shape', shape: 'line', x: opts.x, y: roundMm(y), w: roundMm(opts.width), h: roundMm(thickness), stroke: color, strokeWidth: roundMm(thickness), source: 'template', group });
+    y += thickness;
+  };
+  const list = sections.filter((s) => s.part || s.blocks.some((b) => b.text.trim()));
+  list.forEach((section, i) => {
+    const prevPart = i > 0 && !!list[i - 1]!.part;
+    if (i > 0 || opts.leadingGap) y += section.part ? LAYOUT.partGap : prevPart ? LAYOUT.firstSectionGap : LAYOUT.sectionGap;
+    if (section.part) {
+      const t = txt('heading', st.part, [textBlock(opts.newId('b'), 'paragraph', section.title)], { group: section.key });
+      els.push(t);
+      y += t.h;
+      if (section.part.subtitle?.trim()) {
+        const sub = txt('subtitle', st.subtitle, [textBlock(opts.newId('b'), 'paragraph', section.part.subtitle)], { group: section.key });
+        els.push(sub);
+        y += sub.h;
+      }
+      y += LAYOUT.headingPadding;
+      rule(LAYOUT.partRule, opts.theme.primary, section.key);
+      return;
+    }
+    const heading = txt('heading', st.heading, [textBlock(opts.newId('b'), 'paragraph', section.title)], { group: section.key });
+    els.push(heading);
+    y += heading.h + LAYOUT.headingPadding;
+    rule(LAYOUT.headingRule, opts.theme.rule, section.key);
+    y += LAYOUT.headingToBody;
+    const binding = sectionBinding(section);
+    const body = txt('body', section.transcript ? st.transcript : st.body, sectionBlocks(section, opts.newId), {
+      source: section.ai ? 'ai' : 'template',
+      autoGrow: true,
+      group: section.key,
+      ...(binding ? { ai: binding } : {}),
+    });
+    els.push(body);
+    y += body.h;
+  });
+  return { elements: els, height: y };
 }
 
 /** Lays out [content] on A4 pages and returns a complete, valid document. */
@@ -194,8 +274,8 @@ export function layoutPageDoc(content: DocContent, meta: BuildDocMeta, opts: Lay
     el.h = roundMm(measurer.height(el, width));
     return el;
   };
-  const rule = (thickness: number, color: string) => {
-    push({ id: ids('el'), type: 'shape', shape: 'line', x: m.left, y: roundMm(y), w: roundMm(width), h: roundMm(thickness), stroke: color, strokeWidth: roundMm(thickness), source: 'template' });
+  const rule = (thickness: number, color: string, group?: string) => {
+    push({ id: ids('el'), type: 'shape', shape: 'line', x: m.left, y: roundMm(y), w: roundMm(width), h: roundMm(thickness), stroke: color, strokeWidth: roundMm(thickness), source: 'template', ...(group ? { group } : {}) });
     y += thickness;
   };
 
@@ -218,7 +298,7 @@ export function layoutPageDoc(content: DocContent, meta: BuildDocMeta, opts: Lay
   sections.forEach((section, si) => {
     if (section.part) {
       y += si === 0 ? LAYOUT.firstSectionGap : LAYOUT.partGap;
-      const partTitle = text('heading', st.part, [textBlock(ids('b'), 'paragraph', section.title)]);
+      const partTitle = text('heading', st.part, [textBlock(ids('b'), 'paragraph', section.title)], { group: section.key });
       const sub = section.part.subtitle?.trim() ? section.part.subtitle : '';
       const subH = sub ? measurer.height({ blocks: [textBlock('s', 'paragraph', sub)], style: st.subtitle, role: 'subtitle' }, width) : 0;
       // Keep the divider with the start of its content.
@@ -229,22 +309,21 @@ export function layoutPageDoc(content: DocContent, meta: BuildDocMeta, opts: Lay
       push(partTitle);
       y += partTitle.h;
       if (sub) {
-        const subEl = text('subtitle', st.subtitle, [textBlock(ids('b'), 'paragraph', sub)]);
+        const subEl = text('subtitle', st.subtitle, [textBlock(ids('b'), 'paragraph', sub)], { group: section.key });
         push(subEl);
         y += subEl.h;
       }
       y += LAYOUT.headingPadding;
-      rule(LAYOUT.partRule, theme.primary);
+      rule(LAYOUT.partRule, theme.primary, section.key);
       return;
     }
     const afterPart = si > 0 && !!sections[si - 1]!.part;
     y += si === 0 || afterPart ? LAYOUT.firstSectionGap : LAYOUT.sectionGap;
     const bodyStyle = section.transcript ? st.transcript : st.body;
     const blocks = section.blocks.filter((b) => b.text.trim()).map((b) => textBlock(ids('b'), b.kind, b.text, b.aiKey));
-    const sectionText = section.blocks.map((b) => b.text).join('\n');
-    const binding = section.ai ? { key: section.key, baseHash: hashText(sectionText) } : undefined;
+    const binding = sectionBinding(section);
 
-    const heading = text('heading', st.heading, [textBlock(ids('b'), 'paragraph', section.title)]);
+    const heading = text('heading', st.heading, [textBlock(ids('b'), 'paragraph', section.title)], { group: section.key });
     const headingH = heading.h + LAYOUT.headingPadding + LAYOUT.headingRule;
     const probe = (bs: TextBlock[]) => measurer.height({ blocks: bs, style: bodyStyle, role: 'body' }, width);
     const firstLine = probe([{ ...blocks[0]!, runs: [{ text: 'X' }] }]);
@@ -255,7 +334,7 @@ export function layoutPageDoc(content: DocContent, meta: BuildDocMeta, opts: Lay
     }
     push(heading);
     y += heading.h + LAYOUT.headingPadding;
-    rule(LAYOUT.headingRule, theme.rule);
+    rule(LAYOUT.headingRule, theme.rule, section.key);
     y += LAYOUT.headingToBody;
 
     let pending = blocks;
@@ -296,6 +375,7 @@ export function layoutPageDoc(content: DocContent, meta: BuildDocMeta, opts: Lay
       const body = text('body', bodyStyle, placed, {
         source: section.ai ? 'ai' : 'template',
         autoGrow: true,
+        group: section.key,
         ...(binding ? { ai: binding } : {}),
       });
       if (part > 0 || pending.length) body.flow = { chain, part };

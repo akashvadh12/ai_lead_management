@@ -83,7 +83,7 @@ test('client version mirrors Flutter: no internal sections, confirmed requiremen
   assert.match(doc.fileTitle, /^Kickoff_client_en$/);
 });
 
-test('AI keys are stable across order changes and languages; transcript is not AI-bound', () => {
+test('AI keys are stable across order changes and languages; transcript is synced but has no AI items', () => {
   const doc = meetingPageDoc({ ...base, audience: 'team' });
   const reordered = meetingPageDoc({ ...base, audience: 'team', content: { ...base.content, analysis: { ...analysis, decisions: ['Weekly demos', 'Use Flutter'] } } });
   const decisionKeys = (d: PageDoc) =>
@@ -97,7 +97,7 @@ test('AI keys are stable across order changes and languages; transcript is not A
   assert.equal(hb.ai!.baseHash, hashText('Flutter का उपयोग करें'));
   const transcript = texts(doc).filter((e) => e.role === 'body' && e.style.preWrap);
   assert.ok(transcript.length > 0);
-  assert.ok(transcript.every((e) => e.source === 'template' && !e.ai && e.blocks.every((b) => !b.ai)));
+  assert.ok(transcript.every((e) => e.source === 'template' && e.ai?.key === 'meeting.transcript' && e.blocks.every((b) => !b.ai)));
   const allKeys = texts(doc).flatMap((e) => e.blocks.map((b) => b.ai?.key).filter(Boolean));
   assert.equal(new Set(allKeys).size, allKeys.length, 'item keys are unique');
 });

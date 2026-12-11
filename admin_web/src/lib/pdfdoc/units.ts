@@ -28,6 +28,14 @@ export function normalizeForKey(text: string): string {
   return text.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
+/**
+ * Hash of a section's content for AI sync, insensitive to whitespace and line breaks (a
+ * paragraph split across pages hashes the same as the original).
+ */
+export function contentHash(text: string): string {
+  return hashText(text.normalize('NFC').replace(/\s+/g, ' ').trim());
+}
+
 /** Deterministic id generator for generated documents (`el1`, `el2`, …). */
 export function createIdFactory(): (prefix: string) => string {
   const counts = new Map<string, number>();
