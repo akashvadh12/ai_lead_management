@@ -6,7 +6,6 @@ import '../../../shared/widgets/scroll_padding.dart';
 import '../../../app/app_stage.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../shared/widgets/common.dart';
-import '../../../shared/widgets/home_shell.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/project_repository.dart';
@@ -74,7 +73,6 @@ class _ProjectsViewState extends State<_ProjectsView> {
         final cubit = context.read<ProjectListCubit>();
         return Scaffold(
           appBar: AppBar(
-            leading: const ShellMenuButton(),
             title: Text(widget.canViewAll ? 'Projects' : 'My projects'),
             actions: [
               PopupMenuButton<ProjectStatus?>(

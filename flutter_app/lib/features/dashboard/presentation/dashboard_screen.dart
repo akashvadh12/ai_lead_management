@@ -10,7 +10,6 @@ import '../../../core/permissions/app_permissions.dart';
 import '../../../core/permissions/permission_set.dart';
 import '../../../core/utils/firestore_utils.dart';
 import '../../../shared/widgets/common.dart';
-import '../../../shared/widgets/home_shell.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../authentication/presentation/session_cubit.dart';
 import '../../meetings/data/meeting_repository.dart';
@@ -101,7 +100,6 @@ class _DashboardViewState extends State<_DashboardView> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
-        leading: const ShellMenuButton(),
         title: Row(
           children: [
             const AppLogo(size: 30),
