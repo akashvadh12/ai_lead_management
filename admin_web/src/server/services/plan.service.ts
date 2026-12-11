@@ -18,6 +18,7 @@ import { recordActivity } from './activity.service.ts';
 import { resolveServerAiConfigForUser } from './ai.service.ts';
 import { deliverToRecipients, resolveProjectRecipients } from './delivery.service.ts';
 import { getProjectDetail } from './project.service.ts';
+import { progressivePlanEnabled, startPlanJob } from './plan_progressive.service.ts';
 
 function schedulePlanArchiveSync(task: () => Promise<void>) {
   try {
@@ -366,6 +367,70 @@ export async function generateProjectPlan(
     .filter(Boolean)
     .join('\n');
 
+  const promptInput = {
+    project: {
+      name: project.name,
+      description: project.description,
+      leadName: project.leadName,
+      category: project.category,
+      status: project.status,
+      objectives: project.objectives,
+      scope: project.scope,
+      deliverables: project.deliverables,
+      budget: project.budget,
+      currency: project.currency,
+      timeline: project.timeline,
+      technologies: project.technologies,
+      overview: project.overview,
+    },
+    analyses,
+    team: teamMembers,
+    startDate: input.startDate ?? new Date().toISOString().slice(0, 10),
+    instructions: input.instructions,
+    previousPlan,
+    language: input.language,
+  };
+
+  // Progressive path: create the plan row now (empty skeleton) and fill it section by section.
+  if (progressivePlanEnabled()) {
+    const skeleton = {
+      ...normalizeProjectPlan({}, `${project.name} plan`),
+      language: input.language,
+    };
+    const planId = await insertPlan({
+      ctx,
+      organizationId,
+      projectId,
+      plan: skeleton,
+      meetingIds: meetings.map((m) => m.id),
+      analysisIds: project.analyses.map((a) => a.id),
+      instructions: input.instructions ?? '',
+      provider: cfg.provider,
+      model: cfg.analysisModel,
+      generatedBy: 'ai',
+      parentPlanId,
+    });
+    await startPlanJob({
+      ctx,
+      organizationId,
+      projectId,
+      planId,
+      input: promptInput,
+      language: input.language,
+      fallbackTitle: `${project.name} plan`,
+    });
+    await recordActivity(organizationId, {
+      action: 'plan.generated',
+      entityType: 'plan',
+      entityId: planId,
+      leadId: project.leadId,
+      projectId,
+      actorUid: ctx.uid,
+      summary: `${ctx.name} started generating a project plan for ${project.name}`,
+    });
+    return getPlan(ctx, organizationId, projectId, planId);
+  }
+
   const tier = await decidePlanTier({
     keys,
     payloadSummary,
@@ -381,29 +446,7 @@ export async function generateProjectPlan(
       65536,
       Math.round(tier.maxOutputTokens * (input.language === 'hi' ? 2 : input.language === 'hinglish' ? 1.25 : 1)),
     ),
-    input: {
-      project: {
-        name: project.name,
-        description: project.description,
-        leadName: project.leadName,
-        category: project.category,
-        status: project.status,
-        objectives: project.objectives,
-        scope: project.scope,
-        deliverables: project.deliverables,
-        budget: project.budget,
-        currency: project.currency,
-        timeline: project.timeline,
-        technologies: project.technologies,
-        overview: project.overview,
-      },
-      analyses,
-      team: teamMembers,
-      startDate: input.startDate ?? new Date().toISOString().slice(0, 10),
-      instructions: input.instructions,
-      previousPlan,
-      language: input.language,
-    },
+    input: promptInput,
   });
 
   const planId = await insertPlan({

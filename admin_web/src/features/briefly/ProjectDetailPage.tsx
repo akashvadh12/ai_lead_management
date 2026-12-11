@@ -37,6 +37,7 @@ import { DOC_LANGUAGES, type DocLanguage } from '@/lib/pdf/labels';
 import type { ProjectPlanRecord } from '@/lib/plans/types';
 import { notifySql, subscribeSql } from '@/lib/sqlSync';
 import { cn } from '@/lib/utils';
+import { PlanProgress } from './PlanProgress';
 import { PlanView } from './PlanView';
 import { SendDialog } from './SendDialog';
 import { SessionPanel } from './SessionPanel';
@@ -278,6 +279,16 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const canGeneratePlan =
     analysed > 0 || Boolean(project?.overview?.trim()) || Boolean(project?.description?.trim());
 
+  async function refreshPlan(planId: string) {
+    if (!activeOrgId) return;
+    try {
+      const fresh = await brieflyApi.plan(activeOrgId, projectId, planId);
+      setPlans((ps) => ps.map((item) => (item.id === fresh.id ? fresh : item)));
+    } catch {
+      // keep the last view; the next poll retries
+    }
+  }
+
   async function generate() {
     if (!activeOrgId) return;
     setGenerating(true);
@@ -293,7 +304,13 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       setTab('plans');
       setGenOpen(false);
       setInstructions('');
-      toast(`Plan v${created.version} generated`, 'success');
+      const started = !created.summary && (created.plan?.phases.length ?? 0) === 0;
+      toast(
+        started
+          ? `Plan v${created.version} started. Sections appear as they are written.`
+          : `Plan v${created.version} generated`,
+        'success',
+      );
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Plan generation failed', 'error');
     } finally {
@@ -625,6 +642,16 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           </Panel>
           <Panel>
             {plan ? (
+              <>
+              {activeOrgId ? (
+                <PlanProgress
+                  key={plan.id}
+                  orgId={activeOrgId}
+                  projectId={projectId}
+                  planId={plan.id}
+                  onSectionDone={() => void refreshPlan(plan.id)}
+                />
+              ) : null}
               <PlanView
                 plan={plan}
                 canEdit={canEdit || can('projects.share')}
@@ -632,6 +659,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                 onSend={() => setSendOpen(true)}
                 projectName={project?.name}
               />
+              </>
             ) : (
               <EmptyState title="Select a plan version" body="Plans are versioned; every regeneration creates a new version." />
             )}
@@ -784,7 +812,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             </Button>
             <Button onClick={() => void generate()} disabled={generating}>
               {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-              {generating ? 'Generating… (up to a minute)' : 'Generate'}
+              {generating ? 'Starting…' : 'Generate'}
             </Button>
           </>
         }

@@ -527,6 +527,10 @@ export async function deleteMeeting(
   if (existing.audioStoragePath) {
     await deleteStorageObject(existing.audioStoragePath).catch(() => undefined);
   }
+  // Long-meeting job files (progress state + part transcripts). Lazy import avoids a cycle.
+  await import('./meeting_chunked.service.ts')
+    .then((m) => m.deleteMeetingJobData(organizationId, meetingId))
+    .catch(() => undefined);
 
   await recordActivity(organizationId, {
     action: 'meeting.deleted',

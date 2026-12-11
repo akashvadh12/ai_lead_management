@@ -28,6 +28,7 @@ import '../data/meeting_processor.dart';
 import '../data/meeting_repository.dart';
 import '../domain/meeting.dart';
 import 'meeting_cubits.dart';
+import 'widgets/long_meeting_progress.dart';
 import 'widgets/meeting_audio_player.dart';
 import 'widgets/meeting_ui.dart';
 
@@ -83,6 +84,7 @@ class _MeetingViewState extends State<_MeetingView> {
   String? _lastNotifiedStatusKey;
   Timer? _bgPollTimer;
   int _bgPollAttempts = 0;
+  bool _longJobActive = false;
 
   Meeting get m => widget.meeting;
 
@@ -274,7 +276,9 @@ class _MeetingViewState extends State<_MeetingView> {
         onLanguage: (l) => mounted ? setState(() => _transcribing = l) : null,
       );
       if (mounted) {
-        final msg = updated.pendingLanguages.isNotEmpty
+        final msg = updated.status == MeetingStatus.processing
+            ? 'Long recording: processing it in parts. Results appear here as each part finishes.'
+            : updated.pendingLanguages.isNotEmpty
             ? 'Report ready! Remaining languages are generating in the background.'
             : (m.analysis == null ? 'Transcribed and analysed' : 'Transcript updated');
         showSnack(context, msg);
@@ -574,7 +578,18 @@ class _MeetingViewState extends State<_MeetingView> {
         children: [
           _LinkCard(meeting: m, canEdit: canEdit, linking: _linking, onLink: _link),
           const SizedBox(height: 16),
-          if (processing)
+          if (m.source.isAudio && (processing || m.status == MeetingStatus.failed))
+            LongMeetingProgressCard(
+              orgId: m.organizationId,
+              meetingId: m.id,
+              status: m.status.name,
+              onActiveChanged: (active) {
+                if (mounted && active != _longJobActive) setState(() => _longJobActive = active);
+              },
+            ),
+          if (_longJobActive)
+            const SizedBox.shrink()
+          else if (processing)
             SectionCard(
               child: Column(children: [
                 const SizedBox(height: 8),

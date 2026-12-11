@@ -33,6 +33,7 @@ import {
   runBackgroundTranslations,
   runStage1Pipeline,
 } from './meeting-pipeline.ts';
+import { longAudioDuration, startChunkedJob } from './meeting_chunked.service.ts';
 
 const lang = z.enum(['auto', 'en', 'hi', 'hinglish']);
 
@@ -243,6 +244,29 @@ export async function transcribeMeeting(
   const audioStoragePath = meeting.audioStoragePath;
   const requestedPrimary = (input.language ?? meeting.language ?? 'auto') as MeetingLanguage;
   const requestedExtras = (input.languages ?? []) as Array<'en' | 'hi' | 'hinglish'>;
+
+  // Long recordings (> 12 min) run as a chunked background job with live progress.
+  const longDuration = await longAudioDuration(meeting);
+  if (longDuration) {
+    await startChunkedJob({
+      ctx,
+      meeting,
+      durationSec: longDuration,
+      language: requestedPrimary,
+      extras: requestedExtras,
+      analyze: input.analyze,
+    });
+    scheduleRealtimeSignal({
+      organizationId,
+      channels: ['meetings'],
+      entityType: 'meeting',
+      entityId: meetingId,
+      projectId: meeting.projectId,
+      actorUid: ctx.uid,
+      source: 'server',
+    });
+    return getMeetingDetail(ctx, organizationId, meetingId);
+  }
 
   const runWork = async () => {
     // Update status, download audio, and load project context concurrently.

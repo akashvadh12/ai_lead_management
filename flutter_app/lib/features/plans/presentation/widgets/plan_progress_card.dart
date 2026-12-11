@@ -1,0 +1,146 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../../app/theme/app_palette.dart';
+import '../../../../core/utils/firestore_utils.dart';
+import '../../../../shared/widgets/common.dart';
+import '../../data/plan_repository.dart';
+
+/// Live progress of a plan being written section by section. The plan below
+/// fills in as each section lands (the screen re-fetches on every change);
+/// this card shows the Draft badge, the section checklist and a retry for
+/// failed sections. Shows nothing for finished or older plans.
+class PlanProgressCard extends StatefulWidget {
+  const PlanProgressCard({super.key, required this.orgId, required this.projectId, required this.planId});
+
+  final String orgId;
+  final String projectId;
+  final String planId;
+
+  @override
+  State<PlanProgressCard> createState() => _PlanProgressCardState();
+}
+
+class _PlanProgressCardState extends State<PlanProgressCard> {
+  Map<String, dynamic>? _job;
+  Timer? _timer;
+  bool _retrying = false;
+  int _marker = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    _timer?.cancel();
+    try {
+      final data = await context.read<PlanRepository>().getProgress(widget.orgId, widget.projectId, widget.planId);
+      if (!mounted) return;
+      final job = data['job'] is Map ? Map<String, dynamic>.from(data['job'] as Map) : null;
+      setState(() => _job = job);
+      if (job == null) return;
+      final active = job['active'] == true;
+      final marker = ((job['done'] as num?)?.toInt() ?? 0) * 10 + (active ? 0 : 1);
+      if (_marker != -1 && marker != _marker) SqlSyncBus.instance.notify('plans');
+      _marker = marker;
+      if (active) _timer = Timer(const Duration(seconds: 3), _load);
+    } catch (_) {
+      if (mounted && _job?['active'] == true) _timer = Timer(const Duration(seconds: 5), _load);
+    }
+  }
+
+  Future<void> _retry() async {
+    setState(() => _retrying = true);
+    try {
+      await context.read<PlanRepository>().retryProgress(widget.orgId, widget.projectId, widget.planId);
+      await _load();
+    } catch (e) {
+      if (mounted) showSnack(context, 'Retry failed: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _retrying = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final job = _job;
+    if (job == null || job['status'] == 'completed') return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final total = (job['total'] as num?)?.toInt() ?? 1;
+    final done = (job['done'] as num?)?.toInt() ?? 0;
+    final failed = job['status'] == 'failed';
+    final quota = job['quota'] == true;
+    final sections = (job['sections'] as List? ?? const []).whereType<Map>().toList();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: SectionCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Expanded(child: Text('Writing the plan section by section', style: theme.textTheme.titleSmall)),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: (failed ? AppPalette.coral : AppPalette.gold).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  failed ? (quota ? 'AI quota reached' : 'Needs retry') : 'Draft',
+                  style: theme.textTheme.labelSmall?.copyWith(color: failed ? AppPalette.coral : AppPalette.gold),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: const BorderRadius.all(Radius.circular(4)),
+              child: LinearProgressIndicator(
+                value: (done / total).clamp(0.05, 1.0).toDouble(),
+                color: failed ? AppPalette.coral : AppPalette.brand,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text('${job['label'] ?? ''} · $done/$total sections', style: theme.textTheme.bodySmall),
+            const SizedBox(height: 10),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final s in sections)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: switch (s['status']) {
+                      'done' => AppPalette.green.withValues(alpha: 0.14),
+                      'failed' => AppPalette.coral.withValues(alpha: 0.14),
+                      'running' => AppPalette.sky.withValues(alpha: 0.14),
+                      _ => AppPalette.muted.withValues(alpha: 0.14),
+                    },
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text('${s['label']}', style: theme.textTheme.labelSmall),
+                ),
+            ]),
+            if (failed) ...[
+              const SizedBox(height: 12),
+              Text('${job['error'] ?? ''}', style: theme.textTheme.bodySmall?.copyWith(color: AppPalette.coral)),
+              const SizedBox(height: 8),
+              AppButton.primary(
+                onPressed: _retrying ? null : _retry,
+                icon: Icons.refresh_rounded,
+                label: _retrying ? 'Retrying…' : 'Retry failed sections',
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

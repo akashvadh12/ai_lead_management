@@ -9,6 +9,7 @@ import { ApiError } from '../http/errors.ts';
 import { publishRealtimeSignal, scheduleRealtimeSignal } from '../realtime/signals.ts';
 import { getMeetingDetail } from './meeting.service.ts';
 import { analyzeMeeting, transcribeMeeting } from './meeting_ai.service.ts';
+import { waitForChunkedJob } from './meeting_chunked.service.ts';
 
 export const enqueueMeetingProcessSchema = z.object({
   idempotencyKey: z.string().trim().min(8).max(120).optional(),
@@ -75,6 +76,9 @@ async function runInProcessMeetingJob(opts: {
         analyze: opts.analyze,
         onlyMissing: false,
       });
+      // Long recordings continue as a chunked job; wait for it before completing this job.
+      const chunked = await waitForChunkedJob(opts.meetingId);
+      if (chunked?.status === 'failed') throw new Error(chunked.error || 'Long meeting processing failed.');
     } else {
       await analyzeMeeting(opts.ctx, opts.organizationId, opts.meetingId, {
         language: opts.language,
