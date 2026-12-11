@@ -20,10 +20,10 @@ export function PageHeading({
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-2xl leading-tight font-semibold tracking-tight text-[var(--text-primary)] sm:text-[28px]">
+        <h1 className="text-[26px] leading-tight font-bold tracking-[-0.025em] text-[var(--text-primary)] sm:text-[28px]">
           {title}
         </h1>
-        {subtitle ? <p className="mt-1 text-sm text-[var(--text-muted)]">{subtitle}</p> : null}
+        {subtitle ? <p className="mt-1.5 text-[14.5px] leading-relaxed text-[var(--text-secondary)]">{subtitle}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
@@ -46,7 +46,7 @@ export function Panel({ className, children }: { className?: string; children: R
 export function PanelTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">{children}</h2>
+      <h2 className="text-[18px] leading-snug font-bold tracking-[-0.018em] text-[var(--text-primary)]">{children}</h2>
       {right}
     </div>
   );

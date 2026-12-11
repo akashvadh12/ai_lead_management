@@ -26,6 +26,7 @@ import {
 } from '../../lib/ai/types';
 import { GEMINI_FAST_MODEL, type GeminiThinkingLevel } from '../../lib/ai/gemini-models.ts';
 import { ApiError } from '../http/errors.ts';
+import { recordAiKeyUsage } from './key-usage.ts';
 import { geminiCallJson, geminiGenerate as geminiGenerateWithFailover, type GeminiAudioInput } from './gemini/client.ts';
 import { extractJson } from './gemini/extract-json.ts';
 import { chunkItems } from './gemini/generate-core.ts';
@@ -41,6 +42,22 @@ export interface ResolvedAiExecutionConfig {
    * comma-separated GEMINI_API_KEY entry. Calls fail over across keys and models.
    */
   geminiKeys?: string[];
+  /** User-owned key chain only; environment keys are intentionally not reported in user settings. */
+  userUid?: string;
+  userGeminiKeys?: string[];
+}
+
+function keyUsageObserver(cfg: Pick<ResolvedAiExecutionConfig, 'userUid' | 'userGeminiKeys'>) {
+  const events = new Map<string, 'used' | 'rate_limited'>();
+  return {
+    onKeyOutcome(key: string, status: 'used' | 'rate_limited') {
+      if (cfg.userUid && cfg.userGeminiKeys?.includes(key)) events.set(key, status);
+    },
+    async flush() {
+      if (!cfg.userUid || !events.size) return;
+      await recordAiKeyUsage(cfg.userUid, [...events].map(([key, status]) => ({ key, status }))).catch(() => undefined);
+    },
+  };
 }
 
 const GEMINI_MODELS = [
@@ -74,18 +91,25 @@ async function geminiGenerate(opts: {
   thinkingLevel?: GeminiThinkingLevel;
   maxOutputTokens?: number;
 }): Promise<{ text: string; model: string }> {
-  const res = await geminiGenerateWithFailover({
-    keys: keysFor(opts.cfg),
-    model: opts.model,
-    system: opts.system ?? '',
-    prompt: opts.prompt,
-    audio: opts.audio,
-    preparedAudio: opts.preparedAudio,
-    responseSchema: opts.responseSchema,
-    temperature: opts.temperature,
-    thinkingLevel: opts.thinkingLevel,
-    maxOutputTokens: opts.maxOutputTokens,
-  });
+  const usage = keyUsageObserver(opts.cfg);
+  let res;
+  try {
+    res = await geminiGenerateWithFailover({
+      keys: keysFor(opts.cfg),
+      onKeyOutcome: usage.onKeyOutcome,
+      model: opts.model,
+      system: opts.system ?? '',
+      prompt: opts.prompt,
+      audio: opts.audio,
+      preparedAudio: opts.preparedAudio,
+      responseSchema: opts.responseSchema,
+      temperature: opts.temperature,
+      thinkingLevel: opts.thinkingLevel,
+      maxOutputTokens: opts.maxOutputTokens,
+    });
+  } finally {
+    await usage.flush();
+  }
   const text = res.text.trim();
   if (!text) throw new ApiError(502, 'INTERNAL_ERROR', 'Gemini returned an empty response.');
   return { text, model: res.model };
@@ -309,15 +333,22 @@ export async function generateProjectPlanServer(opts: {
   thinkingLevel?: GeminiThinkingLevel;
   maxOutputTokens?: number;
 }): Promise<{ plan: ProjectPlanData; model: string }> {
-  const res = await geminiCallJson<unknown>({
-    keys: keysFor(opts.cfg),
-    model: opts.modelOverride || opts.cfg.analysisModel || AI_PROVIDERS.gemini.defaultModel,
-    system: PLAN_SYSTEM_PROMPT,
-    prompt: buildPlanUserPrompt(opts.input),
-    responseSchema: GEMINI_PLAN_SCHEMA,
-    thinkingLevel: opts.thinkingLevel ?? 'low',
-    maxOutputTokens: opts.maxOutputTokens ?? 16384,
-  });
+  const usage = keyUsageObserver(opts.cfg);
+  let res;
+  try {
+    res = await geminiCallJson<unknown>({
+      keys: keysFor(opts.cfg),
+      onKeyOutcome: usage.onKeyOutcome,
+      model: opts.modelOverride || opts.cfg.analysisModel || AI_PROVIDERS.gemini.defaultModel,
+      system: PLAN_SYSTEM_PROMPT,
+      prompt: buildPlanUserPrompt(opts.input),
+      responseSchema: GEMINI_PLAN_SCHEMA,
+      thinkingLevel: opts.thinkingLevel ?? 'low',
+      maxOutputTokens: opts.maxOutputTokens ?? 16384,
+    });
+  } finally {
+    await usage.flush();
+  }
   const plan = normalizeProjectPlan(res.data, `${opts.input.project.name} plan`);
   return { plan: { ...plan, language: opts.input.language ?? 'en' }, model: res.model };
 }

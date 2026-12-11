@@ -18,8 +18,11 @@ class AppPalette {
   static const Color coral = Color(0xFFFF3855);
   static const Color gold = Color(0xFFD5A852);
 
-  /// Muted text on light surfaces (#9AA0B2 darkened for 4.5:1 contrast).
-  static const Color mutedText = Color(0xFF5F5A72);
+  /// High-contrast muted text on light surfaces (WCAG AAA ≥ 8:1 on white, matching web --text-muted).
+  static const Color mutedText = Color(0xFF3F4756);
+
+  /// High-contrast muted text on dark surfaces (WCAG AAA ≥ 8.5:1 on dark card, matching web .dark --text-muted).
+  static const Color mutedTextDark = Color(0xFFB4BECD);
 
   /// Deep indigo surfaces for the dark theme, derived from [brand].
   static const Color night = Color(0xFF0E0A18);

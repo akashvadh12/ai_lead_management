@@ -11,6 +11,7 @@ export interface MaskedProviderKeyInfo {
   keyCount: number;
   keyVersion: number;
   updatedAt?: string;
+  keyUsage?: Array<{ status: 'unused' | 'used' | 'rate_limited'; lastUsedAt?: string; rateLimitedAt?: string }>;
 }
 
 export interface MaskedAiSettingsResponse {

@@ -121,13 +121,19 @@ flutter:
   # see https://flutter.dev/to/font-from-package
 
   # App-wide UI font: Fraunces variable TTFs (SIL OFL, see assets/fonts/OFL-Fraunces.txt).
-  # Hindi (Devanagari) glyphs fall back to Noto Sans Devanagari / the system font.
+  # Hindi (Devanagari) glyphs fall back to bundled Noto Sans Devanagari, matching admin_web.
   fonts:
     - family: Fraunces
       fonts:
         - asset: "assets/fonts/Fraunces[SOFT,WONK,opsz,wght].ttf"
         - asset: "assets/fonts/Fraunces-Italic[SOFT,WONK,opsz,wght].ttf"
           style: italic
+    - family: Noto Sans Devanagari
+      fonts:
+        - asset: "assets/fonts/NotoSansDevanagari-Regular.subset.ttf"
+          weight: 400
+        - asset: "assets/fonts/NotoSansDevanagari-Bold.subset.ttf"
+          weight: 700
 
 flutter_launcher_icons:
   android: true

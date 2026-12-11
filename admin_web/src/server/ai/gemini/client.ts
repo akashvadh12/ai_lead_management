@@ -66,6 +66,7 @@ export interface PreparedGeminiAudio {
 
 export interface GeminiGenerateOptions {
   keys: string[];
+  onKeyOutcome?: (key: string, outcome: 'used' | 'rate_limited') => void;
   model?: string | null;
   system?: string;
   /** Text prompt (appended after any audio part). */
@@ -146,9 +147,12 @@ export async function withPreparedGeminiAudio<T>(
         resolvedMime = uploaded.mimeType;
         uploadedName = uploaded.name;
       }
-      return await fn({ key, keyIndex, uri, inlineBase64, mimeType: resolvedMime });
+      const result = await fn({ key, keyIndex, uri, inlineBase64, mimeType: resolvedMime });
+      opts.onKeyOutcome?.(key, 'used');
+      return result;
     } catch (err) {
       lastError = err;
+      opts.onKeyOutcome?.(key, isQuotaError(err) ? 'rate_limited' : 'used');
       if (err instanceof ApiError && err.status < 500) throw err;
       if (isQuotaError(err)) sawQuota = true;
       else if (!isKeyError(err)) {
@@ -256,9 +260,11 @@ export async function geminiGenerate(opts: GeminiGenerateOptions): Promise<Gemin
           };
         },
       });
+      opts.onKeyOutcome?.(key, 'used');
       return { text: res.text, model: res.model, keyIndex, usage: res.usage };
     } catch (err) {
       lastError = err;
+      opts.onKeyOutcome?.(key, isQuotaError(err) ? 'rate_limited' : 'used');
       if (err instanceof ApiError && err.status < 500) throw err;
       if (isQuotaError(err)) sawQuota = true;
       else if (!isKeyError(err)) {

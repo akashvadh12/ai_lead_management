@@ -39,7 +39,7 @@ class AppTheme {
       errorContainer: const Color(0xFFFDE3E8),
       onErrorContainer: const Color(0xFF6E1228),
       surface: AppPalette.background,
-      onSurface: const Color(0xFF1B1428),
+      onSurface: const Color(0xFF0B0F19),
       onSurfaceVariant: AppPalette.mutedText,
       surfaceContainerLowest: Colors.white,
       surfaceContainerLow: Colors.white,
@@ -75,8 +75,8 @@ class AppTheme {
       errorContainer: const Color(0xFF5A1A2B),
       onErrorContainer: const Color(0xFFFDD9E2),
       surface: AppPalette.night,
-      onSurface: const Color(0xFFEEEAF7),
-      onSurfaceVariant: AppPalette.muted,
+      onSurface: const Color(0xFFF9FAFB),
+      onSurfaceVariant: AppPalette.mutedTextDark,
       surfaceContainerLowest: const Color(0xFF0A0712),
       surfaceContainerLow: const Color(0xFF181226),
       surfaceContainer: const Color(0xFF1E1730),
@@ -91,27 +91,52 @@ class AppTheme {
     );
   }
 
-  /// Fixed type scale (sizes / weights / line heights) in [AppFonts.family]
-  /// (Fraunces), with [AppFonts.fallback] for Devanagari.
+  /// Unified type scale matching web (`admin_web/src/app/globals.css`) in [AppFonts.family]
+  /// (Fraunces variable font), with explicit [FontVariation.weight] and [FontVariation.opticalSize]
+  /// because Flutter's Material TextTheme `fontWeight` alone does not drive variable font `wght` axes.
   static TextTheme _text(TextTheme base, ColorScheme scheme) {
+    final isDark = scheme.brightness == Brightness.dark;
     final primary = scheme.onSurface;
     final secondary = scheme.onSurfaceVariant;
-    TextStyle? s(TextStyle? b, double size, FontWeight w, {double h = 1.3, double ls = 0, Color? c}) =>
-        b?.copyWith(fontSize: size, fontWeight: w, height: h, letterSpacing: ls, color: c ?? primary);
+    final bodyWeight = isDark ? 450.0 : 400.0;
+    final darkTrack = isDark ? 0.08 : 0.0;
+
+    TextStyle? s(
+      TextStyle? b,
+      double size,
+      FontWeight w,
+      double wght, {
+      double h = 1.35,
+      double ls = 0,
+      Color? c,
+    }) =>
+        b?.copyWith(
+          fontSize: size,
+          fontWeight: w,
+          height: h,
+          letterSpacing: ls + darkTrack,
+          color: c ?? primary,
+          fontVariations: <FontVariation>[
+            FontVariation.weight(wght),
+            FontVariation.opticalSize(size),
+            const FontVariation('SOFT', 20),
+          ],
+        );
+
     return base.copyWith(
-      displaySmall: s(base.displaySmall, 32, FontWeight.w700, h: 1.2, ls: -0.6),
-      headlineLarge: s(base.headlineLarge, 28, FontWeight.w700, h: 1.2, ls: -0.5),
-      headlineMedium: s(base.headlineMedium, 26, FontWeight.w700, h: 1.22, ls: -0.4),
-      headlineSmall: s(base.headlineSmall, 22, FontWeight.w700, h: 1.27, ls: -0.3),
-      titleLarge: s(base.titleLarge, 18, FontWeight.w600, h: 1.33, ls: -0.1),
-      titleMedium: s(base.titleMedium, 16, FontWeight.w600, h: 1.4),
-      titleSmall: s(base.titleSmall, 14, FontWeight.w600, h: 1.4),
-      bodyLarge: s(base.bodyLarge, 16, FontWeight.w400, h: 1.5),
-      bodyMedium: s(base.bodyMedium, 14, FontWeight.w400, h: 1.45),
-      bodySmall: s(base.bodySmall, 12.5, FontWeight.w400, h: 1.4, c: secondary),
-      labelLarge: s(base.labelLarge, 14, FontWeight.w600, h: 1.3, ls: 0.1),
-      labelMedium: s(base.labelMedium, 12.5, FontWeight.w600, h: 1.3, c: secondary),
-      labelSmall: s(base.labelSmall, 11.5, FontWeight.w500, h: 1.3, ls: 0.2, c: secondary),
+      displaySmall: s(base.displaySmall, 32, FontWeight.w700, 700, h: 1.18, ls: -0.7),
+      headlineLarge: s(base.headlineLarge, 28, FontWeight.w700, 700, h: 1.2, ls: -0.6),
+      headlineMedium: s(base.headlineMedium, 26, FontWeight.w700, 700, h: 1.2, ls: -0.5),
+      headlineSmall: s(base.headlineSmall, 20, FontWeight.w700, 700, h: 1.25, ls: -0.35),
+      titleLarge: s(base.titleLarge, 18, FontWeight.w700, 700, h: 1.3, ls: -0.25),
+      titleMedium: s(base.titleMedium, 16.5, FontWeight.w600, 600, h: 1.35, ls: -0.15),
+      titleSmall: s(base.titleSmall, 15, FontWeight.w600, 600, h: 1.38, ls: -0.05),
+      bodyLarge: s(base.bodyLarge, 16, FontWeight.w400, bodyWeight, h: 1.55),
+      bodyMedium: s(base.bodyMedium, 14.5, FontWeight.w400, bodyWeight, h: 1.52),
+      bodySmall: s(base.bodySmall, 13.5, FontWeight.w500, 480, h: 1.45, c: secondary),
+      labelLarge: s(base.labelLarge, 14, FontWeight.w600, 600, h: 1.3, ls: 0.05),
+      labelMedium: s(base.labelMedium, 13, FontWeight.w600, 600, h: 1.3, c: secondary),
+      labelSmall: s(base.labelSmall, 12, FontWeight.w500, 520, h: 1.35, ls: 0.15, c: secondary),
     ).apply(fontFamily: AppFonts.family, fontFamilyFallback: AppFonts.fallback);
   }
 
@@ -196,7 +221,7 @@ class AppTheme {
             fontWeight: FontWeight.w500,
           ),
         ),
-        hintStyle: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant.withValues(alpha: 0.75)),
+        hintStyle: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant.withValues(alpha: 0.88)),
         helperStyle: text.bodySmall,
         errorStyle: text.bodySmall?.copyWith(color: scheme.error),
         errorMaxLines: 3,

@@ -7,6 +7,7 @@ import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { scheduleRealtimeSignal } from '../realtime/signals.ts';
 import { buildMaskedAiSettings } from '../ai/mask.ts';
+import { getAiKeyUsage } from '../ai/key-usage.ts';
 import { decideOverviewRefresh, decideTranscriptRouting } from '../ai/gemini/decisions.ts';
 import { geminiKeyChain } from '../ai/gemini/client.ts';
 import { splitKeyList } from '../ai/gemini/key-chain.ts';
@@ -44,6 +45,10 @@ export const saveProviderKeySchema = z.union([
   z.object({
     action: z.literal('promote'),
     index: z.number().int().min(1).max(MAX_USER_GEMINI_KEYS - 1),
+  }),
+  z.object({
+    action: z.literal('reorder'),
+    order: z.array(z.number().int().min(0).max(MAX_USER_GEMINI_KEYS - 1)).min(1).max(MAX_USER_GEMINI_KEYS),
   }),
   z.object({
     apiKey: z.string().trim().min(4).max(2000),
@@ -162,12 +167,15 @@ export async function getAiSettingsMasked(ctx: AuthContext) {
     });
   }
 
-  return buildMaskedAiSettings({
+  const masked = buildMaskedAiSettings({
     provider: 'gemini',
     transcriptionModel: normalizeGeminiModel(res.userProfile?.aiTranscriptionModel || AI_PROVIDERS.gemini.transcriptionModel),
     analysisModel: normalizeGeminiModel(res.userProfile?.aiAnalysisModel || AI_PROVIDERS.gemini.defaultModel),
     decryptedKeys: decrypted,
   });
+  const savedKeys = splitKeyList(decrypted.find((row) => row.provider === 'gemini')?.plaintext);
+  masked.keys.gemini.keyUsage = await getAiKeyUsage(ctx.uid, savedKeys);
+  return masked;
 }
 
 export async function updateAiSettingsPreferences(
@@ -324,6 +332,14 @@ export async function manageEncryptedProviderKeys(
     return saveEncryptedProviderKey(ctx, provider, reordered.join('\n'));
   }
 
+  if (input.action === 'reorder') {
+    const sortedOrder = [...input.order].sort((a, b) => a - b);
+    if (input.order.length !== existingKeys.length || sortedOrder.some((index, position) => index !== position)) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Key order must contain every configured key exactly once.');
+    }
+    return saveEncryptedProviderKey(ctx, provider, input.order.map((index) => existingKeys[index]!).join('\n'));
+  }
+
   throw new ApiError(400, 'VALIDATION_ERROR', 'Unsupported key action.');
 }
 
@@ -338,6 +354,14 @@ export async function deleteProviderKey(ctx: AuthContext, providerRaw: string) {
     }`,
     { uid: ctx.uid, provider },
   );
+  if (provider === 'gemini') {
+    await gqlWrite(
+      `mutation DeleteAiKeyUsage($uid: String!, $provider: String!) {
+        userSecretKey_delete(key: { userUid: $uid, provider: $provider })
+      }`,
+      { uid: ctx.uid, provider: 'gemini_usage_v1' },
+    ).catch(() => undefined);
+  }
   scheduleRealtimeSignal({
     targetUids: [ctx.uid],
     channels: ['profile'],
@@ -354,27 +378,24 @@ export async function resolveServerAiConfigForUser(
   overrides: { candidateApiKey?: string; model?: string } = {},
 ): Promise<ResolvedAiExecutionConfig> {
   const res = await loadProfileAndSecrets(uid);
-  let userKey = overrides.candidateApiKey?.trim() || '';
-  if (!userKey) {
-    const secretRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
-    if (secretRow) {
-      try {
-        userKey = decryptSecret(secretRow, uid);
-      } catch {
-        // The key was saved by a server using a different ENCRYPTION_MASTER_KEY.
-        // Fall back to the server GEMINI_API_KEY chain when configured; otherwise
-        // ask the user to save their key again instead of failing with a 500.
-        if (geminiKeyChain('').length === 0) {
-          throw new ApiError(
-            409,
-            'CONFLICT',
-            'Your saved Gemini key can no longer be read on this server. Please open AI Settings and save your key again.',
-          );
-        }
-        userKey = '';
+  let savedUserKey = '';
+  const secretRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
+  if (secretRow && !overrides.candidateApiKey?.trim()) {
+    try {
+      savedUserKey = decryptSecret(secretRow, uid);
+    } catch {
+      // Fall back to the server key chain when the saved key cannot be decrypted.
+      if (geminiKeyChain('').length === 0) {
+        throw new ApiError(
+          409,
+          'CONFLICT',
+          'Your saved Gemini key can no longer be read on this server. Please open AI Settings and save your key again.',
+        );
       }
     }
   }
+  const userGeminiKeys = splitKeyList(savedUserKey);
+  const userKey = overrides.candidateApiKey?.trim() || savedUserKey;
   // Gemini key chain (SkillMark-style): user key first, then every comma-separated
   // GEMINI_API_KEY entry; calls fail over across keys on quota/key errors.
   const geminiKeys = geminiKeyChain(userKey);
@@ -392,6 +413,8 @@ export async function resolveServerAiConfigForUser(
       overrides.model || res.userProfile?.aiAnalysisModel || AI_PROVIDERS.gemini.defaultModel,
     ),
     geminiKeys,
+    userUid: uid,
+    userGeminiKeys,
   };
 }
 

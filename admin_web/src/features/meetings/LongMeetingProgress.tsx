@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCw, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { apiGet, apiPost } from '@/lib/api/client';
@@ -35,23 +35,33 @@ function mmss(sec: number) {
 }
 
 /**
- * Streams text word-by-word with a fade-in + blur-to-sharp effect, similar to
- * live AI generation. Because each item keeps a stable React key across polls,
- * already-revealed chunks stay crisp while only newly arrived chunks animate in.
+ * Streams text in natural 2-word reading beats with an optical fade-in + blur
+ * focus curve (`cubic-bezier(0.16, 1, 0.3, 1)`). Uses `inline` spans so line
+ * wrapping and punctuation stay completely natural, and stable parent keys so
+ * already-revealed items never re-animate on subsequent polls.
  */
-function AiRevealText({ text, baseDelayMs = 0 }: { text: string; baseDelayMs?: number }) {
-  const words = text.split(/\s+/).filter(Boolean);
+function AiStreamText({ text, baseDelayMs = 0 }: { text: string; baseDelayMs?: number }) {
+  const phrases = useMemo(() => {
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    const groups: string[] = [];
+    for (let i = 0; i < words.length; i += 2) {
+      groups.push(words.slice(i, i + 2).join(' '));
+    }
+    return groups;
+  }, [text]);
+
   return (
     <>
-      {words.map((word, idx) => {
-        const delayMs = baseDelayMs + Math.min(idx * 26, 780);
+      {phrases.map((phrase, idx) => {
+        const delayMs = baseDelayMs + Math.min(idx * 48, 860);
         return (
           <span
             key={idx}
-            className="ai-word-reveal mr-[0.28em]"
+            className="ai-stream-chunk"
             style={{ animationDelay: `${delayMs}ms` }}
           >
-            {word}
+            {idx > 0 ? ' ' : ''}
+            {phrase}
           </span>
         );
       })}
@@ -61,8 +71,8 @@ function AiRevealText({ text, baseDelayMs = 0 }: { text: string; baseDelayMs?: n
 
 /**
  * Live view of a long meeting being processed in parts: progress bar,
- * completed chunks streaming in word-by-word with fade-in + blur, and a
- * live processing animation below while remaining parts are still running.
+ * completed chunks streaming in sequentially with optical fade-in + blur,
+ * and a sleek live processing shimmer below while remaining parts run.
  * Renders nothing when the meeting has no chunked job (short meetings).
  */
 export function LongMeetingProgress({
@@ -150,9 +160,9 @@ export function LongMeetingProgress({
       </div>
 
       <div>
-        <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
           <div
-            className={`h-full rounded-full transition-all duration-500 ${job.status === 'failed' ? 'bg-[#d42a4f]' : 'bg-[#3b82f6]'}`}
+            className={`h-full rounded-full transition-all duration-500 ease-out ${job.status === 'failed' ? 'bg-[#d42a4f]' : 'bg-[#2563eb]'}`}
             style={{ width: `${Math.max(4, pct)}%` }}
           />
         </div>
@@ -172,7 +182,7 @@ export function LongMeetingProgress({
                 : p.status === 'failed'
                   ? 'bg-[#fde3e8] text-[#8d142f] dark:bg-[#4f1625] dark:text-[#f89dad]'
                   : p.status === 'running'
-                    ? 'animate-pulse bg-sky-50 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
+                    ? 'bg-sky-50 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
                     : 'bg-[var(--border-subtle)] text-[var(--text-muted)]'
             }`}
           >
@@ -196,14 +206,14 @@ export function LongMeetingProgress({
       ) : null}
 
       {data?.keyPoints?.length ? (
-        <div className="space-y-1.5">
-          <div className="text-[12px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+        <div className="ai-section-in space-y-2">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             Key points so far
           </div>
-          <ul className="list-disc space-y-1 pl-5 text-[13px] leading-relaxed">
+          <ul className="list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed">
             {data.keyPoints.slice(0, 12).map((k, i) => (
               <li key={`kp-${i}`}>
-                <AiRevealText text={k} baseDelayMs={(i % 4) * 90} />
+                <AiStreamText text={k} baseDelayMs={Math.min(i * 190, 1300)} />
               </li>
             ))}
           </ul>
@@ -211,14 +221,14 @@ export function LongMeetingProgress({
       ) : null}
 
       {data?.decisions?.length ? (
-        <div className="space-y-1.5">
-          <div className="text-[12px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+        <div className="ai-section-in space-y-2">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             Decisions so far
           </div>
-          <ul className="list-disc space-y-1 pl-5 text-[13px] leading-relaxed">
+          <ul className="list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed">
             {data.decisions.slice(0, 8).map((d, i) => (
               <li key={`dec-${i}`}>
-                <AiRevealText text={d} baseDelayMs={(i % 4) * 90} />
+                <AiStreamText text={d} baseDelayMs={Math.min(i * 190, 1100)} />
               </li>
             ))}
           </ul>
@@ -226,16 +236,16 @@ export function LongMeetingProgress({
       ) : null}
 
       {data?.segments?.length ? (
-        <div className="space-y-1.5">
-          <div className="text-[12px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+        <div className="ai-section-in space-y-2">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             Transcript so far ({data.segments.length} lines)
           </div>
-          <div className="max-h-80 space-y-2 overflow-y-auto pr-1 text-[13px] leading-relaxed">
+          <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1 text-[13px] leading-relaxed">
             {data.segments.map((s, i) => (
               <div key={`seg-${i}`}>
-                <span className="mr-2 font-mono text-[11px] text-[var(--text-muted)]">{s.start}</span>
-                <span className="mr-1 font-medium">{s.speaker}:</span>
-                <AiRevealText text={s.text} baseDelayMs={(i % 3) * 60} />
+                <span className="mr-2 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">{s.start}</span>
+                <span className="mr-1.5 font-medium">{s.speaker}:</span>
+                <AiStreamText text={s.text} baseDelayMs={Math.min((i % 5) * 160, 800)} />
               </div>
             ))}
           </div>
@@ -246,23 +256,27 @@ export function LongMeetingProgress({
         <div
           role="status"
           aria-live="polite"
-          className="flex items-center gap-3 rounded-xl border border-[#2563eb]/20 bg-[#eff6ff]/70 px-3.5 py-2.5 text-xs text-[#1e3a8a] dark:border-[#3b82f6]/25 dark:bg-[#172554]/40 dark:text-[#bfdbfe]"
+          className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-3"
         >
-          <Sparkles className="h-4 w-4 shrink-0 animate-pulse text-[#2563eb] dark:text-[#60a5fa]" />
-          <div className="min-w-0 flex-1">
-            <div className="font-semibold">
-              {job.status === 'analyzing'
-                ? 'Generating final report…'
-                : 'Processing other data…'}
-            </div>
-            <div className="text-[11px] opacity-85">
-              Please wait while we are processing the remaining data. New sections will appear automatically as each part finishes.
-            </div>
+          {/* Thin top shimmer track */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] overflow-hidden bg-[var(--border-subtle)]">
+            <div className="ai-shimmer-bar h-full w-1/2 bg-gradient-to-r from-transparent via-[#2563eb] to-transparent dark:via-[#60a5fa]" />
           </div>
-          <div className="flex shrink-0 items-center gap-1" aria-hidden="true">
-            <span className="ai-processing-dot h-1.5 w-1.5 rounded-full bg-[#2563eb] dark:bg-[#60a5fa]" style={{ animationDelay: '0ms' }} />
-            <span className="ai-processing-dot h-1.5 w-1.5 rounded-full bg-[#2563eb] dark:bg-[#60a5fa]" style={{ animationDelay: '180ms' }} />
-            <span className="ai-processing-dot h-1.5 w-1.5 rounded-full bg-[#2563eb] dark:bg-[#60a5fa]" style={{ animationDelay: '360ms' }} />
+          <div className="flex items-center gap-3">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#2563eb]/60 dark:bg-[#60a5fa]/60" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#2563eb] dark:bg-[#60a5fa]" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-[var(--text-primary)]">
+                {job.status === 'analyzing'
+                  ? 'Synthesizing final report…'
+                  : `Processing other data (${job.done}/${job.total} parts ready)…`}
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                Please wait while we process the remaining data. Completed sections stream in automatically.
+              </div>
+            </div>
           </div>
         </div>
       ) : null}

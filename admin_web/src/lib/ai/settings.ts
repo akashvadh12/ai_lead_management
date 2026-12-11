@@ -8,6 +8,7 @@ export interface MaskedKeyMeta {
   keyCount?: number;
   keyVersion: number;
   updatedAt?: string;
+  keyUsage?: Array<{ status: 'unused' | 'used' | 'rate_limited'; lastUsedAt?: string; rateLimitedAt?: string }>;
 }
 
 export interface MaskedAiSettings extends AiSettingsState {
@@ -86,6 +87,11 @@ export async function removeAiApiKeyAt(provider: AiProviderKey, index: number): 
 
 export async function promoteAiApiKey(provider: AiProviderKey, index: number): Promise<MaskedAiSettings> {
   await apiPut(`/ai/keys/${provider}`, { action: 'promote', index });
+  return syncAiSettingsFromSql();
+}
+
+export async function reorderAiApiKeys(provider: AiProviderKey, order: number[]): Promise<MaskedAiSettings> {
+  await apiPut(`/ai/keys/${provider}`, { action: 'reorder', order });
   return syncAiSettingsFromSql();
 }
 

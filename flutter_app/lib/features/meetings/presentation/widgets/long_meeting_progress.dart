@@ -10,8 +10,8 @@ import '../../../../shared/widgets/common.dart';
 import '../../data/meeting_repository.dart';
 
 /// Live progress of a long meeting processed in parts: progress bar,
-/// completed chunks streaming in word-by-word with a fade-in + blur effect,
-/// and a live processing animation below while remaining parts run.
+/// completed chunks streaming in sequentially with an optical fade-in + blur
+/// focus reveal, and a sleek shimmer processing bar below while remaining parts run.
 /// Shows nothing for short meetings (no chunked job).
 class LongMeetingProgressCard extends StatefulWidget {
   const LongMeetingProgressCard({
@@ -176,22 +176,22 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
               ),
             ],
             if (keyPoints.isNotEmpty) ...[
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               Text('Key points so far', style: theme.textTheme.labelLarge),
               const SizedBox(height: 6),
               for (var i = 0; i < keyPoints.length && i < 12; i++)
                 Padding(
                   key: ValueKey('kp-$i'),
-                  padding: const EdgeInsets.only(bottom: 5),
+                  padding: const EdgeInsets.only(bottom: 6),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('• ', style: theme.textTheme.bodySmall),
                       Expanded(
-                        child: _AiWordReveal(
+                        child: _AiStreamReveal(
                           text: keyPoints[i],
                           style: theme.textTheme.bodySmall,
-                          initialDelayMs: (i % 4) * 80,
+                          initialDelayMs: (i * 180).clamp(0, 1200),
                         ),
                       ),
                     ],
@@ -199,22 +199,22 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
                 ),
             ],
             if (decisions.isNotEmpty) ...[
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               Text('Decisions so far', style: theme.textTheme.labelLarge),
               const SizedBox(height: 6),
               for (var i = 0; i < decisions.length && i < 8; i++)
                 Padding(
                   key: ValueKey('dec-$i'),
-                  padding: const EdgeInsets.only(bottom: 5),
+                  padding: const EdgeInsets.only(bottom: 6),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('• ', style: theme.textTheme.bodySmall),
                       Expanded(
-                        child: _AiWordReveal(
+                        child: _AiStreamReveal(
                           text: decisions[i],
                           style: theme.textTheme.bodySmall,
-                          initialDelayMs: (i % 4) * 80,
+                          initialDelayMs: (i * 180).clamp(0, 1000),
                         ),
                       ),
                     ],
@@ -222,7 +222,7 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
                 ),
             ],
             if (segments.isNotEmpty) ...[
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               Text('Transcript so far (${segments.length} lines)', style: theme.textTheme.labelLarge),
               const SizedBox(height: 6),
               ConstrainedBox(
@@ -234,7 +234,7 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
                     final s = segments[i];
                     return Padding(
                       key: ValueKey('seg-$i'),
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.only(bottom: 10),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -247,10 +247,10 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
                             ],
                           ),
                           const SizedBox(height: 2),
-                          _AiWordReveal(
+                          _AiStreamReveal(
                             text: '${s['text'] ?? ''}',
                             style: theme.textTheme.bodySmall,
-                            initialDelayMs: (i % 3) * 60,
+                            initialDelayMs: ((i % 5) * 150).clamp(0, 750),
                           ),
                         ],
                       ),
@@ -260,8 +260,8 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
               ),
             ],
             if (active && !failed) ...[
-              const SizedBox(height: 14),
-              _ProcessingMoreBanner(analyzing: analyzing),
+              const SizedBox(height: 16),
+              _ProcessingMoreBanner(analyzing: analyzing, done: done, total: total),
             ],
           ],
         ),
@@ -270,10 +270,11 @@ class _LongMeetingProgressCardState extends State<LongMeetingProgressCard> {
   }
 }
 
-/// Reveals text word-by-word with a fade-in + blur-to-sharp animation,
-/// preserving completed state across polls via stable parent ValueKeys.
-class _AiWordReveal extends StatefulWidget {
-  const _AiWordReveal({
+/// Smooth 60fps AI stream reveal: combines a single bounded optical blur-to-sharp
+/// focus pass on the container with progressive word-by-word opacity streaming.
+/// Avoids per-word saveLayers for silky mobile performance and respects Reduce Motion.
+class _AiStreamReveal extends StatefulWidget {
+  const _AiStreamReveal({
     required this.text,
     this.style,
     this.initialDelayMs = 0,
@@ -284,10 +285,10 @@ class _AiWordReveal extends StatefulWidget {
   final int initialDelayMs;
 
   @override
-  State<_AiWordReveal> createState() => _AiWordRevealState();
+  State<_AiStreamReveal> createState() => _AiStreamRevealState();
 }
 
-class _AiWordRevealState extends State<_AiWordReveal> with SingleTickerProviderStateMixin {
+class _AiStreamRevealState extends State<_AiStreamReveal> with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final List<String> _words;
   Timer? _delayTimer;
@@ -296,7 +297,7 @@ class _AiWordRevealState extends State<_AiWordReveal> with SingleTickerProviderS
   void initState() {
     super.initState();
     _words = widget.text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    final totalMs = (420 + (_words.length * 26).clamp(0, 780)).toInt();
+    final totalMs = (480 + (_words.length * 24).clamp(0, 760)).toInt();
     _controller = AnimationController(vsync: this, duration: Duration(milliseconds: totalMs));
     if (widget.initialDelayMs > 0) {
       _delayTimer = Timer(Duration(milliseconds: widget.initialDelayMs), () {
@@ -317,50 +318,69 @@ class _AiWordRevealState extends State<_AiWordReveal> with SingleTickerProviderS
   @override
   Widget build(BuildContext context) {
     if (_words.isEmpty) return const SizedBox.shrink();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return Text(widget.text, style: widget.style);
+    }
+
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
-        final progress = _controller.value;
+        final p = _controller.value;
+        // Single bounded optical blur on the whole line as it comes into focus (0 -> 0.45)
+        final focusT = Curves.easeOutExpo.transform((p / 0.48).clamp(0.0, 1.0));
+        final blur = (1.0 - focusT) * 5.5;
+        final dy = (1.0 - focusT) * 4.0;
         final count = _words.length;
-        return Wrap(
-          spacing: 4,
-          runSpacing: 2,
-          children: [
-            for (var i = 0; i < count; i++)
-              _buildWord(_words[i], i, count, progress),
-          ],
+
+        Widget content = Text.rich(
+          TextSpan(
+            style: widget.style,
+            children: [
+              for (var i = 0; i < count; i++)
+                _wordSpan(_words[i], i, count, p),
+            ],
+          ),
+        );
+
+        if (blur > 0.15) {
+          content = ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+            child: content,
+          );
+        }
+
+        return Transform.translate(
+          offset: Offset(0, dy),
+          child: Opacity(opacity: focusT.clamp(0.0, 1.0), child: content),
         );
       },
     );
   }
 
-  Widget _buildWord(String word, int index, int count, double progress) {
-    final start = count <= 1 ? 0.0 : (index / count) * 0.65;
-    final end = (start + 0.35).clamp(0.0, 1.0);
+  InlineSpan _wordSpan(String word, int index, int count, double progress) {
+    final start = count <= 1 ? 0.0 : (index / count) * 0.62;
+    final end = (start + 0.38).clamp(0.0, 1.0);
     final raw = end <= start ? 1.0 : ((progress - start) / (end - start)).clamp(0.0, 1.0);
-    final t = Curves.easeOutCubic.transform(raw);
-    final blur = (1.0 - t) * 5.0;
-    final dy = (1.0 - t) * 3.0;
-
-    Widget child = Text(word, style: widget.style);
-    if (blur > 0.15) {
-      child = ImageFiltered(
-        imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-        child: child,
-      );
-    }
-    return Opacity(
-      opacity: t,
-      child: Transform.translate(offset: Offset(0, dy), child: child),
+    final alpha = Curves.easeOutCubic.transform(raw);
+    final baseColor = widget.style?.color ?? DefaultTextStyle.of(context).style.color ?? Colors.black;
+    return TextSpan(
+      text: index == 0 ? word : ' $word',
+      style: TextStyle(color: baseColor.withValues(alpha: baseColor.a * alpha)),
     );
   }
 }
 
-/// Animated footer shown below completed chunks while remaining data is still processing.
+/// Sleek shimmer banner shown below completed chunks while remaining data processes.
 class _ProcessingMoreBanner extends StatefulWidget {
-  const _ProcessingMoreBanner({required this.analyzing});
+  const _ProcessingMoreBanner({
+    required this.analyzing,
+    required this.done,
+    required this.total,
+  });
 
   final bool analyzing;
+  final int done;
+  final int total;
 
   @override
   State<_ProcessingMoreBanner> createState() => _ProcessingMoreBannerState();
@@ -372,7 +392,7 @@ class _ProcessingMoreBannerState extends State<_ProcessingMoreBanner> with Singl
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat();
+    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat();
   }
 
   @override
@@ -384,66 +404,88 @@ class _ProcessingMoreBannerState extends State<_ProcessingMoreBanner> with Singl
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppPalette.brand.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppPalette.brand.withValues(alpha: 0.22)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.auto_awesome_rounded, size: 18, color: AppPalette.brand),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.analyzing ? 'Generating final report…' : 'Processing other data…',
-                  style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Please wait while we are processing the remaining data. New sections will appear automatically.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: AppPalette.muted),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          AnimatedBuilder(
-            animation: _controller,
-            builder: (context, _) {
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: List.generate(3, (i) {
-                  final phase = (_controller.value - i * 0.18) % 1.0;
-                  final wave = phase < 0.5 ? (phase * 2.0) : ((1.0 - phase) * 2.0);
-                  final opacity = 0.28 + 0.72 * wave;
-                  final dy = -3.0 * wave;
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Transform.translate(
-                      offset: Offset(0, dy),
-                      child: Opacity(
-                        opacity: opacity,
-                        child: Container(
-                          width: 6,
-                          height: 6,
-                          decoration: const BoxDecoration(
-                            color: AppPalette.brand,
-                            shape: BoxShape.circle,
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: theme.dividerColor.withValues(alpha: 0.6)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Thin sweeping shimmer track
+            SizedBox(
+              height: 2,
+              child: reduceMotion
+                  ? Container(color: AppPalette.brand.withValues(alpha: 0.5))
+                  : AnimatedBuilder(
+                      animation: _controller,
+                      builder: (context, _) {
+                        return FractionallySizedBox(
+                          alignment: Alignment(-1.5 + _controller.value * 3.0, 0),
+                          widthFactor: 0.45,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  AppPalette.brand.withValues(alpha: 0),
+                                  AppPalette.brand,
+                                  AppPalette.brand.withValues(alpha: 0),
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
-                  );
-                }),
-              );
-            },
-          ),
-        ],
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  AnimatedBuilder(
+                    animation: _controller,
+                    builder: (context, _) {
+                      final pulse = reduceMotion
+                          ? 0.85
+                          : 0.45 + 0.55 * (0.5 - (0.5 - _controller.value).abs()) * 2;
+                      return Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(
+                          color: AppPalette.brand.withValues(alpha: pulse),
+                          shape: BoxShape.circle,
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.analyzing
+                              ? 'Synthesizing final report…'
+                              : 'Processing other data (${widget.done}/${widget.total} parts ready)…',
+                          style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Please wait while we process the remaining data. Completed sections stream in automatically.',
+                          style: theme.textTheme.bodySmall?.copyWith(color: AppPalette.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

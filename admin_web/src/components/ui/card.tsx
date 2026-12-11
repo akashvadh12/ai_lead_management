@@ -13,14 +13,14 @@ export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElemen
 export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h3
-      className={cn('text-base font-semibold tracking-tight text-[var(--text-primary)]', className)}
+      className={cn('text-[17px] leading-snug font-bold tracking-[-0.015em] text-[var(--text-primary)]', className)}
       {...props}
     />
   );
 }
 
 export function CardDescription({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn('text-xs text-[var(--text-muted)]', className)} {...props} />;
+  return <p className={cn('text-[13.5px] leading-relaxed text-[var(--text-secondary)]', className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
