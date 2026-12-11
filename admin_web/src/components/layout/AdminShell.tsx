@@ -245,8 +245,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
     if (!navEl || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => measureNavPill());
     ro.observe(navEl);
+    // Re-measure when the active item itself resizes (font swap, label/badge changes).
+    const activeEl = activeNavTo ? desktopNavLinksRef.current[activeNavTo] : null;
+    if (activeEl) ro.observe(activeEl);
     return () => ro.disconnect();
-  }, [measureNavPill, collapsed, inSuperadminMode]);
+  }, [measureNavPill, activeNavTo, collapsed, inSuperadminMode]);
 
   const prefetchTab = useCallback(
     (to: string) => {
@@ -423,6 +426,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
               className={cn(
                 'relative z-10 flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:outline-none',
                 !showLabels && 'justify-center px-0',
+                // Collapsed desktop rail: items run to the rail edge, so the icon centres under the pill.
+                !showLabels && registerDesktopRefs && 'rounded-r-none',
                 active
                   ? registerDesktopRefs
                     ? 'font-semibold text-[var(--text-primary)]'
@@ -431,6 +436,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
               )}
             >
               <Icon className="h-4 w-4 shrink-0" />
+              {!showLabels && showBadge && (
+                <span className="absolute top-1.5 right-5 h-2 w-2 rounded-full bg-[#2563eb]" aria-label={`${unread} unread`} />
+              )}
               {showLabels && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
               {showLabels && showBadge && (
                 <span className="rounded-full bg-[#2563eb] px-1.5 py-0.5 text-[10px] font-semibold text-white">
@@ -488,7 +496,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </div>
 
         {/* -mr-px lets the nav (and the liquid indicator) cover the sidebar's 1px right border */}
-        <nav ref={desktopNavRef} className="relative -mr-px flex-1 space-y-3 overflow-y-auto px-2.5 py-3">
+        <nav
+          ref={desktopNavRef}
+          className={cn('relative -mr-px flex-1 space-y-3 overflow-y-auto py-3', collapsed ? 'pr-0 pl-2.5' : 'px-2.5')}
+        >
           {/* Liquid active highlight: merges into the page background, bubbles to the next item */}
           <LiquidNavIndicator target={navPill} />
           {inSuperadminMode ? (

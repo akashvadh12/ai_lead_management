@@ -155,8 +155,9 @@ export function LiquidNavIndicator({ target }: { target: LiquidNavTarget }) {
     position: 'absolute',
     right: 0,
     width: CORNER,
-    height: CORNER,
-    backgroundColor: 'var(--bg-ground)',
+    // 1px overlap into the pill so no anti-aliasing hairline shows where the join meets it.
+    height: CORNER + 1,
+    backgroundColor: 'var(--admin-canvas, var(--bg-ground))',
     transform: connected ? 'scale(1)' : 'scale(0)',
     opacity: connected ? 1 : 0,
     transition: cornerTransition,
@@ -176,7 +177,7 @@ export function LiquidNavIndicator({ target }: { target: LiquidNavTarget }) {
       }}
     >
       <span
-        className="absolute inset-0 bg-[var(--bg-ground)]"
+        className="absolute inset-0 bg-[var(--admin-canvas,var(--bg-ground))]"
         style={{
           borderRadius: connected ? `${CORNER}px 0 0 ${CORNER}px` : `${CORNER}px`,
           transition: `border-radius ${shapeMs}ms ease`,
