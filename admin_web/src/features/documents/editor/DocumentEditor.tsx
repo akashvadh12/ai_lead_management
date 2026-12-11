@@ -17,6 +17,8 @@ import {
   LayoutTemplate,
   Loader2,
   Minus,
+  PanelLeft,
+  SlidersHorizontal,
   Palette,
   PanelTop,
   Plus,
@@ -51,6 +53,7 @@ import type { DocLanguage } from '@/lib/pdf/labels';
 import { editorPageCss, MM_PX } from '@/lib/pdfdoc/editor/view';
 import { printPageDocInFrame } from '@/lib/pdfdoc/print';
 import { pendingUpdates } from '@/lib/pdfdoc/sync';
+import { hasEmbedHost, postEmbedEvent, type EmbedBridgeApi } from '@/lib/pdfdoc/editor/embed';
 import type { DocAudience, PageDoc, PageElement } from '@/lib/pdfdoc/types';
 import { cn } from '@/lib/utils';
 import { AiUpdatesDialog } from './AiUpdatesDialog';
@@ -64,6 +67,7 @@ import { PagesPanel } from './PagesPanel';
 import { EMPTY_FORMAT, readFormatState, type FormatState } from './format';
 import { TextFormatBar } from './TextFormatBar';
 import { useDocumentEditor } from './useDocumentEditor';
+import { COARSE_QUERY, COMPACT_QUERY, useMediaQuery } from './useMedia';
 import { VersionsMenu, type CopyScope } from './VersionsMenu';
 
 /** Other versions of the document (client / team, English / Hindi); provided by the page. */
@@ -137,6 +141,7 @@ export function DocumentEditor({
   onReload,
   versions,
   library,
+  embedded,
 }: {
   persistence: DocumentPersistence;
   initial: DocumentRecord;
@@ -147,6 +152,8 @@ export function DocumentEditor({
   versions?: EditorVersions;
   /** Organisation templates and branding (hidden when absent). */
   library?: DocumentLibrary;
+  /** Embedded in the mobile app (WebView) or a frame: no workspace chrome; close / save / export go to the host. */
+  embedded?: { orgId: string; parentOrigin: string | null };
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -173,6 +180,9 @@ export function DocumentEditor({
   const [naming, setNaming] = useState<string | null>(null);
   const [namingBusy, setNamingBusy] = useState(false);
   const [historyKey, setHistoryKey] = useState(0);
+  const compact = useMediaQuery(COMPACT_QUERY);
+  const coarse = useMediaQuery(COARSE_QUERY);
+  const [drawer, setDrawer] = useState<'pages' | 'panel' | null>(null);
   const [copyNotice, setCopyNotice] = useState<{ targetId: string; targetAudience: DocAudience; message: string } | null>(null);
   const editableRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -202,16 +212,18 @@ export function DocumentEditor({
     const vp = viewportRef.current;
     if (!vp) return;
     const compute = () => {
-      const w = vp.clientWidth - 64;
-      const h = vp.clientHeight - 64;
-      const z = Math.min(w / (page.w * MM_PX), h / (page.h * MM_PX));
-      setFitZoom(Math.max(0.2, Math.min(2, Math.round(z * 100) / 100)));
+      // Small screens fit the page width (scroll down the page); large ones fit the whole page.
+      const pad = compact ? 24 : 64;
+      const w = vp.clientWidth - pad;
+      const h = vp.clientHeight - pad;
+      const z = compact ? w / (page.w * MM_PX) : Math.min(w / (page.w * MM_PX), h / (page.h * MM_PX));
+      setFitZoom(Math.max(0.2, Math.min(2, Math.floor(z * 100) / 100)));
     };
     compute();
     const ro = new ResizeObserver(compute);
     ro.observe(vp);
     return () => ro.disconnect();
-  }, [page.w, page.h]);
+  }, [page.w, page.h, compact]);
 
   const stepZoom = useCallback(
     (dir: 1 | -1) => {
@@ -279,8 +291,16 @@ export function DocumentEditor({
     }
   }
 
+  /** The host app (Flutter) makes the PDF itself: WebViews cannot print. */
+  const hostExports = !!embedded && typeof window !== 'undefined' && hasEmbedHost(window as never, embedded.parentOrigin);
+
   const exportPdf = useCallback(async () => {
     setEditingId(null);
+    if (embedded && hasEmbedHost(window as never, embedded.parentOrigin)) {
+      await flush();
+      postEmbedEvent(window as never, { type: 'export', docId: initial.id, orgId: embedded.orgId, revision: savedRevision() ?? 0, title: doc.title }, embedded.parentOrigin);
+      return;
+    }
     setExporting(true);
     try {
       await runPdfJob(async () => {
@@ -292,7 +312,52 @@ export function DocumentEditor({
     } finally {
       setExporting(false);
     }
-  }, [assets, doc, setEditingId, toast]);
+  }, [assets, doc, embedded, flush, initial.id, savedRevision, setEditingId, toast]);
+
+  /** Back / close: saves first; embedded editors tell the host app, others go back. */
+  const closeEditor = useCallback(async () => {
+    setEditingId(null);
+    if (embedded && hasEmbedHost(window as never, embedded.parentOrigin)) {
+      await flush().catch(() => undefined);
+      postEmbedEvent(window as never, { type: 'close', revision: savedRevision() }, embedded.parentOrigin);
+      return;
+    }
+    void flush();
+    if (window.history.length > 1) router.back();
+    else router.push(backHref);
+  }, [backHref, embedded, flush, router, savedRevision, setEditingId]);
+
+  // Embedded: tell the host when the editor is ready and how saving goes; let it close / save / export.
+  const embedReadyRef = useRef(false);
+  useEffect(() => {
+    if (!embedded || embedReadyRef.current) return;
+    embedReadyRef.current = true;
+    postEmbedEvent(
+      window as never,
+      { type: 'ready', docId: initial.id, orgId: embedded.orgId, title: initial.doc.title, audience: initial.doc.audience, language: initial.doc.language, revision: initial.revision, canEdit: !readOnly, canExport },
+      embedded.parentOrigin,
+    );
+  }, [embedded, initial, readOnly, canExport]);
+  useEffect(() => {
+    if (!embedded) return;
+    postEmbedEvent(window as never, { type: 'save', status: save.status, revision: save.revision, savedAt: save.savedAt }, embedded.parentOrigin);
+  }, [embedded, save.status, save.revision, save.savedAt]);
+  useEffect(() => {
+    if (!embedded) return;
+    const w = window as unknown as { brieflyEditorBridge?: EmbedBridgeApi };
+    const api: EmbedBridgeApi = {
+      requestClose: () => closeEditor(),
+      flush: async () => {
+        await flush();
+        return savedRevision();
+      },
+      requestExport: () => exportPdf(),
+    };
+    w.brieflyEditorBridge = api;
+    return () => {
+      if (w.brieflyEditorBridge === api) delete w.brieflyEditorBridge;
+    };
+  }, [embedded, closeEditor, exportPdf, flush, savedRevision]);
 
   async function openVersion(audience: DocAudience, language: DocLanguage) {
     if (!versions) return;
@@ -517,29 +582,180 @@ export function DocumentEditor({
   const canUndo = state.past.length > 0;
   const canRedo = state.future.length > 0;
 
+  // Menus escape the scrolling compact toolbar.
+  const menuPos = compact ? 'fixed top-[6.75rem] left-2 z-50' : 'absolute top-full left-0 z-20';
+  const exportJsx = (
+    <>
+    {canExport && (
+      <Button size="sm" variant="solid" onClick={() => void exportPdf()} disabled={exporting} title={hostExports ? 'Export, share or print the PDF' : 'Print or save as PDF (Ctrl+P)'}>
+        {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} {compact ? 'PDF' : 'Export PDF'}
+      </Button>
+    )}
+    </>
+  );
+  const toolsJsx = (
+    <>
+    {!readOnly && (
+      <>
+        <ToolBtn label="Add text box" onClick={addText}>
+          <Type className="h-4 w-4" /> Text
+        </ToolBtn>
+        <ToolBtn label="Upload an image" onClick={() => fileRef.current?.click()}>
+          <ImagePlus className="h-4 w-4" /> Image
+        </ToolBtn>
+        <div className="relative">
+          <ToolBtn label="Add shape" onClick={() => setShapeMenu((v) => !v)} active={shapeMenu}>
+            <Shapes className="h-4 w-4" /> Shape
+          </ToolBtn>
+          {shapeMenu && (
+            <>
+              <div className="fixed inset-0 z-10" onClick={() => setShapeMenu(false)} />
+              <div role="menu" className={cn(menuPos, 'mt-1 w-40 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 shadow-xl')}>
+                {(
+                  [
+                    ['rect', 'Rectangle', <Square key="r" className="h-4 w-4" />],
+                    ['ellipse', 'Circle / ellipse', <Circle key="e" className="h-4 w-4" />],
+                    ['line', 'Line', <Minus key="l" className="h-4 w-4" />],
+                  ] as const
+                ).map(([shape, label, icon]) => (
+                  <button key={shape} role="menuitem" type="button" onClick={() => addShape(shape)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--bg-elevated)]">
+                    {icon} {label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+        <ToolBtn label="Add table" onClick={addTable}>
+          <Table2 className="h-4 w-4" /> Table
+        </ToolBtn>
+        <div className="relative">
+          <ToolBtn label="Insert a ready-made block" onClick={() => setInsertMenu((v) => !v)} active={insertMenu}>
+            <BookOpen className="h-4 w-4" /> Insert <ChevronDown className="h-3 w-3" />
+          </ToolBtn>
+          {insertMenu && (
+            <>
+              <div className="fixed inset-0 z-10" onClick={() => setInsertMenu(false)} />
+              <div role="menu" className={cn(menuPos, 'mt-1 w-48 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 shadow-xl')}>
+                {(
+                  [
+                    ['cover', 'Cover page', <BookOpen key="c" className="h-4 w-4" />],
+                    ['headerFooter', 'Header & footer', <PanelTop key="h" className="h-4 w-4" />],
+                    ['signature', 'Signature block', <FileSignature key="s" className="h-4 w-4" />],
+                  ] as const
+                ).map(([kind, label, icon]) => (
+                  <button
+                    key={kind}
+                    role="menuitem"
+                    type="button"
+                    onClick={() => {
+                      setInsertMenu(false);
+                      setEditingId(null);
+                      setInsertKind(kind);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--bg-elevated)]"
+                  >
+                    {icon} {label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+        {library && (
+          <>
+            <ToolBtn label="Templates" onClick={() => setTemplatesOpen(true)}>
+              <LayoutTemplate className="h-4 w-4" /> <span className="hidden 2xl:inline">Templates</span>
+            </ToolBtn>
+            <ToolBtn label="Branding" onClick={() => setBrandingOpen(true)}>
+              <Palette className="h-4 w-4" /> <span className="hidden 2xl:inline">Branding</span>
+            </ToolBtn>
+          </>
+        )}
+        <span className="mx-1.5 h-6 w-px bg-[var(--border-subtle)]" />
+        <ToolBtn label="Undo (Ctrl+Z)" onClick={() => { setEditingId(null); dispatch({ type: 'undo' }); }} disabled={!canUndo}>
+          <Undo2 className="h-4 w-4" />
+        </ToolBtn>
+        <ToolBtn label="Redo (Ctrl+Y)" onClick={() => { setEditingId(null); dispatch({ type: 'redo' }); }} disabled={!canRedo}>
+          <Redo2 className="h-4 w-4" />
+        </ToolBtn>
+      </>
+    )}
+    </>
+  );
+  const actionsJsx = (
+    <>
+    {aiUpdates.length > 0 && (
+      <div className="mr-1 flex items-center gap-1 rounded-lg bg-[#2563eb]/10 py-0.5 pr-0.5 pl-2" data-testid="ai-updates-indicator">
+        <button type="button" className="inline-flex items-center gap-1 text-[12px] font-medium text-[#2563eb]" onClick={() => setAiReview({ focusId: null })} title="Review the AI updates">
+          <Sparkles className="h-3.5 w-3.5" /> {aiUpdates.length} AI {aiUpdates.length === 1 ? 'update' : 'updates'}
+        </button>
+        {!readOnly && (
+          <Button size="sm" variant="solid" className="h-7 px-2 text-[11px]" onClick={() => dispatch({ type: 'acceptAllAi' })} title="Use the new AI version in every box with an update">
+            Accept all
+          </Button>
+        )}
+      </div>
+    )}
+    {canSync && (
+      <ToolBtn label="Sync with latest AI" onClick={() => void syncWithAi()} disabled={syncing}>
+        {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+        <span className="hidden xl:inline">Sync with latest AI</span>
+      </ToolBtn>
+    )}
+    {versions && (
+      <VersionsMenu
+        audience={doc.audience}
+        language={doc.language}
+        readOnly={readOnly}
+        selectionCount={selected.length}
+        pageNumber={pageIndex + 1}
+        pageCount={doc.pages.length}
+        onOpen={openVersion}
+        onCopy={copyToOther}
+      />
+    )}
+    <ToolBtn label={showMarkers ? 'Hide AI / edited markers' : 'Show AI / edited markers'} onClick={() => setShowMarkers((v) => !v)} active={showMarkers}>
+      <Sparkles className="h-4 w-4" />
+    </ToolBtn>
+    {!readOnly && persistence.labelRevision && (
+      <ToolBtn label="Save named version" onClick={() => setNaming('')}>
+        <Bookmark className="h-4 w-4" />
+      </ToolBtn>
+    )}
+    <ToolBtn
+        label="Version history"
+        onClick={() => {
+          setHistoryOpen((v) => !v);
+          if (compact) setDrawer('panel');
+        }}
+        active={historyOpen}
+      >
+      <History className="h-4 w-4" />
+    </ToolBtn>
+      {!compact && exportJsx}
+    </>
+  );
+
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-[var(--bg-ground)] text-[var(--text-primary)]" data-testid="pdf-editor">
       <style>{`${fontCss}\n${pageCss}`}</style>
 
       {/* Top bar */}
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-3">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 sm:px-3">
         <Button
           variant="ghost"
           size="icon"
-          aria-label="Back"
-          title="Back"
-          onClick={() => {
-            void flush();
-            if (window.history.length > 1) router.back();
-            else router.push(backHref);
-          }}
+          aria-label={embedded ? 'Close editor' : 'Back'}
+          title={embedded ? 'Close' : 'Back'}
+          onClick={() => void closeEditor()}
         >
-          <ArrowLeft className="h-4 w-4" />
+          {embedded ? <X className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
         </Button>
-        <div className="min-w-0">
+        <div className={cn('min-w-0', compact && 'flex-1')}>
           <input
             aria-label="Document title"
-            className="w-[min(34vw,420px)] truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-[14px] font-semibold outline-none hover:border-[var(--border-subtle)] focus:border-[#2563eb]"
+            className={cn(compact ? 'w-full' : 'w-[min(34vw,420px)]', 'truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-[14px] font-semibold outline-none hover:border-[var(--border-subtle)] focus:border-[#2563eb]')}
             value={doc.title}
             readOnly={readOnly}
             onChange={(e) => dispatch({ type: 'setTitle', title: e.target.value })}
@@ -555,149 +771,28 @@ export function DocumentEditor({
           </div>
         </div>
 
-        <div className="mx-auto flex items-center gap-0.5">
-          {!readOnly && (
-            <>
-              <ToolBtn label="Add text box" onClick={addText}>
-                <Type className="h-4 w-4" /> Text
-              </ToolBtn>
-              <ToolBtn label="Upload an image" onClick={() => fileRef.current?.click()}>
-                <ImagePlus className="h-4 w-4" /> Image
-              </ToolBtn>
-              <div className="relative">
-                <ToolBtn label="Add shape" onClick={() => setShapeMenu((v) => !v)} active={shapeMenu}>
-                  <Shapes className="h-4 w-4" /> Shape
-                </ToolBtn>
-                {shapeMenu && (
-                  <>
-                    <div className="fixed inset-0 z-10" onClick={() => setShapeMenu(false)} />
-                    <div role="menu" className="absolute top-full left-0 z-20 mt-1 w-40 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 shadow-xl">
-                      {(
-                        [
-                          ['rect', 'Rectangle', <Square key="r" className="h-4 w-4" />],
-                          ['ellipse', 'Circle / ellipse', <Circle key="e" className="h-4 w-4" />],
-                          ['line', 'Line', <Minus key="l" className="h-4 w-4" />],
-                        ] as const
-                      ).map(([shape, label, icon]) => (
-                        <button key={shape} role="menuitem" type="button" onClick={() => addShape(shape)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--bg-elevated)]">
-                          {icon} {label}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-              <ToolBtn label="Add table" onClick={addTable}>
-                <Table2 className="h-4 w-4" /> Table
-              </ToolBtn>
-              <div className="relative">
-                <ToolBtn label="Insert a ready-made block" onClick={() => setInsertMenu((v) => !v)} active={insertMenu}>
-                  <BookOpen className="h-4 w-4" /> Insert <ChevronDown className="h-3 w-3" />
-                </ToolBtn>
-                {insertMenu && (
-                  <>
-                    <div className="fixed inset-0 z-10" onClick={() => setInsertMenu(false)} />
-                    <div role="menu" className="absolute top-full left-0 z-20 mt-1 w-48 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 shadow-xl">
-                      {(
-                        [
-                          ['cover', 'Cover page', <BookOpen key="c" className="h-4 w-4" />],
-                          ['headerFooter', 'Header & footer', <PanelTop key="h" className="h-4 w-4" />],
-                          ['signature', 'Signature block', <FileSignature key="s" className="h-4 w-4" />],
-                        ] as const
-                      ).map(([kind, label, icon]) => (
-                        <button
-                          key={kind}
-                          role="menuitem"
-                          type="button"
-                          onClick={() => {
-                            setInsertMenu(false);
-                            setEditingId(null);
-                            setInsertKind(kind);
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--bg-elevated)]"
-                        >
-                          {icon} {label}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-              {library && (
-                <>
-                  <ToolBtn label="Templates" onClick={() => setTemplatesOpen(true)}>
-                    <LayoutTemplate className="h-4 w-4" /> <span className="hidden 2xl:inline">Templates</span>
-                  </ToolBtn>
-                  <ToolBtn label="Branding" onClick={() => setBrandingOpen(true)}>
-                    <Palette className="h-4 w-4" /> <span className="hidden 2xl:inline">Branding</span>
-                  </ToolBtn>
-                </>
-              )}
-              <span className="mx-1.5 h-6 w-px bg-[var(--border-subtle)]" />
-              <ToolBtn label="Undo (Ctrl+Z)" onClick={() => { setEditingId(null); dispatch({ type: 'undo' }); }} disabled={!canUndo}>
-                <Undo2 className="h-4 w-4" />
-              </ToolBtn>
-              <ToolBtn label="Redo (Ctrl+Y)" onClick={() => { setEditingId(null); dispatch({ type: 'redo' }); }} disabled={!canRedo}>
-                <Redo2 className="h-4 w-4" />
-              </ToolBtn>
-            </>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1">
-          {aiUpdates.length > 0 && (
-            <div className="mr-1 flex items-center gap-1 rounded-lg bg-[#2563eb]/10 py-0.5 pr-0.5 pl-2" data-testid="ai-updates-indicator">
-              <button type="button" className="inline-flex items-center gap-1 text-[12px] font-medium text-[#2563eb]" onClick={() => setAiReview({ focusId: null })} title="Review the AI updates">
-                <Sparkles className="h-3.5 w-3.5" /> {aiUpdates.length} AI {aiUpdates.length === 1 ? 'update' : 'updates'}
-              </button>
-              {!readOnly && (
-                <Button size="sm" variant="solid" className="h-7 px-2 text-[11px]" onClick={() => dispatch({ type: 'acceptAllAi' })} title="Use the new AI version in every box with an update">
-                  Accept all
-                </Button>
-              )}
-            </div>
-          )}
-          {canSync && (
-            <ToolBtn label="Sync with latest AI" onClick={() => void syncWithAi()} disabled={syncing}>
-              {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-              <span className="hidden xl:inline">Sync with latest AI</span>
-            </ToolBtn>
-          )}
-          {versions && (
-            <VersionsMenu
-              audience={doc.audience}
-              language={doc.language}
-              readOnly={readOnly}
-              selectionCount={selected.length}
-              pageNumber={pageIndex + 1}
-              pageCount={doc.pages.length}
-              onOpen={openVersion}
-              onCopy={copyToOther}
-            />
-          )}
-          <ToolBtn label={showMarkers ? 'Hide AI / edited markers' : 'Show AI / edited markers'} onClick={() => setShowMarkers((v) => !v)} active={showMarkers}>
-            <Sparkles className="h-4 w-4" />
-          </ToolBtn>
-          {!readOnly && persistence.labelRevision && (
-            <ToolBtn label="Save named version" onClick={() => setNaming('')}>
-              <Bookmark className="h-4 w-4" />
-            </ToolBtn>
-          )}
-          <ToolBtn label="Version history" onClick={() => setHistoryOpen((v) => !v)} active={historyOpen}>
-            <History className="h-4 w-4" />
-          </ToolBtn>
-          {canExport && (
-            <Button size="sm" variant="solid" onClick={() => void exportPdf()} disabled={exporting} title="Print or save as PDF (Ctrl+P)">
-              {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} Export PDF
-            </Button>
-          )}
-        </div>
+        {!compact && <div className="mx-auto flex items-center gap-0.5">{toolsJsx}</div>}
+        {!compact && <div className="flex items-center gap-1">{actionsJsx}</div>}
+        {compact && <div className="ml-auto flex shrink-0 items-center gap-1">{exportJsx}</div>}
       </header>
+      {compact && (
+        <div className="flex h-12 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 [scrollbar-width:none]" data-testid="editor-compact-toolbar">
+          <ToolBtn label="Pages" onClick={() => setDrawer((d) => (d === 'pages' ? null : 'pages'))} active={drawer === 'pages'}>
+            <PanelLeft className="h-4 w-4" /> {doc.pages.length}
+          </ToolBtn>
+          {toolsJsx}
+          <span className="mx-1 h-6 w-px shrink-0 bg-[var(--border-subtle)]" />
+          {actionsJsx}
+          <ToolBtn label="Properties" onClick={() => setDrawer((d) => (d === 'panel' ? null : 'panel'))} active={drawer === 'panel'}>
+            <SlidersHorizontal className="h-4 w-4" />
+          </ToolBtn>
+        </div>
+      )}
 
       {editingId && (
-        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-3">
+        <div className="flex h-11 shrink-0 items-center gap-2 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 [scrollbar-width:none]">
           <TextFormatBar editableRef={editableRef} format={format} onChanged={refreshFormat} />
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setEditingId(null)}>
+          <Button size="sm" variant="ghost" className="ml-auto shrink-0" onClick={() => setEditingId(null)}>
             Done
           </Button>
         </div>
@@ -710,8 +805,28 @@ export function DocumentEditor({
       )}
 
       <div className="flex min-h-0 flex-1">
-        <aside className="w-[168px] shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-card)]">
-          <PagesPanel doc={doc} pageIndex={pageIndex} dispatch={dispatch} readOnly={readOnly} resolveAsset={resolveAsset} />
+        {compact && drawer && <div className="fixed inset-0 z-[45] bg-black/30" onClick={() => setDrawer(null)} aria-hidden="true" data-testid="editor-drawer-backdrop" />}
+        <aside
+          className={cn(
+            'border-r border-[var(--border-subtle)] bg-[var(--bg-card)]',
+            compact
+              ? cn('fixed inset-y-0 left-0 z-[46] w-[184px] shadow-2xl transition-transform duration-200', drawer === 'pages' ? 'translate-x-0' : '-translate-x-full')
+              : 'w-[168px] shrink-0',
+          )}
+          aria-hidden={compact && drawer !== 'pages' ? true : undefined}
+          data-testid="editor-pages-panel"
+        >
+          <PagesPanel
+            doc={doc}
+            pageIndex={pageIndex}
+            dispatch={(a) => {
+              dispatch(a);
+              if (compact && a.type === 'setPage') setDrawer(null);
+            }}
+            readOnly={readOnly}
+            resolveAsset={resolveAsset}
+            touch={coarse}
+          />
         </aside>
 
         <main className="relative flex min-w-0 flex-1 flex-col">
@@ -725,7 +840,7 @@ export function DocumentEditor({
               }
             }}
           >
-            <div data-canvas-pad="1" className="m-auto p-8">
+            <div data-canvas-pad="1" className={cn('m-auto', compact ? 'p-3' : 'p-8')}>
               <EditorCanvas
                 doc={doc}
                 page={page}
@@ -740,6 +855,7 @@ export function DocumentEditor({
                 editableRef={editableRef}
                 onTextSelectionChange={refreshFormat}
                 onOpenAiUpdate={(id) => setAiReview({ focusId: id })}
+                coarse={coarse}
               />
             </div>
           </div>
@@ -804,14 +920,26 @@ export function DocumentEditor({
           </div>
         </main>
 
-        <aside className="w-[288px] shrink-0 overflow-y-auto border-l border-[var(--border-subtle)] bg-[var(--bg-card)]">
+        <aside
+          className={cn(
+            'overflow-y-auto border-l border-[var(--border-subtle)] bg-[var(--bg-card)]',
+            compact
+              ? cn('fixed inset-y-0 right-0 z-[46] w-[min(320px,88vw)] shadow-2xl transition-transform duration-200', drawer === 'panel' ? 'translate-x-0' : 'translate-x-full')
+              : 'w-[288px] shrink-0',
+          )}
+          aria-hidden={compact && drawer !== 'panel' ? true : undefined}
+          data-testid="editor-side-panel"
+        >
           {historyOpen ? (
             <HistoryPanel
               persistence={persistence}
               currentRevision={save.revision}
               canRestore={!readOnly}
               onRestore={restore}
-              onClose={() => setHistoryOpen(false)}
+              onClose={() => {
+                setHistoryOpen(false);
+                if (compact) setDrawer(null);
+              }}
               resolveAsset={resolveAsset}
               canLabel={!readOnly}
               refreshKey={historyKey}

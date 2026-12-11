@@ -28,6 +28,7 @@ import { brieflyApi, type SessionRecord } from '@/lib/briefly/api';
 import { EditPdfButton } from '@/features/documents/EditPdfButton';
 import { openMeetingPdfDocument } from '@/features/documents/openers';
 import { LongMeetingProgress } from '@/features/meetings/LongMeetingProgress';
+import { MeetingInsightsPanel } from '@/features/meetings/MeetingInsightsPanel';
 import { formatDate, formatDuration } from '@/lib/formatters';
 import { printMeetingPdf } from '@/lib/pdf/actions';
 import { DOC_LANGUAGES, type DocLanguage } from '@/lib/pdf/labels';
@@ -507,6 +508,12 @@ export function SessionPanel({
               <List title="Risks" items={a.risks} />
               <List title="Open questions" items={a.pendingQuestions} />
             </div>
+            <MeetingInsightsPanel
+              orgId={orgId}
+              meetingId={session.id}
+              analysis={a as unknown as import('@/lib/ai/types').MeetingAnalysisData}
+              onUpdated={() => void brieflyApi.session(orgId, session.id).then((s) => onChangedRef.current(s)).catch(() => undefined)}
+            />
           </div>
         ) : (
           <div className="py-8 text-center text-[13px] text-[var(--text-muted)]">

@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 const SESSION_COOKIE_NAME = '__session';
 
-const PUBLIC_PATHS = ['/login'];
+// /embed/auth signs the embedded editor in (Flutter WebView) before a session cookie exists.
+const PUBLIC_PATHS = ['/login', '/embed/auth'];
 
 function isPublicPath(pathname: string): boolean {
   if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;
@@ -10,6 +11,18 @@ function isPublicPath(pathname: string): boolean {
   if (pathname.startsWith('/_next/')) return true;
   if (/\.[a-zA-Z0-9]+$/.test(pathname)) return true;
   return false;
+}
+
+/** `/documents/<id>?embed=1` is served by the chrome-less embedded editor (same URL). */
+function embedRewrite(req: NextRequest): URL | null {
+  const { pathname, searchParams } = req.nextUrl;
+  const embed = searchParams.get('embed');
+  if (embed !== '1' && embed !== 'true') return null;
+  const m = /^\/documents\/([^/]+)\/?$/.exec(pathname);
+  if (!m) return null;
+  const url = req.nextUrl.clone();
+  url.pathname = `/embed/documents/${m[1]}`;
+  return url;
 }
 
 export function middleware(req: NextRequest) {
@@ -30,6 +43,9 @@ export function middleware(req: NextRequest) {
     }
     return NextResponse.redirect(loginUrl);
   }
+
+  const rewrite = embedRewrite(req);
+  if (rewrite) return NextResponse.rewrite(rewrite);
 
   return NextResponse.next();
 }

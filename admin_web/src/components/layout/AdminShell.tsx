@@ -36,6 +36,7 @@ import { useTheme } from '@/app/theme';
 import { Badge } from '@/components/ui/badge';
 import { BrandLogo } from '@/components/ui/brand-logo';
 import { Button } from '@/components/ui/button';
+import { ThemeModeToggle } from '@/components/ui/ThemeModeToggle';
 import { Input } from '@/components/ui/input';
 import { LiquidNavIndicator } from '@/components/layout/LiquidNavIndicator';
 import { Modal } from '@/components/ui/modal';
@@ -101,7 +102,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     can,
     loading: orgLoading,
   } = useOrg();
-  const { resolved, setPreference } = useTheme();
+  const { resolved, preference, setPreference } = useTheme();
   const { toast } = useToast();
   const pathname = usePathname() || '/';
   const router = useRouter();
@@ -597,36 +598,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </button>
           ) : (
             <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-elevated)]/70 px-2.5 py-1.5">
-              <span className="text-[11px] font-medium text-[var(--text-muted)]">Appearance</span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  aria-label="Light mode"
-                  title="Light mode"
-                  onClick={() => setPreference('light')}
-                  className={cn(
-                    'flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors',
-                    !isDark
-                      ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
-                  )}
-                >
-                  <Sun className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Dark mode"
-                  title="Dark mode"
-                  onClick={() => setPreference('dark')}
-                  className={cn(
-                    'flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors',
-                    isDark
-                      ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
-                  )}
-                >
-                  <Moon className="h-3.5 w-3.5" />
-                </button>
+              <div className="flex w-full items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">Appearance</span>
+                <ThemeModeToggle value={preference} onChange={setPreference} />
               </div>
             </div>
           )}
@@ -675,14 +649,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               )}
             </nav>
             <div className="flex items-center justify-between border-t border-[var(--border-subtle)] p-3">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setPreference(isDark ? 'light' : 'dark')}
-              >
-                {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-                {isDark ? 'Light mode' : 'Dark mode'}
-              </Button>
+              <ThemeModeToggle value={preference} onChange={setPreference} />
               <Button
                 size="sm"
                 variant="ghost"

@@ -20,7 +20,7 @@ import type { DocAudience, DocScopeKind, PageDoc } from './types.ts';
 import { hashText, normalizeForKey } from './units.ts';
 
 /** Meeting sections only the team version shows (same as Flutter's ExportVersion.client). */
-export const TEAM_ONLY_MEETING_SECTIONS = ['keyPoints', 'objectives', 'tech', 'integrations', 'design', 'risks', 'dependencies', 'scope', 'transcript'] as const;
+export const TEAM_ONLY_MEETING_SECTIONS = ['keyPoints', 'objectives', 'tech', 'integrations', 'design', 'gaps', 'risks', 'dependencies', 'scope', 'transcript'] as const;
 
 /** Parses "• " / "- " lines into bullets and other lines into paragraphs (like blockHtml). */
 export function parseSectionText(text: string): Array<Omit<ContentBlock, 'aiKey'>> {

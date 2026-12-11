@@ -135,3 +135,21 @@ test('templates: content drops AI data; apply keeps content and takes the look; 
 
   for (const b of BUILT_IN_TEMPLATES) parsePageDoc({ ...target, ...b.build({ theme: target.theme, language: 'en', title: 'X', orgName: 'Acme' }, newId) });
 });
+
+test('printable document: self-contained HTML with fonts, resolved images, page numbers and a safe file name', async () => {
+  const { assetIdsOf, buildPrintableDocument, pdfFileName } = await import('./printable.ts');
+  const base = withHeaderFooter(doc(), { footerText: 'Acme', pageNumbers: true }, newId);
+  const img = { id: 'img1', type: 'image' as const, source: 'user' as const, x: 20, y: 200, w: 40, h: 30, fit: 'contain' as const, src: { kind: 'asset' as const, assetId: 'a1' } };
+  const img2 = { ...img, id: 'img2', src: { kind: 'asset' as const, assetId: 'a2' } };
+  const d: PageDoc = { ...base, theme: { ...base.theme, logo: { kind: 'asset', assetId: 'logo1' } }, pages: [{ ...base.pages[0]!, elements: [...base.pages[0]!.elements, img, img2] }] };
+  assert.deepEqual(assetIdsOf(d).sort(), ['a1', 'a2', 'logo1']);
+  const out = buildPrintableDocument(d, { fontUrls: { regular: 'data:font/ttf;base64,AAA', bold: 'data:font/ttf;base64,BBB' }, assetUrls: { a1: 'data:image/png;base64,iVBOR', logo1: 'https://storage.test/logo.png?sig=1' } });
+  assert.ok(out.html.includes("font-family:'BrieflyNoto'") && out.html.includes('data:font/ttf;base64,AAA'));
+  assert.ok(out.html.includes('data:image/png;base64,iVBOR'));
+  assert.ok(out.html.includes('Page 1 of 1') && !out.html.includes('{page}'));
+  assert.deepEqual(out.missingAssets, ['a2']);
+  assert.equal(out.pageCount, 1);
+  assert.equal(out.fileName, `${d.fileTitle || d.title}.pdf`);
+  assert.equal(pdfFileName('बैठक: नोट्स / v2?'), 'बैठक नोट्स v2.pdf');
+  assert.equal(pdfFileName('  ...  '), 'document.pdf');
+});

@@ -39,6 +39,10 @@ export interface PdfLabels {
   actions: string;
   openQuestions: string;
   nextSteps: string;
+  identifiedGaps: string;
+  suggestedImprovements: string;
+  clientQaRemarks: string;
+  followUpQuestions: string;
   risks: string;
   dependencies: string;
   scopeChanges: string;
@@ -117,6 +121,10 @@ const en: PdfLabels = {
   actions: 'Action items',
   openQuestions: 'Open questions',
   nextSteps: 'Next steps to confirm',
+  identifiedGaps: 'Identified gaps',
+  suggestedImprovements: 'Suggested improvements',
+  clientQaRemarks: 'Client Q&A and extra remarks',
+  followUpQuestions: 'Follow-up questions for client',
   risks: 'Risks',
   dependencies: 'Dependencies',
   scopeChanges: 'Scope changes',
@@ -190,6 +198,10 @@ const hi: PdfLabels = {
   actions: 'कार्य सूची',
   openQuestions: 'खुले प्रश्न',
   nextSteps: 'पुष्टि के लिए अगले कदम',
+  identifiedGaps: 'चिन्हित कमियाँ / अंतराल',
+  suggestedImprovements: 'सुझाए गए सुधार',
+  clientQaRemarks: 'क्लाइंट प्रश्नोत्तर और अतिरिक्त टिप्पणी',
+  followUpQuestions: 'क्लाइंट से पूछे जाने वाले प्रश्न',
   risks: 'जोखिम',
   dependencies: 'निर्भरताएँ',
   scopeChanges: 'स्कोप में बदलाव',
@@ -263,6 +275,10 @@ const hinglish: PdfLabels = {
   actions: 'Action items',
   openQuestions: 'Khule sawaal',
   nextSteps: 'Confirm karne ke agle kadam',
+  identifiedGaps: 'Chinhit gaps / kamiyan',
+  suggestedImprovements: 'Sujhaye gaye sudhaar',
+  clientQaRemarks: 'Client Q&A aur extra remarks',
+  followUpQuestions: 'Client se poochne wale sawaal',
   risks: 'Jokhim',
   dependencies: 'Nirbharta',
   scopeChanges: 'Scope mein badlav',

@@ -113,6 +113,8 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                 theme: AppTheme.light(),
                 darkTheme: AppTheme.dark(),
                 themeMode: themeMode,
+                themeAnimationDuration: const Duration(milliseconds: 420),
+                themeAnimationCurve: Curves.easeInOutCubic,
                 builder: (context, child) =>
                     AppSystemBars(child: child ?? const SizedBox.shrink()),
                 home: SetupRequiredScreen(error: widget.status.error),
@@ -132,6 +134,8 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                       theme: AppTheme.light(),
                       darkTheme: AppTheme.dark(),
                       themeMode: themeMode,
+                      themeAnimationDuration: const Duration(milliseconds: 420),
+                      themeAnimationCurve: Curves.easeInOutCubic,
                       routerConfig: router,
                       builder: (context, child) {
                         final app = AppSystemBars(

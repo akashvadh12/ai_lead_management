@@ -313,6 +313,31 @@ class MeetingRepository {
   Future<Map<String, dynamic>> retryProgress({required String orgId, required String meetingId}) =>
       _api.post('/organizations/$orgId/meetings/$meetingId/progress/retry', {});
 
+  /// Updates gaps, improvement suggestions, client follow-up Q&A answers/remarks, and PDF toggles.
+  Future<Map<String, dynamic>> updateInsights({
+    required String orgId,
+    required String meetingId,
+    required Map<String, dynamic> payload,
+  }) =>
+      _api.patch('/organizations/$orgId/meetings/$meetingId/insights', payload);
+
+  /// Runs AI gap, improvement, and client follow-up question discovery on an existing meeting.
+  Future<Map<String, dynamic>> generateInsights({
+    required String orgId,
+    required String meetingId,
+  }) =>
+      _api.post('/organizations/$orgId/meetings/$meetingId/insights/generate', {});
+
+  /// Base web origin for public links like `/qa/<token>`.
+  String get webOrigin => _api.baseUrl.replaceFirst(RegExp(r'/api/v1/?$'), '');
+
+  /// Creates or returns the shareable public Client Q&A link path (`/qa/<token>`).
+  Future<Map<String, dynamic>> createQaLink({
+    required String orgId,
+    required String meetingId,
+  }) =>
+      _api.post('/organizations/$orgId/meetings/$meetingId/qa-link', {});
+
   Future<Map<String, dynamic>> getJob({
     required String orgId,
     required String meetingId,

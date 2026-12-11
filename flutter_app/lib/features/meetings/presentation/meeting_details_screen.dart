@@ -30,6 +30,7 @@ import '../domain/meeting.dart';
 import 'meeting_cubits.dart';
 import 'widgets/long_meeting_progress.dart';
 import 'widgets/meeting_audio_player.dart';
+import 'widgets/meeting_insights_card.dart';
 import 'widgets/meeting_ui.dart';
 
 /// One meeting: AI insights and transcript, or its processing / failure
@@ -505,7 +506,18 @@ class _MeetingViewState extends State<_MeetingView> {
           MeetingInsightsView(
             analysis: m.analysis!,
             transcript: m.transcript ?? shown!,
-            header: _LinkCard(meeting: m, canEdit: canEdit, linking: _linking, onLink: _link),
+            header: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _LinkCard(meeting: m, canEdit: canEdit, linking: _linking, onLink: _link),
+                MeetingGapsQaCard(
+                  orgId: m.organizationId,
+                  meetingId: m.id,
+                  meetingTitle: m.title,
+                  initialInsights: m.analysis?.insights,
+                ),
+              ],
+            ),
             meta: [
               Formatters.dateTime(m.createdAt),
               m.source.label,

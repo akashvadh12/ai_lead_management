@@ -6,6 +6,7 @@ import '../../../shared/widgets/scroll_padding.dart';
 import '../../../app/app_config.dart';
 import '../../../app/app_stage.dart';
 import '../../../app/theme/app_tokens.dart';
+import '../../../app/theme/theme_mode_toggle.dart';
 import '../../../app/theme/theme_cubit.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/utils/validators.dart';
@@ -93,15 +94,10 @@ class ProfileScreen extends StatelessWidget {
               title: 'Appearance',
               children: [
                 Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: SegmentedButton<ThemeMode>(
-                    segments: const [
-                      ButtonSegment(value: ThemeMode.system, label: Text('System'), icon: Icon(Icons.brightness_auto_outlined)),
-                      ButtonSegment(value: ThemeMode.light, label: Text('Light'), icon: Icon(Icons.light_mode_outlined)),
-                      ButtonSegment(value: ThemeMode.dark, label: Text('Dark'), icon: Icon(Icons.dark_mode_outlined)),
-                    ],
-                    selected: {themeMode},
-                    onSelectionChanged: (s) => context.read<ThemeCubit>().setMode(s.first),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                  child: ThemeModeToggle(
+                    value: themeMode,
+                    onChanged: (mode) => context.read<ThemeCubit>().setMode(mode),
                   ),
                 ),
               ],

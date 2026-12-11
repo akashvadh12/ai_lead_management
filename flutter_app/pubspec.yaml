@@ -57,6 +57,7 @@ dependencies:
   firebase_data_connect: ^0.4.2
   country_code_picker: ^3.4.1
   cloud_firestore: ^7.2.0
+  webview_flutter: ^4.14.1
 
 dev_dependencies:
   flutter_test:

@@ -178,6 +178,47 @@ export async function resolveDocumentAsset(ctx: AuthContext, orgId: string, id: 
   return { redirect: (await createSignedDownloadUrlForPath(asset.storagePath, origin)).url };
 }
 
+let fontUrlCache: { regular: string; bold: string } | null = null;
+
+/** The bundled Noto font as data URLs, so printable HTML needs no further requests. */
+async function embeddedFontUrls(): Promise<{ regular: string; bold: string }> {
+  if (fontUrlCache) return fontUrlCache;
+  const { readFile } = await import('node:fs/promises');
+  const path = await import('node:path');
+  const dir = path.join(process.cwd(), 'public', 'fonts');
+  const read = async (name: string) => `data:font/ttf;base64,${(await readFile(path.join(dir, name))).toString('base64')}`;
+  fontUrlCache = { regular: await read('NotoSansDevanagari-Regular.subset.ttf'), bold: await read('NotoSansDevanagari-Bold.subset.ttf') };
+  return fontUrlCache;
+}
+
+/**
+ * Self-contained printable HTML of the saved document (documents.export): fonts inlined,
+ * uploaded images as data URLs (dev store) or short-lived signed URLs.
+ */
+export async function getPrintableDocument(ctx: AuthContext, orgId: string, id: string, origin: string) {
+  await requireOrgPermission(ctx, orgId, 'documents.export');
+  const row = await core().load(orgId, id);
+  const { safeParsePageDoc } = await import('../../lib/pdfdoc/types.ts');
+  const parsed = safeParsePageDoc(row.content);
+  if (!parsed.success) throw new (await import('../http/errors.ts')).ApiError(422, 'VALIDATION_ERROR', 'This document could not be read.');
+  const { assetIdsOf, buildPrintableDocument } = await import('../../lib/pdfdoc/printable.ts');
+  const assetUrls: Record<string, string> = {};
+  for (const assetId of assetIdsOf(parsed.data)) {
+    try {
+      const asset = await core().getAsset(orgId, id, assetId);
+      if (asset.data) assetUrls[assetId] = `data:${asset.contentType};base64,${asset.data}`;
+      else if (store().kind !== 'memory') {
+        const { createSignedDownloadUrlForPath } = await import('../storage/gcs.ts');
+        assetUrls[assetId] = (await createSignedDownloadUrlForPath(asset.storagePath, origin)).url;
+      }
+    } catch {
+      // Missing image: left out (reported in missingAssets).
+    }
+  }
+  const printable = buildPrintableDocument(parsed.data, { fontUrls: await embeddedFontUrls(), assetUrls });
+  return { ...printable, id: row.id, revision: row.revision, updatedAt: row.updatedAt, audience: row.audience, language: row.language };
+}
+
 /** Dev store only: receives the uploaded bytes. */
 export async function putDocumentAssetContent(ctx: AuthContext, orgId: string, id: string, assetId: string, bytes: Buffer) {
   await requireOrgPermission(ctx, orgId, 'documents.edit');

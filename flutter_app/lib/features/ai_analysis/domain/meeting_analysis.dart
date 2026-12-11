@@ -158,6 +158,7 @@ class MeetingAnalysis extends Equatable {
     this.decisions = const [],
     this.actionItems = const [],
     this.pendingQuestions = const [],
+    this.insights,
     this.risks = const [],
     this.dependencies = const [],
     this.scopeChanges = const [],
@@ -183,6 +184,7 @@ class MeetingAnalysis extends Equatable {
         decisions: readStringList(m['decisions']),
         actionItems: readMapList(m['actionItems']).map(ActionItem.fromMap).where((a) => a.task.isNotEmpty).toList(),
         pendingQuestions: readStringList(m['pendingQuestions']),
+        insights: m['insights'] is Map ? Map<String, dynamic>.from(m['insights'] as Map) : null,
         risks: readStringList(m['risks']),
         dependencies: readStringList(m['dependencies']),
         scopeChanges: readStringList(m['scopeChanges']),
@@ -204,6 +206,7 @@ class MeetingAnalysis extends Equatable {
   final List<String> decisions;
   final List<ActionItem> actionItems;
   final List<String> pendingQuestions;
+  final Map<String, dynamic>? insights;
   final List<String> risks;
   final List<String> dependencies;
   final List<String> scopeChanges;
@@ -227,6 +230,7 @@ class MeetingAnalysis extends Equatable {
         'decisions': decisions,
         'actionItems': [for (final a in actionItems) a.toMap()],
         'pendingQuestions': pendingQuestions,
+        if (insights != null) 'insights': insights,
         'risks': risks,
         'dependencies': dependencies,
         'scopeChanges': scopeChanges,

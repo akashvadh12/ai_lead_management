@@ -17,12 +17,15 @@ export function PagesPanel({
   dispatch,
   readOnly,
   resolveAsset,
+  touch = false,
 }: {
   doc: PageDoc;
   pageIndex: number;
   dispatch: (a: EditorAction) => void;
   readOnly: boolean;
   resolveAsset: (assetId: string) => string | undefined;
+  /** Coarse pointer: page actions always visible with larger hit targets (HTML drag-and-drop doesn't work on touch). */
+  touch?: boolean;
 }) {
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
@@ -47,7 +50,7 @@ export function PagesPanel({
         {doc.pages.map((page, i) => (
           <li
             key={page.id}
-            draggable={!readOnly}
+            draggable={!readOnly && !touch}
             onDragStart={(e) => {
               setDragFrom(i);
               e.dataTransfer.effectAllowed = 'move';
@@ -89,7 +92,7 @@ export function PagesPanel({
             <div className="mt-1 flex items-center justify-between px-1 text-[11px] text-[var(--text-muted)]">
               <span className="font-medium">{i + 1}</span>
               {!readOnly && (
-                <span className="flex gap-0.5 opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100">
+                <span className={cn('flex gap-0.5 transition', touch ? 'opacity-100 [&>button]:p-1.5' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100')}>
                   <button type="button" title="Move up" aria-label={`Move page ${i + 1} up`} disabled={i === 0} className="rounded p-0.5 hover:bg-[var(--bg-elevated)] disabled:opacity-30" onClick={() => dispatch({ type: 'movePage', from: i, to: i - 1 })}>
                     <ChevronUp className="h-3.5 w-3.5" />
                   </button>

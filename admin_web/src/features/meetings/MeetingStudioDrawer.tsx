@@ -27,6 +27,7 @@ import { isRealtimeConnected, notifySql, subscribeSql } from '@/lib/sqlSync';
 import { EditPdfButton } from '@/features/documents/EditPdfButton';
 import { openMeetingPdfDocument } from '@/features/documents/openers';
 import { LongMeetingProgress } from './LongMeetingProgress';
+import { MeetingInsightsPanel } from './MeetingInsightsPanel';
 
 export interface MeetingDetailModel {
   id: string;
@@ -616,6 +617,16 @@ export function MeetingStudioDrawer({
                       </ul>
                     </div>
                   )}
+
+                  <MeetingInsightsPanel
+                    orgId={activeMeeting.organizationId}
+                    meetingId={activeMeeting.id}
+                    analysis={analysis}
+                    onUpdated={() => {
+                      notifySql('meetings', 'analyses');
+                      onChanged?.();
+                    }}
+                  />
                 </>
               )}
             </div>

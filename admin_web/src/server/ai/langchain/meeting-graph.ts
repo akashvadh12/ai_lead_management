@@ -16,6 +16,7 @@ import type { MeetingAnalysisData, TranscriptData } from '../../../lib/ai/types.
 import type { AudioPreFlightDecision } from '../gemini/decisions-core.ts';
 import { resolveLanguagePlan } from '../../services/meeting-pipeline.ts';
 import { invokeLangChainJson } from './model-runner.ts';
+import { generateMeetingInsights } from './insights-generator.ts';
 import { advanceStage, completeStageRun, failStageRun } from './stage-tracker.ts';
 
 const VerifiedAnalysisPatchSchema = z.object({
@@ -65,6 +66,11 @@ export interface MeetingGraphDeps {
     transcript: TranscriptData,
     draft: MeetingAnalysisData,
   ) => Promise<MeetingAnalysisData>;
+  /** Optional custom gap/improvement discoverer (used in tests or to override default). */
+  discoverGaps?: (
+    transcript: TranscriptData,
+    analysis: MeetingAnalysisData,
+  ) => Promise<MeetingAnalysisData['insights']>;
   saveStage1: (payload: {
     primaryLanguage: CanonicalMeetingLanguage;
     transcript: TranscriptData;
@@ -233,7 +239,7 @@ export async function runMeetingLangGraph(deps: MeetingGraphDeps): Promise<{
         detail: itemCount
           ? `Cross-checking ${itemCount} decisions & action items against the transcript`
           : 'Verifying summary and speaker attribution against the transcript',
-        nextUp: 'Save verified meeting report',
+        nextUp: 'Scan for gaps, improvements & client follow-up questions',
       });
       try {
         const refined = deps.verifyAnalysis
@@ -250,11 +256,37 @@ export async function runMeetingLangGraph(deps: MeetingGraphDeps): Promise<{
         return { verified: false };
       }
     })
+    .addNode('discover_gaps', async (state) => {
+      if (!state.transcript || !state.analysis) return {};
+      advanceStage({
+        pipeline: 'meeting',
+        entityId: deps.meetingId,
+        stageId: 'discover_gaps',
+        headline: 'Finding gaps, improvements & client follow-up questions',
+        detail: 'Scanning transcript & requirements for blind spots and value-add suggestions',
+        nextUp: 'Save verified meeting report',
+      });
+      try {
+        const insights = deps.discoverGaps
+          ? await deps.discoverGaps(state.transcript, state.analysis)
+          : await generateMeetingInsights({
+              transcript: state.transcript,
+              analysis: state.analysis,
+              keys: deps.geminiKeys ?? [],
+              model: deps.model,
+            });
+        return {
+          analysis: insights ? { ...state.analysis, insights } : state.analysis,
+        };
+      } catch {
+        return {};
+      }
+    })
     .addNode('persist', async (state) => {
       const skipped = !state.hasSpeech
-        ? ['transcribe', 'extract_insights', 'verify_and_refine']
+        ? ['transcribe', 'extract_insights', 'verify_and_refine', 'discover_gaps']
         : !deps.shouldAnalyze
-          ? ['extract_insights', 'verify_and_refine']
+          ? ['extract_insights', 'verify_and_refine', 'discover_gaps']
           : [];
       advanceStage({
         pipeline: 'meeting',
@@ -277,7 +309,8 @@ export async function runMeetingLangGraph(deps: MeetingGraphDeps): Promise<{
     .addConditionalEdges('preflight', (state) => (state.hasSpeech ? 'transcribe' : 'persist'))
     .addConditionalEdges('transcribe', () => (deps.shouldAnalyze ? 'extract_insights' : 'persist'))
     .addEdge('extract_insights', 'verify_and_refine')
-    .addEdge('verify_and_refine', 'persist')
+    .addEdge('verify_and_refine', 'discover_gaps')
+    .addEdge('discover_gaps', 'persist')
     .addEdge('persist', END)
     .compile();
 

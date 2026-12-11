@@ -10,6 +10,9 @@ import {
 } from './stage-tracker.ts';
 import { runMeetingLangGraph } from './meeting-graph.ts';
 import { runPlanVerifyLangGraph } from './plan-graph.ts';
+import { normalizeMeetingInsights } from './insights-generator.ts';
+import { buildMeetingPdfSections } from '../../../lib/pdf/meeting.ts';
+import { pdfLabels } from '../../../lib/pdf/labels.ts';
 import type { ProjectPlanData } from '../../../lib/plans/types.ts';
 
 test('stage-tracker tracks start, advance, complete, and fail transitions', () => {
@@ -181,4 +184,89 @@ test('runPlanVerifyLangGraph verifies and persists refined project plan', async 
   const stage = getStageRun('plan', id);
   assert.equal(stage?.active, false);
   clearStageRun('plan', id);
+});
+
+test('normalizeMeetingInsights normalizes gaps, improvements, Q&A and PDF toggles', () => {
+  const ins = normalizeMeetingInsights({
+    gaps: [{ title: 'Missing auth scope', detail: 'SSO vs email not confirmed', severity: 'high' }],
+    improvements: [{ title: 'Add offline mode', detail: 'Cache recordings locally', impact: 'Zero data loss' }],
+    followUpQuestions: [
+      { question: 'Which SSO provider do you use?', answer: 'Google Workspace', answeredBy: 'client' },
+      { question: 'Target launch week?' },
+    ],
+    clientExtraRemarks: 'Prefer dark mode by default.',
+  });
+
+  assert.equal(ins.gaps.length, 1);
+  assert.equal(ins.gaps[0].severity, 'high');
+  assert.equal(ins.improvements.length, 1);
+  assert.equal(ins.followUpQuestions.length, 2);
+  assert.equal(ins.pdfOptions.includeGaps, true);
+  assert.equal(ins.pdfOptions.includeAnsweredQa, true);
+});
+
+test('buildMeetingPdfSections renders and toggles gaps, improvements, client Q&A and extra remarks', () => {
+  const labels = pdfLabels('en');
+  const tr = (_k: string, s: string) => s;
+  const baseInsights = {
+    gaps: [{ id: 'g1', title: 'Missing SLA', detail: 'Uptime SLA undefined', severity: 'high', includeInPdf: true }],
+    improvements: [{ id: 'i1', title: 'Live status bar', detail: 'Show AI stages', impact: 'Higher trust', includeInPdf: true }],
+    followUpQuestions: [
+      { id: 'q1', question: 'Need Hindi PDF?', answer: 'Yes please', remarks: 'Devanagari font', includeInPdf: true },
+      { id: 'q2', question: 'Budget cap?', answer: '', includeInPdf: true },
+    ],
+    clientExtraRemarks: 'Please add executive cover page.',
+  };
+
+  const allOn = buildMeetingPdfSections(
+    {
+      analysis: {
+        summary: 'Kickoff call',
+        insights: {
+          ...baseInsights,
+          pdfOptions: {
+            includeGaps: true,
+            includeImprovements: true,
+            includeAnsweredQa: true,
+            includeUnansweredQuestions: true,
+          },
+        },
+      },
+    },
+    labels,
+    'en',
+    tr,
+  );
+  const idsOn = allOn.map((s) => s.id);
+  assert.ok(idsOn.includes('gaps'));
+  assert.ok(idsOn.includes('improvements'));
+  assert.ok(idsOn.includes('clientQa'));
+  assert.ok(idsOn.includes('followUpQuestions'));
+  assert.ok(allOn.find((s) => s.id === 'clientQa')?.text.includes('Yes please'));
+  assert.ok(allOn.find((s) => s.id === 'clientQa')?.text.includes('executive cover page'));
+
+  const selective = buildMeetingPdfSections(
+    {
+      analysis: {
+        summary: 'Kickoff call',
+        insights: {
+          ...baseInsights,
+          pdfOptions: {
+            includeGaps: false,
+            includeImprovements: false,
+            includeAnsweredQa: true,
+            includeUnansweredQuestions: false,
+          },
+        },
+      },
+    },
+    labels,
+    'en',
+    tr,
+  );
+  const idsSelective = selective.map((s) => s.id);
+  assert.ok(!idsSelective.includes('gaps'));
+  assert.ok(!idsSelective.includes('improvements'));
+  assert.ok(idsSelective.includes('clientQa'));
+  assert.ok(!idsSelective.includes('followUpQuestions'));
 });

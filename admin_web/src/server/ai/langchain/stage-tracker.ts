@@ -39,6 +39,7 @@ export const MEETING_PIPELINE_STAGES: ReadonlyArray<{ id: string; label: string 
   { id: 'transcribe', label: 'Transcribe' },
   { id: 'extract_insights', label: 'Analyze' },
   { id: 'verify_and_refine', label: 'Verify' },
+  { id: 'discover_gaps', label: 'Gaps & Ideas' },
   { id: 'persist', label: 'Save' },
 ];
 

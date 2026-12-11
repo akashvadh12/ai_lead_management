@@ -21,6 +21,18 @@ export interface MeetingPdfAnalysis {
   risks?: unknown;
   dependencies?: unknown;
   scopeChanges?: unknown;
+  insights?: {
+    gaps?: unknown;
+    improvements?: unknown;
+    followUpQuestions?: unknown;
+    clientExtraRemarks?: string;
+    pdfOptions?: {
+      includeGaps?: boolean;
+      includeImprovements?: boolean;
+      includeUnansweredQuestions?: boolean;
+      includeAnsweredQa?: boolean;
+    };
+  } | null;
   /** Stable list item ids (lib/ai/item-ids.ts). */
   itemIds?: Partial<Record<string, string[]>>;
 }
@@ -87,6 +99,70 @@ export function buildMeetingPdfSections(
     if (parts) timeline.push(`${labels.budget}: ${parts}`);
   }
 
+  const ins = a.insights ?? null;
+  const pdfOpts = {
+    includeGaps: ins?.pdfOptions?.includeGaps !== false,
+    includeImprovements: ins?.pdfOptions?.includeImprovements !== false,
+    includeUnansweredQuestions: ins?.pdfOptions?.includeUnansweredQuestions !== false,
+    includeAnsweredQa: ins?.pdfOptions?.includeAnsweredQa !== false,
+  };
+
+  const gapLines =
+    ins && pdfOpts.includeGaps
+      ? records(ins.gaps)
+          .filter((g) => g.includeInPdf !== false)
+          .map((g, i) => {
+            const title = tr(`ins.gap.${i}.t`, String(g.title ?? '').trim());
+            const detail = tr(`ins.gap.${i}.d`, String(g.detail ?? '').trim());
+            const sev = String(g.severity ?? '').trim();
+            return `${title}${detail ? ` — ${detail}` : ''}${sev ? ` (${enumLabel(sev, labels)})` : ''}`;
+          })
+          .filter(Boolean)
+      : [];
+
+  const improvementLines =
+    ins && pdfOpts.includeImprovements
+      ? records(ins.improvements)
+          .filter((x) => x.includeInPdf !== false)
+          .map((x, i) => {
+            const title = tr(`ins.imp.${i}.t`, String(x.title ?? '').trim());
+            const detail = tr(`ins.imp.${i}.d`, String(x.detail ?? '').trim());
+            const impact = tr(`ins.imp.${i}.i`, String(x.impact ?? '').trim());
+            return `${title}${detail ? ` — ${detail}` : ''}${impact ? ` [${impact}]` : ''}`;
+          })
+          .filter(Boolean)
+      : [];
+
+  const allQuestions = ins ? records(ins.followUpQuestions).filter((q) => q.includeInPdf !== false) : [];
+  const answeredQaLines =
+    ins && pdfOpts.includeAnsweredQa
+      ? allQuestions
+          .filter((q) => String(q.answer ?? '').trim().length > 0)
+          .map((q, i) => {
+            const question = tr(`ins.qa.${i}.q`, String(q.question ?? '').trim());
+            const answer = tr(`ins.qa.${i}.a`, String(q.answer ?? '').trim());
+            const remarks = tr(`ins.qa.${i}.r`, String(q.remarks ?? '').trim());
+            return `Q: ${question}\nA: ${answer}${remarks ? ` (Remarks: ${remarks})` : ''}`;
+          })
+      : [];
+  const extraRemarks =
+    ins && pdfOpts.includeAnsweredQa ? String(ins.clientExtraRemarks ?? '').trim() : '';
+  if (extraRemarks) {
+    answeredQaLines.push(`Extra remarks: ${tr('ins.extraRemarks', extraRemarks)}`);
+  }
+
+  const unansweredQuestionLines =
+    ins && pdfOpts.includeUnansweredQuestions
+      ? allQuestions
+          .filter((q) => String(q.answer ?? '').trim().length === 0)
+          .map((q, i) => {
+            const question = tr(`ins.uq.${i}.q`, String(q.question ?? '').trim());
+            const reason = tr(`ins.uq.${i}.r`, String(q.reason ?? '').trim());
+            return `${question}${reason ? ` — ${reason}` : ''}`;
+          })
+          .filter(Boolean)
+      : [];
+
   const transcriptLang = input.transcriptLanguage ?? docLanguage;
   const sections: PdfSection[] = [
     { id: 'summary', title: labels.summary, text: tr('summary', String(a.summary ?? input.summary ?? '').trim()) },
@@ -101,6 +177,10 @@ export function buildMeetingPdfSections(
     { id: 'timeline', title: labels.timelineBudget, text: bullets(timeline) },
     { id: 'actions', title: labels.actions, text: bullets(actions) },
     { id: 'questions', title: labels.openQuestions, text: bullets(list('q', a.pendingQuestions)) },
+    { id: 'gaps', title: labels.identifiedGaps, text: bullets(gapLines) },
+    { id: 'improvements', title: labels.suggestedImprovements, text: bullets(improvementLines) },
+    { id: 'clientQa', title: labels.clientQaRemarks, text: bullets(answeredQaLines) },
+    { id: 'followUpQuestions', title: labels.followUpQuestions, text: bullets(unansweredQuestionLines) },
     { id: 'risks', title: labels.risks, text: bullets(list('risk', a.risks)) },
     { id: 'dependencies', title: labels.dependencies, text: bullets(list('dep', a.dependencies)) },
     { id: 'scope', title: labels.scopeChanges, text: bullets(list('scope', a.scopeChanges)) },
