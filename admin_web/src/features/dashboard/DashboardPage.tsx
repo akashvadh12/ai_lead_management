@@ -117,10 +117,13 @@ export function DashboardPage() {
   const [dragging, setDragging] = useState<WidgetId | null>(null);
   const [selectedWidget, setSelectedWidget] = useState<WidgetId | null>(null);
 
-  useEffect(() => setLayout(readLayout()), []);
+  // Persist only after the saved layout was read, otherwise the defaults overwrite it (React Strict Mode runs effects twice in dev).
+  const [layoutLoaded, setLayoutLoaded] = useState(false);
+  useEffect(() => { setLayout(readLayout()); setLayoutLoaded(true); }, []);
   useEffect(() => {
+    if (!layoutLoaded) return;
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(layout)); } catch { /* storage may be unavailable */ }
-  }, [layout]);
+  }, [layout, layoutLoaded]);
 
   const loadDashboard = useCallback(async (silent = false) => {
     if (!activeOrgId) { setData(null); setAllSessions([]); setPlans([]); setLoading(false); return; }

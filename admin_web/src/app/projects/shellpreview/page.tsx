@@ -3,12 +3,15 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
+import { OldDashboardPage } from './OldDashboard';
 import { AdminShell } from '@/components/layout/AdminShell';
 import { AuthContext, type AuthContextValue } from '@/features/auth/useAuth';
 import { OrgContext, type OrgContextValue } from '@/features/organizations/useOrg';
 
 export default function Page() {
   const [loading, setLoading] = useState(true);
+  const [old, setOld] = useState<boolean | null>(null);
+  useEffect(() => { setOld(window.location.search.includes('old=1')); }, []);
   useEffect(() => { const t = setTimeout(() => setLoading(false), 900); return () => clearTimeout(t); }, []);
   const auth = useMemo(() => ({
     user: { displayName: 'Dewashish Hatekar', email: 'd@example.com', uid: 'u1' } as unknown as AuthContextValue['user'],
@@ -23,7 +26,7 @@ export default function Page() {
   }) as OrgContextValue, []);
   return (
     <AuthContext.Provider value={auth}><OrgContext.Provider value={org}>
-      <AdminShell><DashboardPage /></AdminShell>
+      <AdminShell>{old === null ? null : old ? <OldDashboardPage /> : <DashboardPage />}</AdminShell>
     </OrgContext.Provider></AuthContext.Provider>
   );
 }

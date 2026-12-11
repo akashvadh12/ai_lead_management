@@ -117,7 +117,6 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
   const [keyboardId, setKeyboardId] = useState<Id | null>(null);
   /** DOM order is frozen while a card is held, so moving cards never re-parents (and blurs) the focused grip. */
   const [domOrder, setDomOrder] = useState<Id[] | null>(null);
-  const [refocusId, setRefocusId] = useState<Id | null>(null);
 
   const order = previewOrder ?? ids;
   const columns = width >= TWO_COLUMN_MIN_WIDTH ? 2 : 1;
@@ -263,7 +262,7 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
     // Batched with the parent's order update, so the cards do not flicker between the two.
     setPreviewOrder(null);
     setDomOrder(null);
-    if (drag.pointerId === -1) setRefocusId(drag.id);
+    if (drag.pointerId === -1) requestAnimationFrame(() => itemRefs.current.get(drag.id)?.querySelector<HTMLElement>('[data-grip]')?.focus({ preventScroll: true }));
   }, [getLabel]);
 
   const beginDrag = useCallback((id: Id, pointerId: number, clientX: number, clientY: number) => {
@@ -349,8 +348,11 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     window.addEventListener('touchmove', onTouchMove, { passive: false });
+    const onContextMenu = (event: Event) => { if (dragRef.current || pressRef.current?.touch) event.preventDefault(); };
+    window.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('keydown', onKey);
     return () => {
+      window.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
@@ -426,12 +428,6 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
   }, [keyboardId, finishDrag]);
 
   useEffect(() => {
-    if (!refocusId) return;
-    itemRefs.current.get(refocusId)?.querySelector<HTMLElement>('[data-grip]')?.focus({ preventScroll: true });
-    setRefocusId(null);
-  }, [refocusId]);
-
-  useEffect(() => {
     if (!keyboardId) return;
     itemRefs.current.get(keyboardId)?.scrollIntoView({ block: 'nearest', behavior: reducedMotion ? 'auto' : 'smooth' });
   }, [keyboardId, previewOrder, reducedMotion]);
@@ -443,6 +439,20 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
     <div ref={containerRef} className="relative w-full" style={{ height: width ? height : undefined, transition: animate ? 'height 260ms cubic-bezier(0.22, 1, 0.36, 1)' : undefined }}>
       <p id={descriptionId} className="sr-only">Press Space or Enter to pick up this widget, use the arrow keys to move it, then Space or Enter to drop it. Escape cancels.</p>
       <div aria-live="assertive" className="sr-only">{announcement}</div>
+      {(activeId || keyboardId) && (() => {
+        const heldSlot = slots.get((activeId ?? keyboardId) as Id);
+        if (!heldSlot) return null;
+        return (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute top-0 left-0 rounded-2xl border-2 border-dashed border-blue-400/60 bg-blue-500/5"
+            style={{
+              width: heldSlot.w, height: heldSlot.h, transform: `translate3d(${heldSlot.x}px, ${heldSlot.y}px, 0)`,
+              transition: animate ? 'transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1), width 300ms cubic-bezier(0.2, 0.8, 0.2, 1), height 300ms cubic-bezier(0.2, 0.8, 0.2, 1)' : undefined,
+            }}
+          />
+        );
+      })()}
       {(domOrder ?? ids).map((id) => {
         const slot = slots.get(id);
         const lifted = activeId === id && pointerPos != null;
@@ -473,7 +483,6 @@ export function DashboardGrid<Id extends string>({ ids, isWide, customizing, onR
             onPointerDown={onItemPointerDown(id, false)}
             onClick={(event) => onItemClick?.(id, event)}
             onDragStart={(event) => { if (customizing) event.preventDefault(); }}
-            onContextMenu={(event) => { if (customizing && (lifted || pressRef.current?.touch)) event.preventDefault(); }}
             style={style}
             className={cn(
               'min-w-0 rounded-2xl',
