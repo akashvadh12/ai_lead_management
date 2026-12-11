@@ -106,6 +106,26 @@ List<ExportSection> buildExportSections(
   ];
 }
 
+/// Title, subtitle and footer of the meeting PDF, written in [language].
+({String title, String subtitle, String footer}) meetingPdfHeader(
+  Meeting meeting,
+  ExportVersion version,
+  String brandName,
+  MeetingLanguage language,
+) {
+  final labels = PdfLabels.of(language);
+  final subtitle = [
+    Formatters.date(meeting.createdAt),
+    if (meeting.link.projectName.isNotEmpty) meeting.link.projectName,
+    if (meeting.link.leadName.isNotEmpty) meeting.link.leadName,
+  ].join(' · ');
+  return (
+    title: meeting.title,
+    subtitle: subtitle,
+    footer: '${version == ExportVersion.client ? labels.preparedForClient : labels.internalTeam} · $brandName',
+  );
+}
+
 /// The document handed to the platform PDF renderer, written in [language].
 /// Only enabled sections with text are included.
 String buildExportHtml({
@@ -117,17 +137,12 @@ String buildExportHtml({
   String? logoBase64Png,
   PdfFonts? fonts,
 }) {
-  final labels = PdfLabels.of(language);
-  final subtitle = [
-    Formatters.date(meeting.createdAt),
-    if (meeting.link.projectName.isNotEmpty) meeting.link.projectName,
-    if (meeting.link.leadName.isNotEmpty) meeting.link.leadName,
-  ].join(' · ');
+  final head = meetingPdfHeader(meeting, version, brandName, language);
   return buildDocumentHtml(
-    title: meeting.title,
-    subtitle: subtitle,
+    title: head.title,
+    subtitle: head.subtitle,
     brandName: brandName,
-    footer: '${version == ExportVersion.client ? labels.preparedForClient : labels.internalTeam} · $brandName',
+    footer: head.footer,
     langTag: pdfLangTag(language),
     sections: sections,
     logoBase64Png: logoBase64Png,

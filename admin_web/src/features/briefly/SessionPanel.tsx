@@ -26,7 +26,6 @@ import { useOrg } from '@/features/organizations/useOrg';
 import { apiDelete } from '@/lib/api/client';
 import { brieflyApi, type SessionRecord } from '@/lib/briefly/api';
 import { formatDate, formatDuration } from '@/lib/formatters';
-import { openPdfWindow } from '@/lib/pdf/client';
 import { printMeetingPdf } from '@/lib/pdf/actions';
 import { DOC_LANGUAGES, type DocLanguage } from '@/lib/pdf/labels';
 import { isRealtimeConnected, notifySql, subscribeSql } from '@/lib/sqlSync';
@@ -302,15 +301,9 @@ export function SessionPanel({
   }
 
   async function printPdfReport() {
-    const win = openPdfWindow('Preparing PDF…');
-    if (!win) {
-      toast('Pop-up blocked. Allow pop-ups for this site to print or save as PDF.', 'error');
-      return;
-    }
     setPdfBusy(true);
     try {
       await printMeetingPdf({
-        win,
         language: pdfLang,
         title: session.title,
         subtitle: [session.projectName, formatDate(session.createdAt)].filter(Boolean).join(' · '),
@@ -320,7 +313,6 @@ export function SessionPanel({
         transcripts: session.transcripts,
       });
     } catch (err) {
-      win.close();
       toast(err instanceof Error ? err.message : 'Could not prepare the PDF.', 'error');
     } finally {
       setPdfBusy(false);

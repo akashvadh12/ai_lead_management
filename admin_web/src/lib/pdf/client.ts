@@ -1,6 +1,6 @@
 'use client';
 
-/** Browser helpers: translate PDF text through the API and print it in a new window. */
+/** Browser helpers: translate PDF text through the API and print it through a hidden frame. */
 
 import { apiPost } from '@/lib/api/client';
 import { buildPdfDocumentHtml, pdfFontCss, type PdfDocumentInput, type PdfSection } from './document.ts';
@@ -41,29 +41,75 @@ export function browserFontCss(): string {
   return pdfFontCss(`${origin}/fonts/NotoSansDevanagari-Regular.subset.ttf`, `${origin}/fonts/NotoSansDevanagari-Bold.subset.ttf`);
 }
 
-/** Opens the print window right away (inside the click handler) so pop-up blockers allow it. */
-export function openPdfWindow(message: string): Window | null {
-  const win = window.open('', '_blank', 'width=900,height=700');
-  if (win) {
-    win.document.write(`<!doctype html><meta charset="utf-8"><body style="font-family:sans-serif;padding:32px;color:#374151">${message}</body>`);
-  }
-  return win;
-}
-
 const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
-/** Writes the document into [win], waits for the fonts (so Hindi is shaped correctly) and opens the print dialog. */
-export async function printInWindow(win: Window, input: Omit<PdfDocumentInput, 'fontCss'>): Promise<void> {
-  const html = buildPdfDocumentHtml({ ...input, fontCss: browserFontCss() });
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  await sleep(60);
+/**
+ * Runs [work] and settles when it finishes or after [timeoutMs], so the caller's loading state
+ * always ends. No pop-up window is involved: the browser's own print dialog shows the PDF.
+ */
+export async function runPdfJob(work: () => Promise<void>, timeoutMs = 120_000): Promise<void> {
+  let timeout = 0;
+  const timedOut = new Promise<'timeout'>((resolve) => {
+    timeout = window.setTimeout(() => resolve('timeout'), timeoutMs);
+  });
   try {
-    await Promise.race([win.document.fonts.ready, sleep(5000)]);
+    const result = await Promise.race([work().then(() => 'done' as const), timedOut]);
+    if (result === 'timeout') throw new Error('Preparing the PDF took too long. Please try again.');
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+/**
+ * Renders the document into a hidden iframe on the current page and opens the browser's print
+ * dialog (which has the PDF preview / Save as PDF). Resolves as soon as print is triggered, so the
+ * caller's spinner ends; the iframe is removed after printing (with a fallback timeout).
+ */
+export async function printHtmlInFrame(input: Omit<PdfDocumentInput, 'fontCss'>): Promise<void> {
+  const html = buildPdfDocumentHtml({ ...input, fontCss: browserFontCss() });
+  const fileTitle = input.fileTitle || input.title;
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.tabIndex = -1;
+  frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;opacity:0;pointer-events:none';
+  document.body.appendChild(frame);
+  const win = frame.contentWindow;
+  const doc = win?.document;
+  if (!win || !doc) {
+    frame.remove();
+    throw new Error('Could not prepare the PDF.');
+  }
+  doc.open();
+  doc.write(html);
+  doc.close();
+  doc.title = fileTitle;
+
+  // Chrome names "Save as PDF" after the top-level page title, so borrow it while printing.
+  const previousTitle = document.title;
+  document.title = fileTitle;
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    document.title = previousTitle;
+    frame.remove();
+  };
+  win.addEventListener('afterprint', () => window.setTimeout(cleanup, 500));
+
+  try {
+    await sleep(60);
+    await Promise.race([doc.fonts.ready, sleep(5000)]);
   } catch {
     // Fonts API missing: print with whatever is loaded.
   }
-  win.focus();
-  win.print();
+  window.setTimeout(cleanup, 10 * 60_000);
+  // Do not await print(): it can block until the dialog closes.
+  window.setTimeout(() => {
+    try {
+      win.focus();
+      win.print();
+    } catch {
+      cleanup();
+    }
+  }, 0);
 }

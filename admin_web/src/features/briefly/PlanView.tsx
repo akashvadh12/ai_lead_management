@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { printPlanPdf } from '@/lib/pdf/actions';
-import { openPdfWindow } from '@/lib/pdf/client';
 import { DOC_LANGUAGES, normalizeDocLanguage, type DocLanguage } from '@/lib/pdf/labels';
 import { planStats, type ProjectPlanRecord } from '@/lib/plans/types';
 import { cn } from '@/lib/utils';
@@ -44,16 +43,10 @@ export function PlanView({
   const s = planStats(data);
 
   async function exportPdf() {
-    const win = openPdfWindow('Preparing PDF…');
-    if (!win) {
-      toast('Pop-up blocked. Allow pop-ups for this site to print or save as PDF.', 'error');
-      return;
-    }
     setPdfBusy(true);
     try {
-      await printPlanPdf({ win, language: pdfLang, plan, projectName });
+      await printPlanPdf({ language: pdfLang, plan, projectName });
     } catch (err) {
-      win.close();
       toast(err instanceof Error ? err.message : 'Could not prepare the PDF.', 'error');
     } finally {
       setPdfBusy(false);

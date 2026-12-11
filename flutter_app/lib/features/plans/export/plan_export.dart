@@ -136,6 +136,18 @@ List<ExportSection> buildPlanExportSections(ProjectPlan plan, MeetingLanguage la
   ];
 }
 
+/// Title, subtitle and footer of the plan PDF, written in [language].
+({String title, String subtitle, String footer}) planPdfHeader(ProjectPlan plan, String brandName, MeetingLanguage language) {
+  final labels = PdfLabels.of(language);
+  final subtitle = [
+    '${labels.version} ${plan.version}',
+    if (plan.projectName.isNotEmpty) plan.projectName,
+    if (plan.createdAt != null) Formatters.date(plan.createdAt!),
+    labels.enumValue(plan.status),
+  ].join(' · ');
+  return (title: plan.title.isEmpty ? labels.plan : plan.title, subtitle: subtitle, footer: '${labels.plan} · $brandName');
+}
+
 /// The plan document for the platform PDF renderer, written in [language].
 String buildPlanExportHtml({
   required ProjectPlan plan,
@@ -145,18 +157,12 @@ String buildPlanExportHtml({
   String? logoBase64Png,
   PdfFonts? fonts,
 }) {
-  final labels = PdfLabels.of(language);
-  final subtitle = [
-    '${labels.version} ${plan.version}',
-    if (plan.projectName.isNotEmpty) plan.projectName,
-    if (plan.createdAt != null) Formatters.date(plan.createdAt!),
-    labels.enumValue(plan.status),
-  ].join(' · ');
+  final head = planPdfHeader(plan, brandName, language);
   return buildDocumentHtml(
-    title: plan.title.isEmpty ? labels.plan : plan.title,
-    subtitle: subtitle,
+    title: head.title,
+    subtitle: head.subtitle,
     brandName: brandName,
-    footer: '${labels.plan} · $brandName',
+    footer: head.footer,
     langTag: pdfLangTag(language),
     sections: sections,
     logoBase64Png: logoBase64Png,

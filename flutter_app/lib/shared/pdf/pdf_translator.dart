@@ -4,13 +4,15 @@ import '../../features/ai_analysis/domain/ai_analysis_record.dart';
 import 'pdf_labels.dart';
 
 /// Translates the free text of a PDF through the server (Gemini, JSON mode)
-/// and remembers the results for this session, so switching between the
+/// and remembers the results for this app session, so switching between the
 /// client and team version or exporting again does not translate twice.
 class PdfTranslator {
   PdfTranslator(this._ai);
 
   final AiService _ai;
-  final Map<MeetingLanguage, Map<String, String>> _cache = {};
+  /// Shared by every export screen, so reopening a document in a language already
+  /// translated is instant.
+  static final Map<MeetingLanguage, Map<String, String>> _cache = {};
 
   /// Collects the free text a section builder asks for. Pass the returned
   /// [PdfTr] to the builder in its first pass, then read [texts].
