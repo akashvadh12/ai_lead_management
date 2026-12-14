@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/motion.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/permissions/app_permissions.dart';
@@ -31,6 +32,7 @@ class ActivityScreen extends StatelessWidget {
         body: BlocBuilder<OrgActivityCubit, ViewState<List<ActivityLog>>>(
           builder: (context, state) => ViewStateView<List<ActivityLog>>(
             state: state,
+            loading: const SkeletonList(itemHeight: 56),
             onRetry: context.read<OrgActivityCubit>().retry,
             data: (logs) => logs.isEmpty
                 ? const EmptyState(icon: Icons.history, title: 'No activity yet', message: 'Changes to leads, projects and members appear here.')
@@ -39,7 +41,7 @@ class ActivityScreen extends StatelessWidget {
                       padding: scrollPadding(context, const EdgeInsets.symmetric(vertical: 8)),
                       itemCount: logs.length,
                       separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (_, i) => ActivityTile(log: logs[i]),
+                      itemBuilder: (_, i) => StaggerIn(index: i, child: ActivityTile(log: logs[i])),
                     ),
                   ),
           ),

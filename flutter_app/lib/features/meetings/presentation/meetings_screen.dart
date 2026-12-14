@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/motion.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../shared/widgets/scroll_padding.dart';
@@ -39,6 +40,7 @@ class MeetingsScreen extends StatelessWidget {
         body: BlocBuilder<MeetingListCubit, ViewState<List<Meeting>>>(
           builder: (context, state) => ViewStateView<List<Meeting>>(
             state: state,
+            loading: const SkeletonList(),
             onRetry: context.read<MeetingListCubit>().retry,
             data: (meetings) => meetings.isEmpty
                 ? EmptyState(
@@ -56,7 +58,7 @@ class MeetingsScreen extends StatelessWidget {
                       itemBuilder: (_, i) {
                         final m = meetings[i];
                         final canDelete = m.createdBy == org.uid || org.permissions.can(AppPermission.projectsManage);
-                        final tile = MeetingTile(meeting: m);
+                        final tile = StaggerIn(index: i, child: MeetingTile(meeting: m));
                         if (!canDelete) return tile;
                         return Dismissible(
                           key: ValueKey('meeting-${m.id}'),

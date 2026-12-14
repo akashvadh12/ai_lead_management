@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../app/theme/app_motion.dart';
 import '../../app/theme/app_tokens.dart';
+import 'motion.dart';
 
 enum AppButtonVariant { primary, secondary, tonal, text, danger }
 
@@ -95,6 +97,27 @@ class AppButton extends StatefulWidget {
 
 class _AppButtonState extends State<AppButton> {
   bool _busy = false;
+  bool _pressed = false;
+  final WidgetStatesController _states = WidgetStatesController();
+
+  @override
+  void initState() {
+    super.initState();
+    _states.addListener(_onStates);
+  }
+
+  void _onStates() {
+    final pressed = _states.value.contains(WidgetState.pressed);
+    if (pressed != _pressed && mounted) setState(() => _pressed = pressed);
+  }
+
+  @override
+  void dispose() {
+    _states
+      ..removeListener(_onStates)
+      ..dispose();
+    super.dispose();
+  }
 
   bool get _isBusy => _busy || widget.loading;
 
@@ -124,8 +147,14 @@ class _AppButtonState extends State<AppButton> {
       _ => scheme.primary,
     };
     final content = _isBusy
-        ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: spinnerColor))
+        ? SizedBox(
+            key: const ValueKey('busy'),
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2.2, color: spinnerColor),
+          )
         : Row(
+            key: const ValueKey('label'),
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -137,13 +166,19 @@ class _AppButtonState extends State<AppButton> {
             ],
           );
 
+    // Label <-> spinner cross-fade (web duration-150).
+    final animated = AnimatedSwitcher(
+      duration: AppMotion.reduced(context) ? Duration.zero : AppMotion.fast,
+      child: content,
+    );
     final size = Size(widget.expand ? double.infinity : 64, height);
     final padding = EdgeInsets.symmetric(horizontal: widget.compact ? AppSpacing.md : AppSpacing.lg);
     final button = switch (widget.variant) {
       AppButtonVariant.primary => FilledButton(
         style: FilledButton.styleFrom(minimumSize: size, padding: padding),
         onPressed: onPressed,
-        child: content,
+        statesController: _states,
+        child: animated,
       ),
       AppButtonVariant.danger => FilledButton(
         style: FilledButton.styleFrom(
@@ -153,7 +188,8 @@ class _AppButtonState extends State<AppButton> {
           foregroundColor: scheme.onError,
         ),
         onPressed: onPressed,
-        child: content,
+        statesController: _states,
+        child: animated,
       ),
       AppButtonVariant.tonal => FilledButton.tonal(
         style: FilledButton.styleFrom(
@@ -163,24 +199,27 @@ class _AppButtonState extends State<AppButton> {
           foregroundColor: scheme.onPrimaryContainer,
         ),
         onPressed: onPressed,
-        child: content,
+        statesController: _states,
+        child: animated,
       ),
       AppButtonVariant.secondary => OutlinedButton(
         style: OutlinedButton.styleFrom(minimumSize: size, padding: padding),
         onPressed: onPressed,
-        child: content,
+        statesController: _states,
+        child: animated,
       ),
       AppButtonVariant.text => TextButton(
         style: TextButton.styleFrom(minimumSize: Size(widget.expand ? double.infinity : 48, height)),
         onPressed: onPressed,
-        child: content,
+        statesController: _states,
+        child: animated,
       ),
     };
     return Semantics(
       button: true,
       enabled: enabled,
       label: _isBusy ? '${widget.label}, in progress' : null,
-      child: button,
+      child: PressScale(pressed: _pressed, child: button),
     );
   }
 }

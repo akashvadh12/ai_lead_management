@@ -39,14 +39,14 @@ class AppRadius {
   /// Chips, badges, small tiles.
   static const double xs = 6;
 
-  /// Inputs and buttons.
-  static const double sm = 10;
+  /// Inputs and buttons (web rounded-xl).
+  static const double sm = 12;
 
-  /// Cards and list panels.
-  static const double md = 12;
+  /// Cards, list panels and dialogs (web rounded-2xl).
+  static const double md = 16;
 
-  /// Sheets, dialogs and hero panels.
-  static const double lg = 16;
+  /// Sheets and hero panels (web rounded-[20px]).
+  static const double lg = 20;
 
   static const BorderRadius smAll = BorderRadius.all(Radius.circular(sm));
   static const BorderRadius mdAll = BorderRadius.all(Radius.circular(md));
