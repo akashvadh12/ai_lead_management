@@ -19,6 +19,7 @@ import { formatDate, formatDuration } from '@/lib/formatters';
 import { subscribeSql } from '@/lib/sqlSync';
 import { AudioRecorderModal } from './AudioRecorderModal';
 import type { MeetingDetailModel } from './MeetingStudioDrawer';
+import { SessionActionsMenu } from './SessionActionsMenu';
 
 export function MeetingsPage() {
   const { user } = useAuth();
@@ -182,6 +183,9 @@ export function MeetingsPage() {
                 <th className="py-2 pr-4">Duration</th>
                 <th className="py-2 pr-4">Status</th>
                 <th className="py-2">Recorded</th>
+                <th className="w-10 py-2">
+                  <span className="sr-only">Options</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -221,11 +225,22 @@ export function MeetingsPage() {
                     <StatusDot status={m.status} />
                   </td>
                   <td className="py-3 text-xs text-[var(--text-muted)]">{formatDate(m.createdAt)}</td>
+                  <td className="py-1 text-right">
+                    {activeOrgId && (
+                      <SessionActionsMenu
+                        orgId={activeOrgId}
+                        session={m}
+                        onOpen={() => setSelected(m)}
+                        onChanged={() => void load()}
+                        onDeleted={(id) => setMeetings((ms) => ms.filter((x) => x.id !== id))}
+                      />
+                    )}
+                  </td>
                 </tr>
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-[var(--text-muted)]">
+                  <td colSpan={8} className="py-8 text-center text-[var(--text-muted)]">
                     {hasFilters ? 'No sessions match your current filters.' : 'No sessions recorded yet.'}
                   </td>
                 </tr>

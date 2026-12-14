@@ -407,7 +407,7 @@ void main() {
     ai = FakeAi();
     analyses = InMemoryAiAnalysisRepository();
     repo = InMemoryMeetingRepository(ai: ai, analyses: analyses);
-    processor = MeetingProcessor(ai: ai, meetings: repo, analyses: analyses);
+    processor = MeetingProcessor(ai: ai, meetings: repo);
   });
 
   MeetingSessionCubit cubit(FakeRecorder recorder, FakeAudioStore store) => MeetingSessionCubit(

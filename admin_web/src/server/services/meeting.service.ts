@@ -377,6 +377,19 @@ export async function updateMeeting(
   if (input.status !== undefined) vars.status = input.status;
   if (input.leadId !== undefined) vars.leadId = input.leadId;
   if (input.projectId !== undefined) vars.projectId = input.projectId;
+
+  // Moving between projects: the target must belong to this organisation, and its client comes with it.
+  const moved = input.projectId !== undefined && input.projectId !== existing.projectId;
+  if (moved && input.projectId) {
+    const res = await gqlRead<{ project: { organizationId: string; leadId: string | null } | null }>(
+      `query ServerMoveMeetingProject($id: UUID!) { project(id: $id) { organizationId leadId } }`,
+      { id: input.projectId },
+    );
+    if (res.project?.organizationId !== organizationId) {
+      throw new ApiError(404, 'NOT_FOUND', 'Project not found.');
+    }
+    vars.leadId = res.project.leadId;
+  }
   if (input.summary !== undefined) vars.summary = input.summary;
   if (input.errorMessage !== undefined) vars.errorMessage = input.errorMessage;
 
@@ -407,6 +420,16 @@ export async function updateMeeting(
     }`,
     vars,
   );
+
+  if (moved) {
+    // The session's analyses move with it, so project overviews and plans include them.
+    await gqlWrite(
+      `mutation ServerMoveMeetingAnalyses($meetingId: UUID!, $projectId: UUID, $leadId: UUID) {
+        aiAnalysis_updateMany(where: { meetingId: { eq: $meetingId } }, data: { projectId: $projectId, leadId: $leadId })
+      }`,
+      { meetingId, projectId: input.projectId, leadId: (vars.leadId as string | null | undefined) ?? null },
+    );
+  }
 
   const primaryLang = existing.language === 'auto' ? 'en' : existing.language;
   const provider = input.provider ?? existing.provider ?? 'gemini';

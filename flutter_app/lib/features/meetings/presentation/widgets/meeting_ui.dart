@@ -17,6 +17,7 @@ import '../../../organizations/presentation/organization_cubit.dart';
 import '../../../projects/data/project_repository.dart';
 import '../../../projects/domain/project.dart';
 import '../../domain/meeting.dart';
+import 'meeting_actions.dart';
 
 /// mm:ss, or h:mm:ss for long meetings.
 String formatDuration(Duration d) {
@@ -73,7 +74,7 @@ class MeetingTile extends StatelessWidget {
     ].join(' · ');
     return NeoCard(
       onTap: () => context.push(AppRoutes.meeting(m.id)),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 4, 16),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -110,6 +111,7 @@ class MeetingTile extends StatelessWidget {
               ],
             ),
           ),
+          MeetingActionsButton(meeting: m),
         ],
       ),
     );
