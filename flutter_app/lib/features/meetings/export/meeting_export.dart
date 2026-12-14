@@ -11,7 +11,7 @@ export '../../../shared/pdf/pdf_document.dart' show ExportSection, pdfFileName;
 /// Who the PDF is for.
 enum ExportVersion {
   client('client', 'Client', 'Summary, decisions, agreed requirements and next steps. No internal notes.'),
-  team('team', 'Team', 'Everything for developers and employees, including risks, tech and the full transcript.');
+  team('team', 'Team', 'Everything for developers and employees, including risks and tech. Switch on the transcript below if needed.');
 
   const ExportVersion(this.key, this.label, this.description);
   final String key;
@@ -49,7 +49,7 @@ List<MeetingLanguage> exportLanguages(Meeting m) => transcriptLanguages;
 /// Sections for [version], written in [language]. Headings, labels and
 /// priority / status words come from [PdfLabels]; free text goes through [tr]
 /// (the translation step) and is left as-is when [tr] is [identityTr]. Empty
-/// sections are left out.
+/// sections are left out. The transcript starts switched off.
 List<ExportSection> buildExportSections(
   Meeting m,
   ExportVersion version,
@@ -98,7 +98,7 @@ List<ExportSection> buildExportSections(
     if (team) ('risks', labels.risks, _bullets(list('risk', a.risks)), true),
     if (team) ('dependencies', labels.dependencies, _bullets(list('dep', a.dependencies)), true),
     if (team) ('scope', labels.scopeChanges, _bullets(list('scope', a.scopeChanges)), true),
-    ('transcript', '${labels.transcript} (${labels.languageName(transcript.language)})', transcript.text, team),
+    ('transcript', '${labels.transcript} (${labels.languageName(transcript.language)})', transcript.text, false),
   ];
   return [
     for (final c in candidates)

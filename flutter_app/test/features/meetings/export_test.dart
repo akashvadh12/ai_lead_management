@@ -57,12 +57,12 @@ void main() {
       expect(sections.firstWhere((s) => s.id == 'transcript').enabled, isFalse);
     });
 
-    test('team version includes everything and the transcript in the chosen language', () {
+    test('team version includes everything, with the transcript offered but switched off', () {
       final sections = buildExportSections(_meeting(), ExportVersion.team, MeetingLanguage.hindi);
       final ids = sections.map((s) => s.id).toList();
       expect(ids, containsAll(['risks', 'tech', 'keyPoints']));
       final transcript = sections.firstWhere((s) => s.id == 'transcript');
-      expect(transcript.enabled, isTrue);
+      expect(transcript.enabled, isFalse);
       expect(transcript.text, 'हिंदी पाठ');
       expect(transcript.title, contains('हिन्दी'));
       expect(transcript.title, contains('ट्रांसक्रिप्ट'));
