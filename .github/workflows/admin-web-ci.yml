@@ -1,12 +1,10 @@
 name: admin_web CI
 
-# Vercel Git integration builds + deploys main. This gates it with checks.
+# CI runs on pushes to dev. CD is Vercel's Git integration, limited to main
+# by admin_web/vercel.json.
 on:
   push:
-    branches: [main]
-    paths: ['admin_web/**', '.github/workflows/admin-web-ci.yml']
-  pull_request:
-    branches: [main]
+    branches: [dev]
     paths: ['admin_web/**', '.github/workflows/admin-web-ci.yml']
 
 concurrency:
