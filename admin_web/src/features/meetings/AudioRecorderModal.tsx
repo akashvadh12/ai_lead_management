@@ -365,17 +365,14 @@ export function AudioRecorderModal({
           fileName: uploadSpec.fileName,
           mimeType: uploadSpec.contentType,
           durationSeconds,
+          // The server queues transcription + analysis itself once the upload is confirmed,
+          // so it keeps going even if this tab is closed right away.
+          autoProcess: runAiNow,
         });
         uploadConfirmed = true;
 
         if (runAiNow) {
-          setBusyLabel('Queuing fast AI transcription & report…');
-          await apiPost(`/organizations/${orgId}/meetings/${meetingId}/process`, {
-            language,
-            languages: ['en', 'hi', 'hinglish'],
-            analyze: true,
-          });
-          toast('Recording uploaded — fast AI report & transcription started', 'success');
+          toast('Recording uploaded — AI transcription & report started in the background', 'success');
         } else {
           toast('Recording uploaded', 'success');
         }

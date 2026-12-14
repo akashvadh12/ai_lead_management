@@ -36,6 +36,7 @@ class MeetingStorageService {
     required String fileName,
     String? mimeType,
     int? durationSeconds,
+    bool autoProcess = true,
   }) async {
     return uploadBytes(
       orgId: orgId,
@@ -44,10 +45,16 @@ class MeetingStorageService {
       fileName: fileName,
       mimeType: mimeType,
       durationSeconds: durationSeconds,
+      autoProcess: autoProcess,
     );
   }
 
   /// Uploads in-memory audio bytes (signed URL PUT + confirm).
+  ///
+  /// With [autoProcess] (the default) the server starts transcription and
+  /// analysis as soon as the upload is confirmed, in the background, so the app
+  /// does not need to stay open. Pass false when the caller starts processing
+  /// itself right after the upload.
   Future<UploadedAudio> uploadBytes({
     required String orgId,
     required String meetingId,
@@ -55,6 +62,7 @@ class MeetingStorageService {
     required String fileName,
     String? mimeType,
     int? durationSeconds,
+    bool autoProcess = true,
   }) async {
     final safeName = fileName.trim().isEmpty ? 'recording.m4a' : fileName.trim();
     final resolvedMime = mimeType ?? AiService.audioMimeType(safeName) ?? 'audio/mp4';
@@ -80,6 +88,7 @@ class MeetingStorageService {
       'fileName': asRequiredString(issued['fileName'], fallback: safeName),
       'mimeType': contentType,
       if (durationSeconds != null) 'durationSeconds': durationSeconds,
+      'autoProcess': autoProcess,
     });
 
     return UploadedAudio(
