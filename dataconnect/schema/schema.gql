@@ -457,7 +457,7 @@ type PdfAsset
 "Read-only client link to a PDF document (pdf-editor step 7). Only the SHA-256 of the token is stored."
 type PdfShareLink
   @table(key: "id")
-  @index(fields: ["tokenHash"], unique: true)
+  @unique(fields: ["tokenHash"])
   @index(fields: ["documentId", "createdAt"], order: [ASC, DESC]) {
   id: UUID! @default(expr: "uuidV4()")
   organization: Organization!

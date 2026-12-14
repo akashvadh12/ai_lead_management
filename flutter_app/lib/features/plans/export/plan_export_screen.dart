@@ -19,15 +19,16 @@ import 'plan_export.dart';
 /// Headings and labels come from a fixed table; when the chosen language is not
 /// the one the plan was written in, the plan text is translated by the server.
 class PlanExportScreen extends StatefulWidget {
-  const PlanExportScreen({super.key, required this.plan});
+  const PlanExportScreen({super.key, required this.plan, this.initialLanguage});
   final ProjectPlan plan;
+  final MeetingLanguage? initialLanguage;
 
   @override
   State<PlanExportScreen> createState() => _PlanExportScreenState();
 }
 
 class _PlanExportScreenState extends State<PlanExportScreen> {
-  late MeetingLanguage _language = planLanguage(widget.plan);
+  late MeetingLanguage _language = widget.initialLanguage ?? planLanguage(widget.plan);
   List<ExportSection> _sections = [];
   final _controllers = <String, TextEditingController>{};
   PdfTranslator? _translator;

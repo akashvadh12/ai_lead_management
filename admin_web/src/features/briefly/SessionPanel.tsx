@@ -6,7 +6,6 @@ import {
   FileAudio,
   FileDown,
   Loader2,
-  Printer,
   RefreshCw,
   Send,
   Sparkles,
@@ -309,11 +308,11 @@ export function SessionPanel({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  async function printPdfReport() {
+  async function printPdfReport(language: DocLanguage) {
     setPdfBusy(true);
     try {
       await printMeetingPdf({
-        language: pdfLang,
+        language,
         title: session.title,
         subtitle: [session.projectName, formatDate(session.createdAt)].filter(Boolean).join(' · '),
         analysis: session.analysis as Record<string, unknown> | null,
@@ -357,11 +356,10 @@ export function SessionPanel({
               </option>
             ))}
           </Select>
-          <Button size="sm" variant="outline" onClick={() => void printPdfReport()} disabled={pdfBusy} title="Print or save PDF in the selected language">
-            {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} PDF
-          </Button>
           <EditPdfButton
             orgId={orgId}
+            full={{ run: printPdfReport, busy: pdfBusy }}
+            scope={{ kind: 'meeting', id: session.id }}
             disabled={!session.analysis}
             disabledReason="Analyse the session first"
             defaultLanguage={pdfLang}

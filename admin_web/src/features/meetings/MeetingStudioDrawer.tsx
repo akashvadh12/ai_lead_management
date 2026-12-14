@@ -1,6 +1,6 @@
 'use client';
 
-import { Copy, Download, FileDown, Loader2, Printer, Sparkles, Trash2 } from 'lucide-react';
+import { Copy, Download, FileDown, Loader2, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -357,12 +357,12 @@ export function MeetingStudioDrawer({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  async function printPdfReport() {
+  async function printPdfReport(language: DocLanguage) {
     if (!activeMeeting) return;
     setPdfBusy(true);
     try {
       await printMeetingPdf({
-        language: pdfLang,
+        language,
         title: activeMeeting.title,
         subtitle: [activeMeeting.projectName, formatDate(activeMeeting.createdAt)].filter(Boolean).join(' · '),
         analysis,
@@ -403,11 +403,10 @@ export function MeetingStudioDrawer({
                 </option>
               ))}
             </Select>
-            <Button size="sm" variant="outline" onClick={() => void printPdfReport()} disabled={pdfBusy} title="Print / PDF in the selected language">
-              {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} PDF
-            </Button>
             <EditPdfButton
               orgId={activeMeeting.organizationId}
+              full={{ run: printPdfReport, busy: pdfBusy }}
+              scope={{ kind: 'meeting', id: activeMeeting.id }}
               disabled={!analysis}
               disabledReason="Analyse the session first"
               defaultLanguage={pdfLang}

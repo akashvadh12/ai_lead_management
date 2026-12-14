@@ -32,6 +32,7 @@ class MeetingsScreen extends StatelessWidget {
         appBar: AppBar(title: Text(canViewAll ? 'Meetings' : 'My meetings')),
         floatingActionButton: canRecord
             ? FloatingActionButton.extended(
+              heroTag: null,
                 onPressed: () => context.push(AppRoutes.startMeeting()),
                 icon: const Icon(Icons.mic_rounded),
                 label: const Text('New meeting'),

@@ -94,6 +94,7 @@ class _ProjectsViewState extends State<_ProjectsView> {
           ),
           floatingActionButton: canCreate
               ? FloatingActionButton.extended(
+              heroTag: null,
                   onPressed: () => context.push(AppRoutes.newProjectStandalone),
                   icon: const Icon(Icons.add),
                   label: const Text('New project'),

@@ -22,9 +22,11 @@ import '../../ai_analysis/presentation/analysis_details_screen.dart';
 import '../../authentication/presentation/session_cubit.dart';
 import '../../documents/domain/saved_document.dart';
 import '../../documents/presentation/edit_pdf_sheet.dart';
+import '../../documents/domain/pdf_versions.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/meeting_audio_store.dart';
 import '../data/meeting_storage_service.dart';
+import '../export/meeting_export.dart';
 import '../export/meeting_export_screen.dart';
 import '../data/meeting_processor.dart';
 import '../data/meeting_repository.dart';
@@ -475,17 +477,15 @@ class _MeetingViewState extends State<_MeetingView> {
             icon: const Icon(Icons.send_outlined),
             onPressed: _sendAnalysis,
           ),
-        if (ready && context.watch<OrganizationCubit>().state.permissions.can('documents.view'))
+        if (ready)
           EditPdfButton(
             orgId: m.organizationId,
             scope: DocumentScope.meeting(m.id),
+            canView: context.watch<OrganizationCubit>().state.permissions.can('documents.view'),
             canEdit: context.watch<OrganizationCubit>().state.permissions.can('documents.edit'),
-          ),
-        if (ready)
-          IconButton(
-            tooltip: 'Export PDF',
-            icon: const Icon(Icons.picture_as_pdf_outlined),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MeetingExportScreen(meeting: m))),
+            onFull: (ctx, lang) => Navigator.of(ctx).push(MaterialPageRoute<void>(
+              builder: (_) => MeetingExportScreen(meeting: m, initialVersion: ExportVersion.team, initialLanguage: lang.meetingLanguage),
+            )),
           ),
         if (canEdit)
           PopupMenuButton<String>(

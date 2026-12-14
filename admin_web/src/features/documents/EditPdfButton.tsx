@@ -1,14 +1,15 @@
 'use client';
 
-import { ChevronDown, Loader2, PenLine, UserRound, Users } from 'lucide-react';
+import { ChevronDown, FileText, Loader2, PenLine, Printer, UserRound, Users } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
 import { useOrg } from '@/features/organizations/useOrg';
 import type { DocLanguage } from '@/lib/pdf/labels';
-import type { DocAudience } from '@/lib/pdfdoc/types';
+import type { DocAudience, DocScopeKind } from '@/lib/pdfdoc/types';
+import { pdfVersionOptions, type PdfVersionKey } from '@/lib/pdfdoc/versions';
 import { cn } from '@/lib/utils';
 
 /** Languages an editable document can be built in. */
@@ -17,14 +18,12 @@ const EDIT_PDF_LANGUAGES: ReadonlyArray<{ key: DocLanguage; label: string; short
   { key: 'hi', label: 'हिन्दी', short: 'HI' },
 ];
 
-const OPTIONS: Array<{ audience: DocAudience; label: string; hint: string; icon: typeof Users }> = [
-  { audience: 'client', label: 'Client version', hint: 'Only what is meant for the client', icon: UserRound },
-  { audience: 'team', label: 'Team member version', hint: 'Everything, incl. risks, budget and transcript', icon: Users },
-];
+const ICONS: Record<PdfVersionKey, typeof Users> = { full: Printer, client: UserRound, team: Users };
 
 /**
- * "Edit PDF" with a Client / Team member and English / Hindi choice. [open] returns the saved
- * document id (it is built from the AI notes the first time) and the editor opens on it.
+ * PDF version chooser: Full PDF (every section, printed fresh from the AI notes) or the saved,
+ * editable Client / Team member version, in English or Hindi. [open] returns the saved document
+ * id (built from the AI notes the first time) and the editor opens on it.
  */
 export function EditPdfButton({
   orgId,
@@ -32,57 +31,98 @@ export function EditPdfButton({
   disabled,
   disabledReason,
   defaultLanguage,
-  label = 'Edit PDF',
+  label,
+  full,
+  scope,
 }: {
   orgId: string;
   open: (audience: DocAudience, language: DocLanguage) => Promise<string>;
+  /** The source is not ready (e.g. not analysed): versions not created yet cannot be built. */
   disabled?: boolean;
   disabledReason?: string;
   /** Pre-selected language (e.g. the page's PDF language); Hinglish falls back to English. */
   defaultLanguage?: DocLanguage;
   label?: string;
+  /** Offers "Full PDF" (print or save every section in the chosen language). */
+  full?: { run: (language: DocLanguage) => Promise<void>; busy?: boolean };
+  /** Source of the documents, to show which versions are saved already. */
+  scope?: { kind: DocScopeKind; id: string };
 }) {
   const { can } = useOrg();
   const router = useRouter();
   const { toast } = useToast();
   const [menu, setMenu] = useState(false);
-  const [busy, setBusy] = useState<DocAudience | null>(null);
+  const [busy, setBusy] = useState<PdfVersionKey | null>(null);
   const [picked, setPicked] = useState<DocLanguage | null>(null);
+  const [existing, setExisting] = useState<Partial<Record<DocAudience, string | null>>>({});
   const language: DocLanguage = picked ?? (defaultLanguage === 'hi' ? 'hi' : 'en');
+  const canEdit = can('documents.edit');
+  const canView = can('documents.view') || canEdit;
+  const scopeKind = scope?.kind;
+  const scopeId = scope?.id;
 
-  if (!can('documents.edit')) return null;
+  // Which versions are saved already (refreshed each time the menu opens or the language changes).
+  useEffect(() => {
+    if (!menu || !scopeKind || !scopeId || !orgId) return;
+    let cancelled = false;
+    void (async () => {
+      const { findDocument } = await import('@/lib/pdfdoc/editor/api');
+      const look = (a: DocAudience) => findDocument(orgId, scopeKind, scopeId, a, language).catch(() => undefined);
+      const [client, team] = await Promise.all([look('client'), look('team')]);
+      if (!cancelled) setExisting({ ...(client === undefined ? {} : { client }), ...(team === undefined ? {} : { team }) });
+    })();
+    return () => {
+      cancelled = true;
+      setExisting({});
+    };
+  }, [menu, scopeKind, scopeId, orgId, language]);
 
-  async function choose(audience: DocAudience) {
+  if (!canView && !full) return null;
+  const options = pdfVersionOptions({
+    full: full ? { available: true } : null,
+    canView,
+    canEdit,
+    existing,
+    sourceUnavailableReason: disabled ? disabledReason || 'Not ready yet' : null,
+  });
+
+  async function choose(key: PdfVersionKey) {
     setMenu(false);
-    setBusy(audience);
+    setBusy(key);
     try {
-      const id = await open(audience, language);
-      router.push(`/documents/${encodeURIComponent(id)}?org=${encodeURIComponent(orgId)}`);
+      if (key === 'full') {
+        await full?.run(language);
+        setBusy(null);
+        return;
+      }
+      const id = existing[key] || (await open(key, language));
+      router.push('/documents/' + encodeURIComponent(id) + '?org=' + encodeURIComponent(orgId));
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Could not open the PDF editor.', 'error');
+      toast(err instanceof Error ? err.message : 'Could not open the PDF.', 'error');
       setBusy(null);
     }
   }
 
+  const working = busy !== null || !!full?.busy;
   return (
     <div className="relative">
       <Button
         size="sm"
         variant="outline"
         onClick={() => setMenu((v) => !v)}
-        disabled={disabled || busy !== null}
-        title={disabled ? disabledReason : 'Edit the PDF before printing or sending (saved for next time)'}
+        disabled={(disabled && !full) || working}
+        title={disabled && !full ? disabledReason : 'Full PDF, or the saved client / team version (editable)'}
         aria-haspopup="menu"
         aria-expanded={menu}
       >
-        {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PenLine className="h-3.5 w-3.5" />}
-        {busy ? 'Opening…' : label}
+        {working ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : full ? <FileText className="h-3.5 w-3.5" /> : <PenLine className="h-3.5 w-3.5" />}
+        {busy && busy !== 'full' ? 'Opening…' : label ?? (full ? 'PDF' : 'Edit PDF')}
         <ChevronDown className="h-3 w-3 opacity-60" />
       </Button>
       {menu && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setMenu(false)} aria-hidden="true" />
-          <div role="menu" className="absolute top-full right-0 z-50 mt-1 w-64 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 shadow-xl">
+          <div role="menu" aria-label="Choose a PDF version" className="absolute top-full right-0 z-50 mt-1 w-72 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 shadow-xl">
             <div className="flex items-center justify-between gap-2 px-2.5 pt-1.5 pb-2">
               <span className="text-[11px] font-medium text-[var(--text-muted)]">Language</span>
               <div role="radiogroup" aria-label="Document language" className="flex rounded-lg border border-[var(--border-subtle)] p-0.5">
@@ -100,21 +140,25 @@ export function EditPdfButton({
                 ))}
               </div>
             </div>
-            {OPTIONS.map((o) => (
-              <button
-                key={o.audience}
-                type="button"
-                role="menuitem"
-                onClick={() => void choose(o.audience)}
-                className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--bg-elevated)]"
-              >
-                <o.icon className="mt-0.5 h-4 w-4 text-[#2563eb]" />
-                <span>
-                  <span className="block text-[13px] font-medium text-[var(--text-primary)]">{o.label}</span>
-                  <span className="block text-[11px] text-[var(--text-muted)]">{o.hint}</span>
-                </span>
-              </button>
-            ))}
+            {options.map((o) => {
+              const Icon = ICONS[o.key];
+              return (
+                <button
+                  key={o.key}
+                  type="button"
+                  role="menuitem"
+                  disabled={o.disabled}
+                  onClick={() => void choose(o.key)}
+                  className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--bg-elevated)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                >
+                  <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[#2563eb]" />
+                  <span>
+                    <span className="block text-[13px] font-medium text-[var(--text-primary)]">{o.label}</span>
+                    <span className="block text-[11px] text-[var(--text-muted)]">{o.reason ?? o.hint}</span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </>
       )}

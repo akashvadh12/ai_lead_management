@@ -238,7 +238,7 @@ mutation AdminInsertPdfDocument(
   )
 }
 
-"Optimistic save: only updates when the stored revision still equals $baseRevision."
+# Optimistic save: only updates when the stored revision still equals $baseRevision.
 mutation AdminSavePdfDocument($id: UUID!, $baseRevision: Int!, $revision: Int!, $title: String!, $content: Any!, $uid: String!)
 @auth(level: NO_ACCESS) {
   pdfDocument_updateMany(
