@@ -26,6 +26,9 @@ import { DOC_LANGUAGES, type DocLanguage } from '@/lib/pdf/labels';
 import { isRealtimeConnected, notifySql, subscribeSql } from '@/lib/sqlSync';
 import { EditPdfButton } from '@/features/documents/EditPdfButton';
 import { openMeetingPdfDocument } from '@/features/documents/openers';
+import { isAsksGenerating } from '@/lib/ai/client-asks-state';
+import { AnalysisDetailSections } from './AnalysisDetailSections';
+import { ClientAsksSection } from './ClientAsksSection';
 import { LongMeetingProgress } from './LongMeetingProgress';
 import { MeetingInsightsPanel } from './MeetingInsightsPanel';
 
@@ -95,6 +98,7 @@ export function MeetingStudioDrawer({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  const audioRef = useRef<HTMLAudioElement>(null);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -116,6 +120,7 @@ export function MeetingStudioDrawer({
   const activePendingKey = (activeMeeting?.pendingLanguages ?? []).join(',');
   const drawerInFlight =
     Boolean(activePendingKey) ||
+    isAsksGenerating(activeMeeting?.analysis?.clientAsks) ||
     activeMeeting?.status === 'transcribing' ||
     activeMeeting?.status === 'analyzing' ||
     activeMeeting?.status === 'queued' ||
@@ -198,6 +203,14 @@ export function MeetingStudioDrawer({
     activeMeeting.transcripts?.[availableViewLang] ?? activeMeeting.transcript ?? null;
   const voice = activeMeeting.transcript?.voiceAnalysis ?? shownTranscript?.voiceAnalysis;
   const analysis = activeMeeting.analysis ?? null;
+
+  function playFrom(seconds: number) {
+    const el = audioRef.current;
+    if (!el) return;
+    el.currentTime = seconds;
+    void el.play();
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
 
   async function handleTranscribeWithAi(langs: MeetingLanguage[]) {
     if (!activeMeeting || !user) return;
@@ -486,7 +499,7 @@ export function MeetingStudioDrawer({
                   </a>
                 )}
               </div>
-              <audio controls src={audioUrl} className="w-full" />
+              <audio ref={audioRef} controls src={audioUrl} className="w-full" />
             </div>
           )}
 
@@ -550,6 +563,18 @@ export function MeetingStudioDrawer({
                     <p className="leading-relaxed text-[var(--text-primary)]">{analysis.summary}</p>
                   </div>
 
+                  <ClientAsksSection
+                    orgId={activeMeeting.organizationId}
+                    meetingId={activeMeeting.id}
+                    data={analysis.clientAsks}
+                    canGenerate={canEdit && Boolean(activeMeeting.transcript)}
+                    onSeek={audioUrl ? playFrom : undefined}
+                    onUpdated={() => {
+                      notifySql('meetings', 'analyses');
+                      onChanged?.();
+                    }}
+                  />
+
                   {analysis.keyPoints?.length > 0 && (
                     <div className="rounded-xl border border-[var(--border-subtle)] p-4">
                       <div className="mb-2 text-xs font-bold uppercase text-[var(--text-muted)]">Key Points</div>
@@ -573,6 +598,7 @@ export function MeetingStudioDrawer({
                             <div className="flex gap-1.5">
                               <Badge tone={r.status === 'confirmed' ? 'success' : 'warning'}>{r.status}</Badge>
                               <Badge tone="neutral">{r.category}</Badge>
+                              {r.priority && <Badge tone="neutral">{r.priority} priority</Badge>}
                             </div>
                           </div>
                           {r.description && <p className="mt-1 text-xs text-[var(--text-muted)]">{r.description}</p>}
@@ -616,6 +642,8 @@ export function MeetingStudioDrawer({
                       </ul>
                     </div>
                   )}
+
+                  <AnalysisDetailSections analysis={analysis} />
 
                   <MeetingInsightsPanel
                     orgId={activeMeeting.organizationId}
