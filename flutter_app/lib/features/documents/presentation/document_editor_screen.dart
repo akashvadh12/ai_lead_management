@@ -142,7 +142,11 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
       _loadTimer = Timer(_loadTimeout, () => _fail('The editor did not finish loading in ${_loadTimeout.inSeconds} seconds. The server may be slow or unreachable.'));
       // Android WebViews ignore <input type="file"> unless the app picks the file (Insert / Replace image, logo).
       final platform = c.platform;
-      if (platform is AndroidWebViewController) await platform.setOnShowFileSelector(_pickFiles);
+      if (platform is AndroidWebViewController) {
+        await platform.setOnShowFileSelector(_pickFiles);
+        // Surface in-page errors (the editor page swallows them into its own error screen).
+        await platform.setOnConsoleMessage((m) => debugPrint('[editor-web] ${m.level.name}: ${m.message}'));
+      }
       await c.loadRequest(url);
       if (mounted) setState(() => _controller = c);
     } catch (e) {

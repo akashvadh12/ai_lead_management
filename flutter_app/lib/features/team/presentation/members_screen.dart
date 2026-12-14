@@ -39,6 +39,7 @@ class MembersScreen extends StatelessWidget {
       ),
       floatingActionButton: canInvite
           ? FloatingActionButton.extended(
+              heroTag: null,
               onPressed: () => showInviteMemberDialog(context),
               icon: const Icon(Icons.person_add_alt_1),
               label: const Text('Invite'),

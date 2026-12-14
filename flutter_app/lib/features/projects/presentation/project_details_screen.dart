@@ -159,6 +159,7 @@ class _ProjectDetailsView extends StatelessWidget {
       ),
       floatingActionButton: canRecord
           ? FloatingActionButton.extended(
+              heroTag: null,
               onPressed: () => context.push(
                 AppRoutes.startMeeting(
                   leadId: project.leadId,

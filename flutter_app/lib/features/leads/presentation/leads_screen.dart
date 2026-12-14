@@ -77,6 +77,7 @@ class _LeadsViewState extends State<_LeadsView> {
       ),
       floatingActionButton: canCreate
           ? FloatingActionButton.extended(
+              heroTag: null,
               onPressed: () => context.push('${AppRoutes.leads}/new'),
               icon: const Icon(Icons.add),
               label: const Text('New lead'),

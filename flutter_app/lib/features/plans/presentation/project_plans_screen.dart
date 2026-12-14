@@ -49,6 +49,7 @@ class _ProjectPlansScreenState extends State<ProjectPlansScreen> {
           appBar: AppBar(title: const Text('Project plans')),
           floatingActionButton: canEdit
               ? FloatingActionButton.extended(
+              heroTag: null,
                   onPressed: () => _generate(context, orgId, plans.firstOrNull),
                   icon: const Icon(Icons.auto_awesome),
                   label: const Text('Generate plan'),
