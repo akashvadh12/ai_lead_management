@@ -40,6 +40,8 @@ class MeetingProcessor {
       bytes: audio.bytes,
       fileName: audio.fileName,
       mimeType: audio.mimeType,
+      // The caller processes right after this upload, so no automatic server run.
+      autoProcess: false,
     );
     await meetings.saveAudioMetadata(
       orgId: orgId,

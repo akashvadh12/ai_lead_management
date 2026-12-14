@@ -259,7 +259,7 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
           isError: true,
         );
       } else {
-        showSnack(context, 'Audio saved and uploaded. Tap "Transcribe with Agent" when you are ready.');
+        showSnack(context, 'Audio uploaded. Transcription and analysis have started in the background.');
       }
       context.pushReplacement(AppRoutes.meeting(state.meetingId!));
     } else if (state.phase == SessionPhase.done && state.meetingId != null) {

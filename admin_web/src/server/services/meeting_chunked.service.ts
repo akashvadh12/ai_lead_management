@@ -540,6 +540,15 @@ export async function startChunkedJob(opts: {
   return state;
 }
 
+/** True while a long-meeting chunked run is live (in this process, or with a fresh heartbeat elsewhere). */
+export async function hasActiveChunkedJob(organizationId: string, meetingId: string): Promise<boolean> {
+  if (running.has(meetingId)) return true;
+  const state = await readState(organizationId, meetingId).catch(() => null);
+  if (!state || !isJobActive(state)) return false;
+  const beat = Date.parse(state.heartbeatAt || state.updatedAt || '') || 0;
+  return Date.now() - beat < STALE_HEARTBEAT_MS;
+}
+
 /** Resolves when the meeting's chunked job (if any) finishes in this process. */
 export async function waitForChunkedJob(meetingId: string): Promise<ChunkJobState | null> {
   const p = running.get(meetingId);

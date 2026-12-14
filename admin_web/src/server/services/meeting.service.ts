@@ -71,6 +71,8 @@ export const confirmRecordingSchema = z.object({
   fileName: z.string().trim().min(1).max(200),
   mimeType: z.string().trim().min(3).max(120),
   durationSeconds: z.number().int().nonnegative().optional(),
+  /** Start transcription + analysis on the server as soon as the upload is confirmed (default on). */
+  autoProcess: z.boolean().optional().default(true),
 });
 
 const MEETING_SELECT = `

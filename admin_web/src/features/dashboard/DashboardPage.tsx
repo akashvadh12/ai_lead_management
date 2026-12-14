@@ -184,7 +184,7 @@ export function DashboardPage() {
     const sessions = allSessions.length ? allSessions : (data?.recentSessions ?? []);
     return sessions.filter((s) => !q || `${s.title} ${s.projectName} ${s.leadName} ${s.status}`.toLowerCase().includes(q)).slice(0, 10);
   }, [allSessions, data, query, activeOrgId]);
-  const pendingAll = useMemo(() => allSessions.filter((s) => Boolean(s.audioStoragePath) && !s.transcript?.fullText && !['transcribing', 'processing'].includes(s.status)), [allSessions]);
+  const pendingAll = useMemo(() => allSessions.filter((s) => Boolean(s.audioStoragePath) && !s.transcript?.fullText && !['queued', 'transcribing', 'analyzing', 'processing'].includes(s.status)), [allSessions]);
   const pending = useMemo(() => pendingAll.slice(0, 10), [pendingAll]);
   const activeLeads = data?.stats.activeLeads ?? 0;
   const stats = data?.stats;
