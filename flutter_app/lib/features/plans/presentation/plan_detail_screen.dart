@@ -10,7 +10,6 @@ import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../documents/domain/saved_document.dart';
 import '../../documents/presentation/edit_pdf_sheet.dart';
-import '../../documents/domain/pdf_versions.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/plan_repository.dart';
 import '../domain/project_plan.dart';
@@ -65,14 +64,18 @@ class _PlanDetailScreenState extends State<PlanDetailScreen> {
                     successMessage: 'Plan marked final',
                   ),
                 ),
-              if (plan != null)
+              if (plan != null && (perms.can('documents.view') || perms.can('documents.edit')))
                 EditPdfButton(
                   orgId: orgId,
                   scope: DocumentScope.plan(widget.planId, projectId: widget.projectId),
-                  canView: perms.can('documents.view'),
                   canEdit: perms.can('documents.edit'),
-                  onFull: (ctx, lang) => Navigator.of(ctx).push(MaterialPageRoute<void>(
-                    builder: (_) => PlanExportScreen(plan: plan, initialLanguage: lang.meetingLanguage),
+                ),
+              if (plan != null)
+                IconButton(
+                  tooltip: 'Export PDF',
+                  icon: const Icon(Icons.picture_as_pdf_outlined),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => PlanExportScreen(plan: plan),
                   )),
                 ),
               if (plan != null && canSend)
