@@ -9,21 +9,24 @@ import '../widgets/common.dart';
 
 /// Full-screen, in-app viewer for a generated PDF with share, download and print actions.
 class PdfViewerScreen extends StatelessWidget {
-  const PdfViewerScreen({super.key, required this.bytes, required this.fileName, this.title = 'PDF preview'});
+  const PdfViewerScreen({super.key, required this.bytes, required this.fileName, this.title = 'PDF preview', this.onEdit});
 
   final Uint8List bytes;
   final String fileName;
   final String title;
 
+  /// Shows an Edit button that closes the preview and calls this.
+  final VoidCallback? onEdit;
+
   /// Opens the viewer on top of the current screen.
-  static Future<void> open(BuildContext context, {required Uint8List bytes, required String fileName, String? title}) =>
+  static Future<void> open(BuildContext context, {required Uint8List bytes, required String fileName, String? title, VoidCallback? onEdit}) =>
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => PdfViewerScreen(bytes: bytes, fileName: fileName, title: title ?? 'PDF preview'),
+          builder: (_) => PdfViewerScreen(bytes: bytes, fileName: fileName, title: title ?? 'PDF preview', onEdit: onEdit),
         ),
       );
 
-  Future<void> _share(BuildContext context) async {
+  static Future<void> share(BuildContext context, Uint8List bytes, String fileName) async {
     try {
       await Printing.sharePdf(bytes: bytes, filename: fileName);
     } catch (e) {
@@ -39,7 +42,7 @@ class PdfViewerScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _download(BuildContext context) async {
+  static Future<void> download(BuildContext context, Uint8List bytes, String fileName) async {
     try {
       final saved = await FilePicker.saveFile(fileName: fileName, bytes: bytes, mimeType: 'application/pdf');
       if (saved != null && context.mounted) showSnack(context, 'Saved $fileName');
@@ -54,9 +57,18 @@ class PdfViewerScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text(title),
         actions: [
+          if (onEdit != null)
+            TextButton.icon(
+              onPressed: () {
+                Navigator.of(context).pop();
+                onEdit!();
+              },
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Edit'),
+            ),
           IconButton(tooltip: 'Print', icon: const Icon(Icons.print_outlined), onPressed: () => _print(context)),
-          IconButton(tooltip: 'Download', icon: const Icon(Icons.download_outlined), onPressed: () => _download(context)),
-          IconButton(tooltip: 'Share', icon: const Icon(Icons.share_outlined), onPressed: () => _share(context)),
+          IconButton(tooltip: 'Download', icon: const Icon(Icons.download_outlined), onPressed: () => download(context, bytes, fileName)),
+          IconButton(tooltip: 'Share', icon: const Icon(Icons.share_outlined), onPressed: () => share(context, bytes, fileName)),
         ],
       ),
       body: PdfPreview(

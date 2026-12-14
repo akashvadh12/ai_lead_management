@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../shared/widgets/scroll_padding.dart';
 
+import '../../../app/app_config.dart';
 import '../../../app/app_stage.dart';
 import '../../../app/theme/app_palette.dart';
 import '../../../core/errors/app_exception.dart';
@@ -13,6 +14,8 @@ import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../core/utils/firestore_utils.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../shared/pdf/pdf_document.dart';
+import '../../../shared/pdf/pdf_viewer_screen.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../ai_analysis/data/ai_service.dart';
@@ -422,6 +425,67 @@ class _MeetingViewState extends State<_MeetingView> {
     }
   }
 
+  /// Builds the team-version PDF (every section) in English, the same as "Edit PDF" opens.
+  Future<({Uint8List bytes, String fileName})?> _buildPdf() async {
+    const version = ExportVersion.team;
+    const language = MeetingLanguage.english;
+    try {
+      final head = meetingPdfHeader(m, version, AppConfig.appName, language);
+      final bytes = await buildPdfBytes(
+        title: head.title,
+        subtitle: head.subtitle,
+        brandName: AppConfig.appName,
+        footer: head.footer,
+        sections: buildExportSections(m, version, language),
+        logoBase64Png: await loadPdfLogoBase64(),
+      );
+      return (bytes: bytes, fileName: exportFileName(m, version, language));
+    } catch (e) {
+      if (mounted) showSnack(context, 'Could not create the PDF: ${describeError(e)}', isError: true);
+      return null;
+    }
+  }
+
+  void _editPdf() => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => MeetingExportScreen(meeting: m, initialVersion: ExportVersion.team),
+      ));
+
+  Future<void> _previewPdf() async {
+    final pdf = await _buildPdf();
+    if (pdf == null || !mounted) return;
+    await PdfViewerScreen.open(context, bytes: pdf.bytes, fileName: pdf.fileName, title: m.title, onEdit: _editPdf);
+  }
+
+  Future<void> _downloadPdf() async {
+    final pdf = await _buildPdf();
+    if (pdf != null && mounted) await PdfViewerScreen.download(context, pdf.bytes, pdf.fileName);
+  }
+
+  Future<void> _sendPdf() async {
+    final pdf = await _buildPdf();
+    if (pdf != null && mounted) await PdfViewerScreen.share(context, pdf.bytes, pdf.fileName);
+  }
+
+  /// Saved client / team versions (open, create, edit).
+  void _savedPdfs() {
+    final perms = context.read<OrganizationCubit>().state.permissions;
+    showEditPdfSheet(
+      context,
+      orgId: m.organizationId,
+      scope: DocumentScope.meeting(m.id),
+      canView: perms.can('documents.view'),
+      canEdit: perms.can('documents.edit'),
+      onFull: (ctx, lang) => Navigator.of(ctx).push(MaterialPageRoute<void>(
+        builder: (_) => MeetingExportScreen(meeting: m, initialVersion: ExportVersion.team, initialLanguage: lang.meetingLanguage),
+      )),
+    );
+  }
+
+  Future<void> _copyTranscript(Transcript t) async {
+    await Clipboard.setData(ClipboardData(text: t.toPromptText()));
+    if (mounted) showSnack(context, 'Transcript copied');
+  }
+
   Future<void> _delete() async {
     final ok = await confirmDialog(
       context,
@@ -485,41 +549,39 @@ class _MeetingViewState extends State<_MeetingView> {
     final appBar = AppBar(
       title: Text(m.title, overflow: TextOverflow.ellipsis),
       actions: [
-        if (ready && shown != null)
-          IconButton(
-            tooltip: 'Copy transcript',
-            icon: const Icon(Icons.copy_all_outlined),
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: shown.toPromptText()));
-              if (context.mounted) showSnack(context, 'Transcript copied');
-            },
-          ),
-        if (m.analysis != null)
-          IconButton(
-            tooltip: 'Send analysis to team',
-            icon: const Icon(Icons.send_outlined),
-            onPressed: _sendAnalysis,
-          ),
         if (ready)
-          EditPdfButton(
-            orgId: m.organizationId,
-            scope: DocumentScope.meeting(m.id),
-            canView: context.watch<OrganizationCubit>().state.permissions.can('documents.view'),
-            canEdit: context.watch<OrganizationCubit>().state.permissions.can('documents.edit'),
-            onFull: (ctx, lang) => Navigator.of(ctx).push(MaterialPageRoute<void>(
-              builder: (_) => MeetingExportScreen(meeting: m, initialVersion: ExportVersion.team, initialLanguage: lang.meetingLanguage),
-            )),
-          ),
-        if (canEdit)
+          IconButton(tooltip: 'Preview PDF', icon: const Icon(Icons.picture_as_pdf_outlined), onPressed: _previewPdf),
+        if (ready || canEdit)
           PopupMenuButton<String>(
             onSelected: (v) => switch (v) {
+              'pdf_edit' => _editPdf(),
+              'pdf_preview' => _previewPdf(),
+              'pdf_download' => _downloadPdf(),
+              'pdf_send' => _sendPdf(),
+              'pdf_saved' => _savedPdfs(),
+              'send' => _sendAnalysis(),
+              'copy' => _copyTranscript(shown!),
               'rename' => _rename(),
               'delete' => _delete(),
               _ => null,
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'rename', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Rename'))),
-              PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete'))),
+            itemBuilder: (_) => [
+              if (ready) ...const [
+                PopupMenuItem(value: 'pdf_preview', child: ListTile(leading: Icon(Icons.picture_as_pdf_outlined), title: Text('Preview PDF'))),
+                PopupMenuItem(value: 'pdf_edit', child: ListTile(leading: Icon(Icons.edit_document), title: Text('Edit PDF'))),
+                PopupMenuItem(value: 'pdf_download', child: ListTile(leading: Icon(Icons.download_outlined), title: Text('Download PDF'))),
+                PopupMenuItem(value: 'pdf_send', child: ListTile(leading: Icon(Icons.share_outlined), title: Text('Send PDF'))),
+                PopupMenuItem(value: 'pdf_saved', child: ListTile(leading: Icon(Icons.folder_copy_outlined), title: Text('Client / team versions'))),
+                PopupMenuDivider(),
+              ],
+              if (m.analysis != null)
+                const PopupMenuItem(value: 'send', child: ListTile(leading: Icon(Icons.send_outlined), title: Text('Send analysis to team'))),
+              if (ready && shown != null)
+                const PopupMenuItem(value: 'copy', child: ListTile(leading: Icon(Icons.copy_all_outlined), title: Text('Copy transcript'))),
+              if (canEdit) ...const [
+                PopupMenuItem(value: 'rename', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Rename'))),
+                PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete'))),
+              ],
             ],
           ),
       ],
