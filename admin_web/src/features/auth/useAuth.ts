@@ -7,6 +7,7 @@ export interface AuthContextValue {
   user: User | null;
   isSuperadmin: boolean;
   loading: boolean;
+  sessionError: string | null;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (opts: { name: string; email: string; password: string }) => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;

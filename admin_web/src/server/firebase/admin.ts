@@ -1,5 +1,5 @@
 import 'server-only';
-import { getApps, initializeApp } from 'firebase-admin/app';
+import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getDataConnect } from 'firebase-admin/data-connect';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -25,11 +25,16 @@ const storageBucket =
   process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET ||
   (useEmulator ? 'demo-lead-intel.appspot.com' : `${projectId}.firebasestorage.app`);
 
+// Hosts outside Google Cloud (e.g. Vercel) have no default credentials, so they pass the
+// service account key JSON in FIREBASE_SERVICE_ACCOUNT.
+const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT;
+
 const adminApp = getApps().length
   ? getApps()[0]!
   : initializeApp({
       projectId,
       storageBucket,
+      ...(serviceAccount ? { credential: cert(JSON.parse(serviceAccount)) } : {}),
     });
 
 export const adminAuth = getAuth(adminApp);
