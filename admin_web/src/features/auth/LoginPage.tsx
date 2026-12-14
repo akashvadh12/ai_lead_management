@@ -13,7 +13,7 @@ import { useAuth } from './useAuth';
 type AuthMode = 'signin' | 'signup' | 'forgot';
 
 export function LoginPage() {
-  const { signIn, signUp, sendPasswordReset } = useAuth();
+  const { signIn, signUp, sendPasswordReset, sessionError } = useAuth();
   const { preference, resolved, setPreference } = useTheme();
   const [mode, setMode] = useState<AuthMode>('signin');
   const [name, setName] = useState('');
@@ -119,9 +119,9 @@ export function LoginPage() {
               </div>
             )}
 
-            {error && (
+            {(error || sessionError) && (
               <p className="rounded-xl border border-[#d42a4f]/30 bg-[#fde3e8] px-3 py-2 text-xs text-[#8d142f] dark:bg-[#4f1625] dark:text-[#f89dad]">
-                {error}
+                {error || sessionError}
               </p>
             )}
             {notice && (

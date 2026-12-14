@@ -13,18 +13,18 @@ function sanitizeNext(raw: string | null): string | null {
 }
 
 function LoginRouteInner() {
-  const { user, isSuperadmin, loading } = useAuth();
+  const { user, isSuperadmin, loading, sessionError } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = sanitizeNext(searchParams.get('next'));
 
   useEffect(() => {
-    if (!loading && user) {
+    if (!loading && user && !sessionError) {
       router.replace(nextPath ?? (isSuperadmin ? '/admin' : '/'));
     }
-  }, [loading, user, isSuperadmin, nextPath, router]);
+  }, [loading, user, sessionError, isSuperadmin, nextPath, router]);
 
-  if (loading || user) {
+  if (loading || (user && !sessionError)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg-ground)] text-sm text-[var(--text-muted)]">
         Loading workspace…

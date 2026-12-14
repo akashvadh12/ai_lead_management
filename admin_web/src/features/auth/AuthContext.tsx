@@ -11,7 +11,7 @@ import {
   signOut as firebaseSignOut,
   updateProfile,
 } from 'firebase/auth';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { auth } from '@/app/firebase';
 import { useTheme } from '@/app/theme';
@@ -26,7 +26,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isSuperadmin, setIsSuperadmin] = useState(false);
   const [loading, setLoading] = useState(true);
-  const syncedTokenRef = useRef<string | null>(null);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const sessionRef = useRef<{ token: string; request: Promise<unknown> } | null>(null);
+  const sessionUidRef = useRef<string | null>(null);
+
+  // The auth listener and the sign-in actions both need the session cookie; they share one request.
+  const establishSession = useCallback((idToken: string) => {
+    if (sessionRef.current?.token !== idToken) {
+      const request = apiPost('/auth/session', { idToken }).then(
+        () => setSessionError(null),
+        (err: unknown) => {
+          sessionRef.current = null;
+          setSessionError(err instanceof Error ? err.message : 'Could not start your session.');
+          throw err;
+        },
+      );
+      sessionRef.current = { token: idToken, request };
+    }
+    return sessionRef.current.request;
+  }, []);
 
   useEffect(() => {
     const unsubProfile = subscribeSql('profile', () => {
@@ -34,9 +52,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void syncFromSql();
     });
     const unsubAuth = onIdTokenChanged(auth, async (next) => {
+      // A newly signed-in user is still loading until the session cookie exists, otherwise
+      // the login page redirects too early and the middleware bounces it back.
+      if (next && next.uid !== sessionUidRef.current) setLoading(true);
       setUser(next);
       if (!next) {
-        syncedTokenRef.current = null;
+        sessionRef.current = null;
+        sessionUidRef.current = null;
+        setSessionError(null);
         setIsSuperadmin(false);
         clearAiSettingsCache();
         invalidateMeCache();
@@ -48,12 +71,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const token = await next.getIdTokenResult();
         const claimSuperadmin = token.claims.superadmin === true;
         if (claimSuperadmin) setIsSuperadmin(true);
-        if (syncedTokenRef.current !== token.token) {
-          syncedTokenRef.current = token.token;
-          await apiPost('/auth/session', { idToken: token.token }).catch(() => {
-            syncedTokenRef.current = null;
-          });
-        }
+        await establishSession(token.token)
+          .then(() => {
+            sessionUidRef.current = next.uid;
+          })
+          .catch(() => {});
         const [me] = await Promise.all([
           getMeCached().catch(() => null),
           syncFromSql(),
@@ -70,20 +92,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubAuth();
       unsubProfile();
     };
-  }, [syncFromSql]);
+  }, [syncFromSql, establishSession]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
       isSuperadmin,
       loading,
+      sessionError,
       signIn: async (email, password) => {
         const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
         const idToken = await cred.user.getIdToken();
-        syncedTokenRef.current = idToken;
-        await apiPost('/auth/session', { idToken }).catch(() => {
-          syncedTokenRef.current = null;
-        });
+        await establishSession(idToken).catch(() => {});
       },
       signUp: async ({ name, email, password }) => {
         const cleanEmail = email.trim().toLowerCase();
@@ -92,10 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await updateProfile(cred.user, { displayName: cleanName });
         await sendEmailVerification(cred.user);
         const idToken = await cred.user.getIdToken(true);
-        syncedTokenRef.current = idToken;
-        await apiPost('/auth/session', { idToken }).catch(() => {
-          syncedTokenRef.current = null;
-        });
+        await establishSession(idToken).catch(() => {});
       },
       sendPasswordReset: async (email) => {
         await sendPasswordResetEmail(auth, email.trim());
@@ -110,10 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!current) return false;
         await reload(current);
         const idToken = await current.getIdToken(true);
-        syncedTokenRef.current = idToken;
-        await apiPost('/auth/session', { idToken }).catch(() => {
-          syncedTokenRef.current = null;
-        });
+        await establishSession(idToken).catch(() => {});
         return auth.currentUser?.emailVerified ?? false;
       },
       refreshClaims: async () => {
@@ -127,13 +141,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return flag;
       },
       signOut: async () => {
-        syncedTokenRef.current = null;
+        sessionRef.current = null;
         invalidateMeCache();
         await apiDelete('/auth/session').catch(() => {});
         await firebaseSignOut(auth);
       },
     }),
-    [user, isSuperadmin, loading],
+    [user, isSuperadmin, loading, sessionError, establishSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
