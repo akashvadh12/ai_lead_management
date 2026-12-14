@@ -23,6 +23,7 @@ class ListProjectAnalysesAiAnalyses {
   final String organizationId;
   final String? leadId;
   final String? projectId;
+  final String? meetingId;
   final String title;
   final String sourceType;
   final String sourceFileName;
@@ -30,10 +31,10 @@ class ListProjectAnalysesAiAnalyses {
   final String provider;
   final String? transcriptionModel;
   final String analysisModel;
-  final String transcriptJson;
-  final String analysisJson;
-  final String createdBy;
-  final String createdByName;
+  final AnyValue? transcript;
+  final AnyValue analysis;
+  final String? createdByUid;
+  final ListProjectAnalysesAiAnalysesCreatedBy? createdBy;
   final Timestamp createdAt;
   ListProjectAnalysesAiAnalyses.fromJson(dynamic json):
   
@@ -41,6 +42,7 @@ class ListProjectAnalysesAiAnalyses {
   organizationId = nativeFromJson<String>(json['organizationId']),
   leadId = json['leadId'] == null ? null : nativeFromJson<String>(json['leadId']),
   projectId = json['projectId'] == null ? null : nativeFromJson<String>(json['projectId']),
+  meetingId = json['meetingId'] == null ? null : nativeFromJson<String>(json['meetingId']),
   title = nativeFromJson<String>(json['title']),
   sourceType = nativeFromJson<String>(json['sourceType']),
   sourceFileName = nativeFromJson<String>(json['sourceFileName']),
@@ -48,10 +50,10 @@ class ListProjectAnalysesAiAnalyses {
   provider = nativeFromJson<String>(json['provider']),
   transcriptionModel = json['transcriptionModel'] == null ? null : nativeFromJson<String>(json['transcriptionModel']),
   analysisModel = nativeFromJson<String>(json['analysisModel']),
-  transcriptJson = nativeFromJson<String>(json['transcriptJson']),
-  analysisJson = nativeFromJson<String>(json['analysisJson']),
-  createdBy = nativeFromJson<String>(json['createdBy']),
-  createdByName = nativeFromJson<String>(json['createdByName']),
+  transcript = json['transcript'] == null ? null : AnyValue.fromJson(json['transcript']),
+  analysis = AnyValue.fromJson(json['analysis']),
+  createdByUid = json['createdByUid'] == null ? null : nativeFromJson<String>(json['createdByUid']),
+  createdBy = json['createdBy'] == null ? null : ListProjectAnalysesAiAnalysesCreatedBy.fromJson(json['createdBy']),
   createdAt = Timestamp.fromJson(json['createdAt']);
   @override
   bool operator ==(Object other) {
@@ -67,6 +69,7 @@ class ListProjectAnalysesAiAnalyses {
     organizationId == otherTyped.organizationId && 
     leadId == otherTyped.leadId && 
     projectId == otherTyped.projectId && 
+    meetingId == otherTyped.meetingId && 
     title == otherTyped.title && 
     sourceType == otherTyped.sourceType && 
     sourceFileName == otherTyped.sourceFileName && 
@@ -74,15 +77,15 @@ class ListProjectAnalysesAiAnalyses {
     provider == otherTyped.provider && 
     transcriptionModel == otherTyped.transcriptionModel && 
     analysisModel == otherTyped.analysisModel && 
-    transcriptJson == otherTyped.transcriptJson && 
-    analysisJson == otherTyped.analysisJson && 
+    transcript == otherTyped.transcript && 
+    analysis == otherTyped.analysis && 
+    createdByUid == otherTyped.createdByUid && 
     createdBy == otherTyped.createdBy && 
-    createdByName == otherTyped.createdByName && 
     createdAt == otherTyped.createdAt;
     
   }
   @override
-  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, leadId.hashCode, projectId.hashCode, title.hashCode, sourceType.hashCode, sourceFileName.hashCode, language.hashCode, provider.hashCode, transcriptionModel.hashCode, analysisModel.hashCode, transcriptJson.hashCode, analysisJson.hashCode, createdBy.hashCode, createdByName.hashCode, createdAt.hashCode]);
+  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, leadId.hashCode, projectId.hashCode, meetingId.hashCode, title.hashCode, sourceType.hashCode, sourceFileName.hashCode, language.hashCode, provider.hashCode, transcriptionModel.hashCode, analysisModel.hashCode, transcript.hashCode, analysis.hashCode, createdByUid.hashCode, createdBy.hashCode, createdAt.hashCode]);
   
 
   Map<String, dynamic> toJson() {
@@ -95,6 +98,9 @@ class ListProjectAnalysesAiAnalyses {
     if (projectId != null) {
       json['projectId'] = nativeToJson<String?>(projectId);
     }
+    if (meetingId != null) {
+      json['meetingId'] = nativeToJson<String?>(meetingId);
+    }
     json['title'] = nativeToJson<String>(title);
     json['sourceType'] = nativeToJson<String>(sourceType);
     json['sourceFileName'] = nativeToJson<String>(sourceFileName);
@@ -104,10 +110,16 @@ class ListProjectAnalysesAiAnalyses {
       json['transcriptionModel'] = nativeToJson<String?>(transcriptionModel);
     }
     json['analysisModel'] = nativeToJson<String>(analysisModel);
-    json['transcriptJson'] = nativeToJson<String>(transcriptJson);
-    json['analysisJson'] = nativeToJson<String>(analysisJson);
-    json['createdBy'] = nativeToJson<String>(createdBy);
-    json['createdByName'] = nativeToJson<String>(createdByName);
+    if (transcript != null) {
+      json['transcript'] = transcript!.toJson();
+    }
+    json['analysis'] = analysis.toJson();
+    if (createdByUid != null) {
+      json['createdByUid'] = nativeToJson<String?>(createdByUid);
+    }
+    if (createdBy != null) {
+      json['createdBy'] = createdBy!.toJson();
+    }
     json['createdAt'] = createdAt.toJson();
     return json;
   }
@@ -117,6 +129,7 @@ class ListProjectAnalysesAiAnalyses {
     required this.organizationId,
     this.leadId,
     this.projectId,
+    this.meetingId,
     required this.title,
     required this.sourceType,
     required this.sourceFileName,
@@ -124,11 +137,45 @@ class ListProjectAnalysesAiAnalyses {
     required this.provider,
     this.transcriptionModel,
     required this.analysisModel,
-    required this.transcriptJson,
-    required this.analysisJson,
-    required this.createdBy,
-    required this.createdByName,
+    this.transcript,
+    required this.analysis,
+    this.createdByUid,
+    this.createdBy,
     required this.createdAt,
+  });
+}
+
+@immutable
+class ListProjectAnalysesAiAnalysesCreatedBy {
+  final String name;
+  ListProjectAnalysesAiAnalysesCreatedBy.fromJson(dynamic json):
+  
+  name = nativeFromJson<String>(json['name']);
+  @override
+  bool operator ==(Object other) {
+    if(identical(this, other)) {
+      return true;
+    }
+    if(other.runtimeType != runtimeType) {
+      return false;
+    }
+
+    final ListProjectAnalysesAiAnalysesCreatedBy otherTyped = other as ListProjectAnalysesAiAnalysesCreatedBy;
+    return name == otherTyped.name;
+    
+  }
+  @override
+  int get hashCode => name.hashCode;
+  
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic> json = {};
+    json['name'] = nativeToJson<String>(name);
+    return json;
+  }
+
+  ListProjectAnalysesAiAnalysesCreatedBy({
+    required this.name,
   });
 }
 

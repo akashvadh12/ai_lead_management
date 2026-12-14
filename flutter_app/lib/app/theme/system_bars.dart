@@ -12,19 +12,14 @@ SystemUiOverlayStyle systemBarsFor(
 }) {
   final dark = scheme.brightness == Brightness.dark;
   final navColor = navigationColor ?? background;
-  final navDark =
-      ThemeData.estimateBrightnessForColor(navColor) == Brightness.dark;
+  final navDark = ThemeData.estimateBrightnessForColor(navColor) == Brightness.dark;
   final statusLight = lightStatusIcons || dark;
   return SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: statusLight ? Brightness.light : Brightness.dark,
-    statusBarBrightness: statusLight
-        ? Brightness.dark
-        : Brightness.light, // iOS expresses it inversely
+    statusBarBrightness: statusLight ? Brightness.dark : Brightness.light, // iOS expresses it inversely
     systemNavigationBarColor: navColor,
-    systemNavigationBarIconBrightness: navDark
-        ? Brightness.light
-        : Brightness.dark,
+    systemNavigationBarIconBrightness: navDark ? Brightness.light : Brightness.dark,
     systemNavigationBarDividerColor: Colors.transparent,
     systemNavigationBarContrastEnforced: false,
     systemStatusBarContrastEnforced: false,

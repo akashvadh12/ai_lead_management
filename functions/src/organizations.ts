@@ -1,10 +1,10 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { requireAuth } from "./lib/auth";
 import { logActivity } from "./lib/activity";
 import { DEFAULT_USAGE_LIMITS, MAX_ORGS_PER_USER } from "./lib/config";
 import { ensureUserProfile, gqlRead, gqlWrite } from "./lib/dataconnect";
-import { ALL_PERMISSIONS, defaultRolePermissions } from "./lib/permissions";
+import { ALL_PERMISSIONS } from "./lib/permissions";
 import { requireString, slugify } from "./lib/util";
 
 export const createOrganization = onCall(async (request) => {
@@ -18,10 +18,10 @@ export const createOrganization = onCall(async (request) => {
   const description = requireString(data, "description", { max: 1000, optional: true });
 
   const owned = await gqlRead<{ organizations: Array<{ id: string }> }>(
-    `query OwnedOrgs($ownerId: String!) {
-      organizations(where: { ownerId: { eq: $ownerId } }) { id }
+    `query OwnedOrgs($ownerUid: String!) {
+      organizations(where: { ownerUid: { eq: $ownerUid } }) { id }
     }`,
-    { ownerId: caller.uid },
+    { ownerUid: caller.uid },
   );
   if ((owned.organizations?.length ?? 0) >= MAX_ORGS_PER_USER) {
     throw new HttpsError("resource-exhausted", `You can own at most ${MAX_ORGS_PER_USER} organizations.`);
@@ -34,12 +34,21 @@ export const createOrganization = onCall(async (request) => {
   );
   const displayName = profile.userProfile?.name || caller.name;
 
+  const organizationId = randomUUID();
   const slug = `${slugify(name)}-${randomBytes(3).toString("hex")}`;
-  const created = await gqlWrite<{ organization_insert: { id: string } }>(
-    `mutation CreateOrg(
+  const memberPerms = ALL_PERMISSIONS.map((permission) => ({
+    organizationId,
+    userUid: caller.uid,
+    permission,
+    allowed: true,
+  }));
+
+  await gqlWrite(
+    `mutation CreateOrgTx(
+      $orgId: UUID!
       $name: String!
       $slug: String!
-      $ownerId: String!
+      $ownerUid: String!
       $industry: String!
       $website: String!
       $phone: String!
@@ -47,14 +56,14 @@ export const createOrganization = onCall(async (request) => {
       $description: String!
       $maxMembers: Int!
       $maxLeads: Int!
-      $rolePermissionsJson: String!
-      $updatedBy: String!
-    ) {
+      $memberPerms: [OrganizationMemberPermission_Data!]!
+    ) @transaction {
       organization_insert(
         data: {
+          id: $orgId
           name: $name
           slug: $slug
-          ownerId: $ownerId
+          ownerUid: $ownerUid
           plan: "free"
           status: "active"
           industry: $industry
@@ -64,16 +73,28 @@ export const createOrganization = onCall(async (request) => {
           description: $description
           maxMembers: $maxMembers
           maxLeads: $maxLeads
-          memberCount: 1
-          rolePermissionsJson: $rolePermissionsJson
-          updatedBy: $updatedBy
+          updatedByUid: $ownerUid
         }
+      )
+      organizationMember_upsert(
+        data: {
+          organizationId: $orgId
+          userUid: $ownerUid
+          role: "owner"
+          status: "active"
+        }
+      )
+      organizationMemberPermission_insertMany(data: $memberPerms)
+      userProfile_update(
+        key: { uid: $ownerUid }
+        data: { activeOrganizationId: $orgId, updatedAt_expr: "request.time" }
       )
     }`,
     {
+      orgId: organizationId,
       name,
       slug,
-      ownerId: caller.uid,
+      ownerUid: caller.uid,
       industry,
       website,
       phone,
@@ -81,45 +102,7 @@ export const createOrganization = onCall(async (request) => {
       description,
       maxMembers: DEFAULT_USAGE_LIMITS.maxMembers,
       maxLeads: DEFAULT_USAGE_LIMITS.maxLeads,
-      rolePermissionsJson: JSON.stringify(defaultRolePermissions()),
-      updatedBy: caller.uid,
-    },
-  );
-  const organizationId = created.organization_insert.id;
-
-  await gqlWrite(
-    `mutation AddOwnerMember(
-      $organizationId: UUID!
-      $activeOrgId: String!
-      $userUid: String!
-      $name: String!
-      $email: String!
-      $permissionsJson: String!
-    ) {
-      organizationMember_upsert(
-        data: {
-          organizationId: $organizationId
-          userUid: $userUid
-          name: $name
-          email: $email
-          role: "owner"
-          permissionsJson: $permissionsJson
-          status: "active"
-          invitedBy: null
-        }
-      )
-      userProfile_update(
-        key: { uid: $userUid }
-        data: { activeOrganizationId: $activeOrgId }
-      )
-    }`,
-    {
-      organizationId,
-      activeOrgId: organizationId,
-      userUid: caller.uid,
-      name: displayName,
-      email: caller.email ?? "",
-      permissionsJson: JSON.stringify([...ALL_PERMISSIONS]),
+      memberPerms,
     },
   );
 
@@ -127,22 +110,9 @@ export const createOrganization = onCall(async (request) => {
     action: "organization.created",
     entityType: "organization",
     entityId: organizationId,
-    actorId: caller.uid,
-    actorName: displayName,
+    actorUid: caller.uid,
     summary: `${displayName} created the organization`,
   });
 
   return { organizationId };
 });
-
-export async function propagateOrganizationName(orgId: string, name: string): Promise<void> {
-  await gqlWrite(
-    `mutation SyncInviteOrgName($orgId: UUID!, $name: String!) {
-      invitation_updateMany(
-        where: { organizationId: { eq: $orgId }, status: { eq: "pending" } }
-        data: { organizationName: $name }
-      )
-    }`,
-    { orgId, name },
-  );
-}

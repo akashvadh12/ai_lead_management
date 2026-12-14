@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/app_config.dart';
+import '../../../shared/widgets/common.dart';
 
 /// Shown when Firebase has not been configured for this build yet
 /// (placeholder `lib/firebase_options.dart`, or initialisation failed).
@@ -31,8 +32,8 @@ class SetupRequiredScreen extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                Icon(Icons.cloud_off_outlined, size: 56, color: theme.colorScheme.primary),
-                const SizedBox(height: 16),
+                const Center(child: IconBadge(icon: Icons.cloud_off_outlined, size: 64)),
+                const SizedBox(height: 20),
                 Text('Firebase setup required', style: theme.textTheme.headlineSmall, textAlign: TextAlign.center),
                 const SizedBox(height: 8),
                 Text(
@@ -47,7 +48,12 @@ class SetupRequiredScreen extends StatelessWidget {
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Card(
                       child: ListTile(
-                        leading: CircleAvatar(child: Text('${index + 1}')),
+                        leading: CircleAvatar(
+                          radius: 16,
+                          backgroundColor: theme.colorScheme.primaryContainer,
+                          foregroundColor: theme.colorScheme.onPrimaryContainer,
+                          child: Text('${index + 1}', style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onPrimaryContainer)),
+                        ),
                         title: Text(step.$1),
                         subtitle: SelectableText(step.$2),
                         trailing: step.$2.contains('\n') || step.$2.startsWith('flutterfire')
@@ -57,8 +63,7 @@ class SetupRequiredScreen extends StatelessWidget {
                                 onPressed: () {
                                   final command = step.$2.split('\n').last;
                                   Clipboard.setData(ClipboardData(text: command));
-                                  ScaffoldMessenger.of(context)
-                                      .showSnackBar(SnackBar(content: Text('Copied: $command')));
+                                  showSnack(context, 'Copied: $command');
                                 },
                               )
                             : null,

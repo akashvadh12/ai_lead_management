@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/utils/formatters.dart';
@@ -16,14 +15,10 @@ class OrganizationSettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final org = context.select<OrganizationCubit, Organization?>(
-      (c) => c.state.organization,
-    );
+    final org = context.select<OrganizationCubit, Organization?>((c) => c.state.organization);
     return Scaffold(
       appBar: AppBar(title: const Text('Organization settings')),
-      body: org == null
-          ? const LoadingView()
-          : _OrganizationSettingsForm(key: ValueKey(org.id), organization: org),
+      body: org == null ? const LoadingView() : _OrganizationSettingsForm(key: ValueKey(org.id), organization: org),
     );
   }
 }
@@ -33,8 +28,7 @@ class _OrganizationSettingsForm extends StatefulWidget {
   final Organization organization;
 
   @override
-  State<_OrganizationSettingsForm> createState() =>
-      _OrganizationSettingsFormState();
+  State<_OrganizationSettingsForm> createState() => _OrganizationSettingsFormState();
 }
 
 class _OrganizationSettingsFormState extends State<_OrganizationSettingsForm> {
@@ -89,63 +83,45 @@ class _OrganizationSettingsFormState extends State<_OrganizationSettingsForm> {
     final org = widget.organization;
     return Form(
       key: _formKey,
-      child: ContentWidth(
-        child: ListView(
-          padding: scrollPadding(context, const EdgeInsets.all(16)),
-          children: [
-            SectionCard(
-              title: 'Workspace',
-              child: Column(
-                children: [
-                  InfoRow(
-                    icon: Icons.tag,
-                    label: 'Workspace ID',
-                    value: org.slug,
-                  ),
-                  InfoRow(
-                    icon: Icons.workspace_premium_outlined,
-                    label: 'Plan',
-                    value: org.plan.toUpperCase(),
-                  ),
-                  InfoRow(
-                    icon: Icons.group_outlined,
-                    label: 'Members (usage limit)',
-                    value:
-                        '${org.memberCount}${org.maxMembers != null ? ' / ${org.maxMembers}' : ''}',
-                  ),
-                  InfoRow(
-                    icon: Icons.event_outlined,
-                    label: 'Created',
-                    value: Formatters.date(org.createdAt),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            if (!canEdit)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(
-                  'Only members with the "Edit organization profile" permission can change these details.',
-                  style: Theme.of(context).textTheme.bodySmall,
+      child: AppFormBody(
+        children: [
+          SectionCard(
+            title: 'Workspace',
+            child: Column(
+              children: [
+                InfoRow(icon: Icons.tag, label: 'Workspace ID', value: org.slug),
+                InfoRow(icon: Icons.workspace_premium_outlined, label: 'Plan', value: org.plan.toUpperCase()),
+                InfoRow(
+                  icon: Icons.group_outlined,
+                  label: 'Members (usage limit)',
+                  value: '${org.memberCount}${org.maxMembers != null ? ' / ${org.maxMembers}' : ''}',
                 ),
-              ),
-            OrganizationFormFields(controllers: _controllers, enabled: canEdit),
-            const SizedBox(height: 24),
-            if (canEdit)
-              BusyButton(
-                label: 'Save changes',
-                icon: Icons.save_outlined,
-                onPressed: _save,
-              ),
-            const SizedBox(height: 16),
-            Text(
-              'Logo upload, workspace settings and billing arrive in a later phase.',
-              style: Theme.of(context).textTheme.bodySmall,
-              textAlign: TextAlign.center,
+                InfoRow(icon: Icons.event_outlined, label: 'Created', value: Formatters.date(org.createdAt)),
+              ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 16),
+          if (!canEdit)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 16),
+              child: InfoBanner(
+                icon: Icons.lock_outline_rounded,
+                message: 'Only members with the "Edit organization profile" permission can change these details.',
+              ),
+            ),
+          SectionCard(
+            title: 'Company profile',
+            child: OrganizationFormFields(controllers: _controllers, enabled: canEdit),
+          ),
+          const SizedBox(height: 24),
+          if (canEdit) AppButton.primary(label: 'Save changes', icon: Icons.save_outlined, onPressed: _save),
+          const SizedBox(height: 16),
+          Text(
+            'Logo upload, workspace settings and billing arrive in a later phase.',
+            style: Theme.of(context).textTheme.bodySmall,
+            textAlign: TextAlign.center,
+          ),
+        ],
       ),
     );
   }

@@ -37,13 +37,41 @@ Map<String, dynamic> decodeJsonMap(String? raw) {
 
 num? asNum(Object? value) => value is num ? value : null;
 
+class RealtimeEntityEvent {
+  const RealtimeEntityEvent({
+    required this.channel,
+    this.orgId,
+    this.entityType,
+    this.entityId,
+    this.projectId,
+    this.actorUid,
+  });
+
+  final String channel;
+  final String? orgId;
+  final String? entityType;
+  final String? entityId;
+  final String? projectId;
+  final String? actorUid;
+}
+
 /// Broadcast invalidation bus so SQL Connect queries react instantaneously to
-/// local mutations without needing Firestore snapshot listeners.
+/// local mutations and Firestore remote sync signals.
 class SqlSyncBus {
   SqlSyncBus._();
   static final SqlSyncBus instance = SqlSyncBus._();
 
   final Map<String, StreamController<void>> _channels = {};
+  final StreamController<RealtimeEntityEvent> _events = StreamController<RealtimeEntityEvent>.broadcast();
+  bool _realtimeConnected = false;
+
+  bool get isRealtimeConnected => _realtimeConnected;
+
+  Stream<RealtimeEntityEvent> get entityStream => _events.stream;
+
+  void setRealtimeConnected(bool connected) {
+    _realtimeConnected = connected;
+  }
 
   Stream<void> stream(String channel) =>
       _channels.putIfAbsent(channel, () => StreamController<void>.broadcast()).stream;
@@ -52,6 +80,25 @@ class SqlSyncBus {
     final controller = _channels[channel];
     if (controller != null && !controller.isClosed) {
       controller.add(null);
+    }
+  }
+
+  void notifyChannels(Iterable<String> channelNames, {RealtimeEntityEvent? event}) {
+    final unique = channelNames.toSet();
+    for (final name in unique) {
+      notify(name);
+      if (event != null && !_events.isClosed) {
+        _events.add(
+          RealtimeEntityEvent(
+            channel: name,
+            orgId: event.orgId,
+            entityType: event.entityType,
+            entityId: event.entityId,
+            projectId: event.projectId,
+            actorUid: event.actorUid,
+          ),
+        );
+      }
     }
   }
 
@@ -65,7 +112,8 @@ class SqlSyncBus {
 }
 
 /// Emits the initial [loader] result immediately, then re-runs whenever
-/// [channels] receive a mutation notification (plus an optional periodic sync).
+/// [channels] receive a mutation or remote signal (with fallback polling only
+/// when the live Firestore sync stream is offline).
 Stream<T> watchSql<T>(
   Future<T> Function() loader,
   List<String> channels, {
@@ -94,7 +142,11 @@ Stream<T> watchSql<T>(
         subs.add(SqlSyncBus.instance.stream(ch).listen((_) => refresh!()));
       }
       if (pollInterval != null) {
-        timer = Timer.periodic(pollInterval, (_) => refresh!());
+        timer = Timer.periodic(pollInterval, (_) {
+          if (!SqlSyncBus.instance.isRealtimeConnected) {
+            refresh!();
+          }
+        });
       }
       refresh();
     },

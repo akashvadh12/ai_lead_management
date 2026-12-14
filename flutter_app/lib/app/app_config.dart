@@ -6,7 +6,7 @@ class AppConfig {
   const AppConfig._();
 
   /// User-facing product name. Never hard-code the product name elsewhere.
-  static const String appName = 'resiliencesoft-briefly-ai';
+  static const String appName = 'Resiliencesoft Briefly AI';
 
   /// Short tagline used on the splash and auth screens.
   static const String appTagline = 'Leads, projects and meeting intelligence';
@@ -47,7 +47,7 @@ class AppConfig {
   /// Base URL for the unified Next.js `/api/v1` backend.
   /// Override with `--dart-define=API_BASE_URL=https://...` when building.
   static const String apiBaseUrlOverride = String.fromEnvironment('API_BASE_URL');
-  static const String defaultApiBaseUrl = 'https://screening-jerusalem-same-schedule.trycloudflare.com';
+  static const String defaultApiBaseUrl = 'https://buck-phone-handles-enrolled.trycloudflare.com';
 
   static String resolvedApiBaseUrl({bool isAndroid = false}) {
     if (apiBaseUrlOverride.isNotEmpty) {

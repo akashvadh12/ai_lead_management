@@ -160,6 +160,51 @@ class AiService {
     return analysis;
   }
 
+  /// Translates free-text snippets (`id → text`) into [target] for PDF content.
+  /// Snippets the server could not translate are returned unchanged. Batches
+  /// run in parallel and each is limited to [timeout], so this never hangs.
+  Future<Map<String, String>> translateTexts(
+    Map<String, String> texts,
+    MeetingLanguage target, {
+    Duration timeout = const Duration(seconds: 90),
+  }) async {
+    final entries = texts.entries.where((e) => e.value.trim().isNotEmpty).toList();
+    const batchSize = 150;
+    Future<Map<String, String>> translateBatch(List<MapEntry<String, String>> chunk) async {
+      final data = await _api
+          .post('/ai/analyze', {
+            'task': 'translate_texts',
+            'items': [
+              for (final e in chunk) {'id': e.key, 'text': e.value},
+            ],
+            'targetLanguage': target == MeetingLanguage.auto ? MeetingLanguage.english.key : target.key,
+          })
+          .timeout(
+            timeout,
+            onTimeout: () => throw const AiException(
+              AiErrorKind.timeout,
+              'The translation took too long. Check the connection to the server and try again.',
+            ),
+          );
+      final out = <String, String>{};
+      final items = data['items'];
+      if (items is List) {
+        for (final item in items.whereType<Map>()) {
+          final id = asString(item['id']);
+          final text = asString(item['text']);
+          if (id.isNotEmpty && text.trim().isNotEmpty) out[id] = text;
+        }
+      }
+      return out;
+    }
+
+    final results = await Future.wait([
+      for (var i = 0; i < entries.length; i += batchSize)
+        translateBatch(entries.sublist(i, i + batchSize > entries.length ? entries.length : i + batchSize)),
+    ]);
+    return {for (final r in results) ...r};
+  }
+
   Future<String> generateProjectOverview({
     required Map<String, dynamic> project,
     required List<AiAnalysisRecord> analyses,

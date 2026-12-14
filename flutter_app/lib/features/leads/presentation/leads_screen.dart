@@ -58,6 +58,7 @@ class _LeadsViewState extends State<_LeadsView> {
   @override
   Widget build(BuildContext context) {
     final canCreate = context.select<OrganizationCubit, bool>((c) => c.state.permissions.can(AppPermission.leadsCreate));
+    final canUpdate = context.select<OrganizationCubit, bool>((c) => c.state.permissions.can(AppPermission.leadsUpdate));
     final canDelete = context.select<OrganizationCubit, bool>((c) => c.state.permissions.can(AppPermission.leadsDelete));
     return Scaffold(
       appBar: AppBar(
@@ -89,7 +90,7 @@ class _LeadsViewState extends State<_LeadsView> {
                 controller: _search,
                 decoration: InputDecoration(
                   hintText: 'Search name, company, contact, phone, tag…',
-                  prefixIcon: const Icon(Icons.search),
+                  prefixIcon: const Icon(Icons.search, size: 20),
                   suffixIcon: ValueListenableBuilder<TextEditingValue>(
                     valueListenable: _search,
                     builder: (context, value, _) => value.text.isEmpty
@@ -146,14 +147,19 @@ class _LeadsViewState extends State<_LeadsView> {
                         if (i == leads.length) {
                           return Padding(
                             padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: OutlinedButton(
+                            child: AppButton.secondary(
                               onPressed: context.read<LeadListCubit>().loadMore,
-                              child: const Text('Load more'),
+                              icon: Icons.expand_more_rounded,
+                              label: 'Load more',
                             ),
                           );
                         }
                         final lead = leads[i];
-                        final card = LeadCard(lead: lead);
+                        final card = LeadCard(
+                          lead: lead,
+                          onEdit: canUpdate ? () => context.push(AppRoutes.editLead(lead.id)) : null,
+                          onDelete: canDelete ? () => _confirmDeleteLead(context, lead) : null,
+                        );
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: canDelete
@@ -218,7 +224,7 @@ class _SwipeDeleteBackground extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       decoration: BoxDecoration(
         color: scheme.error,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Icon(Icons.delete_outline, color: scheme.onError),
     );

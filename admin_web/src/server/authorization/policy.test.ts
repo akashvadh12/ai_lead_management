@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { ApiError } from '../http/errors.ts';
 import {
   assertTenantMatch,
-  deterministicInvitationId,
   isProjectVisibleToMember,
 } from './policy.ts';
 
@@ -41,12 +40,4 @@ test('isProjectVisibleToMember restricts unprivileged members to assigned or cre
     }),
     true,
   );
-});
-
-test('deterministicInvitationId isolates identical emails across organizations', () => {
-  const a = deterministicInvitationId('org-1', 'Alice@Example.com');
-  const aDup = deterministicInvitationId('org-1', 'alice@example.com');
-  const b = deterministicInvitationId('org-2', 'alice@example.com');
-  assert.equal(a, aDup);
-  assert.notEqual(a, b);
 });

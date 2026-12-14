@@ -4,8 +4,11 @@ import { AI_PROVIDERS, type AiProviderKey, type AiSettingsState } from './types'
 export interface MaskedKeyMeta {
   configured: boolean;
   masked: string;
+  maskedList?: string[];
+  keyCount?: number;
   keyVersion: number;
   updatedAt?: string;
+  keyUsage?: Array<{ status: 'unused' | 'used' | 'rate_limited'; lastUsedAt?: string; rateLimitedAt?: string }>;
 }
 
 export interface MaskedAiSettings extends AiSettingsState {
@@ -17,7 +20,6 @@ export function defaultAiSettings(): MaskedAiSettings {
     provider: 'gemini',
     apiKeys: {},
     maskedKeys: {},
-    baseUrl: '',
     transcriptionModel: AI_PROVIDERS.gemini.transcriptionModel,
     analysisModel: AI_PROVIDERS.gemini.defaultModel,
   };
@@ -37,7 +39,6 @@ export async function syncAiSettingsFromSql(): Promise<MaskedAiSettings> {
   try {
     const res = await apiGet<{
       provider: AiProviderKey;
-      baseUrl: string;
       transcriptionModel: string;
       analysisModel: string;
       keys: Record<AiProviderKey, MaskedKeyMeta>;
@@ -48,7 +49,6 @@ export async function syncAiSettingsFromSql(): Promise<MaskedAiSettings> {
       provider,
       apiKeys: {},
       maskedKeys: res.keys ?? {},
-      baseUrl: res.baseUrl || meta.defaultBaseUrl,
       transcriptionModel: res.transcriptionModel || AI_PROVIDERS.gemini.transcriptionModel,
       analysisModel: res.analysisModel || meta.defaultModel,
     };
@@ -64,15 +64,34 @@ export async function saveAiSettings(
 ): Promise<MaskedAiSettings> {
   await apiPatch('/ai/settings', {
     provider: next.provider,
-    baseUrl: next.baseUrl,
     transcriptionModel: next.transcriptionModel,
     analysisModel: next.analysisModel,
   });
 
   const clean = candidateKey?.trim() || '';
   if (clean) {
-    await apiPut(`/ai/keys/${next.provider}`, { apiKey: clean });
+    await apiPut(`/ai/keys/${next.provider}`, { action: 'add', apiKey: clean });
   }
+  return syncAiSettingsFromSql();
+}
+
+export async function addAiBackupKey(provider: AiProviderKey, apiKey: string): Promise<MaskedAiSettings> {
+  await apiPut(`/ai/keys/${provider}`, { action: 'add', apiKey: apiKey.trim() });
+  return syncAiSettingsFromSql();
+}
+
+export async function removeAiApiKeyAt(provider: AiProviderKey, index: number): Promise<MaskedAiSettings> {
+  await apiPut(`/ai/keys/${provider}`, { action: 'remove', index });
+  return syncAiSettingsFromSql();
+}
+
+export async function promoteAiApiKey(provider: AiProviderKey, index: number): Promise<MaskedAiSettings> {
+  await apiPut(`/ai/keys/${provider}`, { action: 'promote', index });
+  return syncAiSettingsFromSql();
+}
+
+export async function reorderAiApiKeys(provider: AiProviderKey, order: number[]): Promise<MaskedAiSettings> {
+  await apiPut(`/ai/keys/${provider}`, { action: 'reorder', order });
   return syncAiSettingsFromSql();
 }
 

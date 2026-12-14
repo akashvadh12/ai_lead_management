@@ -2,6 +2,7 @@ import 'server-only';
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { getEmailConfig, isValidEmail, sendEmail } from '../email/provider.ts';
+import { scheduleRealtimeSignal } from '../realtime/signals.ts';
 
 export interface DeliveryRecipient {
   uid: string | null;
@@ -26,14 +27,31 @@ export async function resolveProjectRecipients(
   requested: { recipientUids?: string[]; emails?: string[] },
 ): Promise<DeliveryRecipient[]> {
   const res = await gqlRead<{
-    organizationMembers: Array<{ userUid: string; name: string; email: string; status: string }>;
+    organizationMembers: Array<{
+      userUid: string;
+      status: string;
+      user: { name: string; email: string } | null;
+    }>;
   }>(
     `query DeliveryMembers($orgId: UUID!) {
-      organizationMembers(where: { organizationId: { eq: $orgId } }) { userUid name email status }
+      organizationMembers(where: { organizationId: { eq: $orgId } }) {
+        userUid
+        status
+        user {
+          name
+          email
+        }
+      }
     }`,
     { orgId: organizationId },
   );
-  const active = (res.organizationMembers ?? []).filter((m) => m.status === 'active');
+  const active = (res.organizationMembers ?? [])
+    .filter((m) => m.status === 'active')
+    .map((m) => ({
+      userUid: m.userUid,
+      name: m.user?.name ?? '',
+      email: m.user?.email ?? '',
+    }));
   const byUid = new Map(active.map((m) => [m.userUid, m]));
   const byEmail = new Map(active.map((m) => [m.email.toLowerCase(), m]));
 
@@ -85,22 +103,21 @@ export async function deliverToRecipients(opts: {
     if (r.uid) {
       await gqlWrite(
         `mutation DeliveryInsertNotification(
-          $orgId: UUID! $recipientUid: String! $recipientEmail: String! $projectId: UUID
+          $orgId: UUID! $recipientUid: String! $projectId: UUID
           $entityType: String! $entityId: String! $subject: String! $body: String!
           $channel: String! $deliveryStatus: String! $errorMessage: String!
-          $senderUid: String! $senderName: String!
+          $senderUid: String
         ) {
           notificationMessage_insert(data: {
-            organizationId: $orgId recipientUid: $recipientUid recipientEmail: $recipientEmail
+            organizationId: $orgId recipientUid: $recipientUid
             projectId: $projectId entityType: $entityType entityId: $entityId subject: $subject
             body: $body channel: $channel deliveryStatus: $deliveryStatus errorMessage: $errorMessage
-            senderUid: $senderUid senderName: $senderName
+            senderUid: $senderUid
           })
         }`,
         {
           orgId: opts.organizationId,
           recipientUid: r.uid,
-          recipientEmail: r.email,
           projectId: opts.projectId,
           entityType: opts.entityType,
           entityId: opts.entityId,
@@ -110,12 +127,24 @@ export async function deliverToRecipients(opts: {
           deliveryStatus: email === 'failed' ? 'email_failed' : 'delivered',
           errorMessage: (error ?? '').slice(0, 500),
           senderUid: opts.sender.uid,
-          senderName: opts.sender.name,
         },
       );
       inApp = true;
     }
     results.push({ ...r, inApp, email, error });
+  }
+  const recipientUids = opts.recipients.map((r) => r.uid).filter((uid): uid is string => Boolean(uid));
+  if (recipientUids.length) {
+    scheduleRealtimeSignal({
+      organizationId: opts.organizationId,
+      targetUids: recipientUids,
+      channels: ['notifications'],
+      entityType: opts.entityType,
+      entityId: opts.entityId,
+      projectId: opts.projectId,
+      actorUid: opts.sender.uid,
+      source: 'server',
+    });
   }
   return { recipients: results, emailProvider: cfg.provider, sentAt: new Date().toISOString() };
 }
@@ -123,8 +152,19 @@ export async function deliverToRecipients(opts: {
 export async function listMyNotifications(organizationId: string, uid: string) {
   const res = await gqlRead<{
     notificationMessages: Array<{
-      id: string; projectId: string | null; entityType: string; entityId: string; subject: string; body: string;
-      channel: string; deliveryStatus: string; senderName: string; readAt: string | null; createdAt: string;
+      id: string;
+      projectId: string | null;
+      entityType: string;
+      entityId: string;
+      subject: string;
+      body: string;
+      channel: string;
+      deliveryStatus: string;
+      senderUid: string | null;
+      sender: { name: string } | null;
+      recipient: { email: string } | null;
+      readAt: string | null;
+      createdAt: string;
     }>;
   }>(
     `query ServerMyNotifications($orgId: UUID!, $uid: String!) {
@@ -132,11 +172,39 @@ export async function listMyNotifications(organizationId: string, uid: string) {
         where: { organizationId: { eq: $orgId }, recipientUid: { eq: $uid } }
         orderBy: [{ createdAt: DESC }]
         limit: 100
-      ) { id projectId entityType entityId subject body channel deliveryStatus senderName readAt createdAt }
+      ) {
+        id
+        projectId
+        entityType
+        entityId
+        subject
+        body
+        channel
+        deliveryStatus
+        senderUid
+        sender { name }
+        recipient { email }
+        readAt
+        createdAt
+      }
     }`,
     { orgId: organizationId, uid },
   );
-  const items = res.notificationMessages ?? [];
+  const items = (res.notificationMessages ?? []).map((n) => ({
+    id: n.id,
+    projectId: n.projectId,
+    entityType: n.entityType,
+    entityId: n.entityId,
+    subject: n.subject,
+    body: n.body,
+    channel: n.channel,
+    deliveryStatus: n.deliveryStatus,
+    senderUid: n.senderUid,
+    senderName: n.sender?.name ?? '',
+    recipientEmail: n.recipient?.email ?? '',
+    readAt: n.readAt,
+    createdAt: n.createdAt,
+  }));
   return { items, unread: items.filter((n) => !n.readAt).length };
 }
 
@@ -155,5 +223,14 @@ export async function markNotificationRead(organizationId: string, uid: string, 
     }`,
     { id, readAt: new Date().toISOString() },
   );
+  scheduleRealtimeSignal({
+    organizationId,
+    targetUids: [uid],
+    channels: ['notifications'],
+    entityType: 'notification',
+    entityId: id,
+    actorUid: uid,
+    source: 'server',
+  });
   return { id, read: true };
 }

@@ -5,10 +5,14 @@ class AdminUpsertRolePermissionVariablesBuilder {
   String role;
   String permission;
   bool allowed;
-  String updatedBy;
+  Optional<String> _updatedByUid = Optional.optional(nativeFromJson, nativeToJson);
 
-  final FirebaseDataConnect _dataConnect;
-  AdminUpsertRolePermissionVariablesBuilder(this._dataConnect, {required  this.organizationId,required  this.role,required  this.permission,required  this.allowed,required  this.updatedBy,});
+  final FirebaseDataConnect _dataConnect;  AdminUpsertRolePermissionVariablesBuilder updatedByUid(String? t) {
+   _updatedByUid.value = t;
+   return this;
+  }
+
+  AdminUpsertRolePermissionVariablesBuilder(this._dataConnect, {required  this.organizationId,required  this.role,required  this.permission,required  this.allowed,});
   Deserializer<AdminUpsertRolePermissionData> dataDeserializer = (dynamic json)  => AdminUpsertRolePermissionData.fromJson(jsonDecode(json));
   Serializer<AdminUpsertRolePermissionVariables> varsSerializer = (AdminUpsertRolePermissionVariables vars) => jsonEncode(vars.toJson());
   Future<OperationResult<AdminUpsertRolePermissionData, AdminUpsertRolePermissionVariables>> execute() {
@@ -16,7 +20,7 @@ class AdminUpsertRolePermissionVariablesBuilder {
   }
 
   MutationRef<AdminUpsertRolePermissionData, AdminUpsertRolePermissionVariables> ref() {
-    AdminUpsertRolePermissionVariables vars= AdminUpsertRolePermissionVariables(organizationId: organizationId,role: role,permission: permission,allowed: allowed,updatedBy: updatedBy,);
+    AdminUpsertRolePermissionVariables vars= AdminUpsertRolePermissionVariables(organizationId: organizationId,role: role,permission: permission,allowed: allowed,updatedByUid: _updatedByUid,);
     return _dataConnect.mutation("AdminUpsertRolePermission", dataDeserializer, varsSerializer, vars);
   }
 }
@@ -105,15 +109,24 @@ class AdminUpsertRolePermissionVariables {
   final String role;
   final String permission;
   final bool allowed;
-  final String updatedBy;
+  late final Optional<String>updatedByUid;
   @Deprecated('fromJson is deprecated for Variable classes as they are no longer required for deserialization.')
   AdminUpsertRolePermissionVariables.fromJson(Map<String, dynamic> json):
   
   organizationId = nativeFromJson<String>(json['organizationId']),
   role = nativeFromJson<String>(json['role']),
   permission = nativeFromJson<String>(json['permission']),
-  allowed = nativeFromJson<bool>(json['allowed']),
-  updatedBy = nativeFromJson<String>(json['updatedBy']);
+  allowed = nativeFromJson<bool>(json['allowed']) {
+  
+  
+  
+  
+  
+  
+    updatedByUid = Optional.optional(nativeFromJson, nativeToJson);
+    updatedByUid.value = json['updatedByUid'] == null ? null : nativeFromJson<String>(json['updatedByUid']);
+  
+  }
   @override
   bool operator ==(Object other) {
     if(identical(this, other)) {
@@ -128,11 +141,11 @@ class AdminUpsertRolePermissionVariables {
     role == otherTyped.role && 
     permission == otherTyped.permission && 
     allowed == otherTyped.allowed && 
-    updatedBy == otherTyped.updatedBy;
+    updatedByUid == otherTyped.updatedByUid;
     
   }
   @override
-  int get hashCode => Object.hashAll([organizationId.hashCode, role.hashCode, permission.hashCode, allowed.hashCode, updatedBy.hashCode]);
+  int get hashCode => Object.hashAll([organizationId.hashCode, role.hashCode, permission.hashCode, allowed.hashCode, updatedByUid.hashCode]);
   
 
   Map<String, dynamic> toJson() {
@@ -141,7 +154,9 @@ class AdminUpsertRolePermissionVariables {
     json['role'] = nativeToJson<String>(role);
     json['permission'] = nativeToJson<String>(permission);
     json['allowed'] = nativeToJson<bool>(allowed);
-    json['updatedBy'] = nativeToJson<String>(updatedBy);
+    if(updatedByUid.state == OptionalState.set) {
+      json['updatedByUid'] = updatedByUid.toJson();
+    }
     return json;
   }
 
@@ -150,7 +165,7 @@ class AdminUpsertRolePermissionVariables {
     required this.role,
     required this.permission,
     required this.allowed,
-    required this.updatedBy,
+    required this.updatedByUid,
   });
 }
 

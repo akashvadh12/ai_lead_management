@@ -21,24 +21,20 @@ class ListOrgMembersVariablesBuilder {
 class ListOrgMembersOrganizationMembers {
   final String organizationId;
   final String userUid;
-  final String name;
-  final String email;
+  final ListOrgMembersOrganizationMembersUser user;
   final String role;
-  final String permissionsJson;
   final String status;
-  final String? invitedBy;
+  final String? invitedByUid;
   final Timestamp joinedAt;
   final Timestamp updatedAt;
   ListOrgMembersOrganizationMembers.fromJson(dynamic json):
   
   organizationId = nativeFromJson<String>(json['organizationId']),
   userUid = nativeFromJson<String>(json['userUid']),
-  name = nativeFromJson<String>(json['name']),
-  email = nativeFromJson<String>(json['email']),
+  user = ListOrgMembersOrganizationMembersUser.fromJson(json['user']),
   role = nativeFromJson<String>(json['role']),
-  permissionsJson = nativeFromJson<String>(json['permissionsJson']),
   status = nativeFromJson<String>(json['status']),
-  invitedBy = json['invitedBy'] == null ? null : nativeFromJson<String>(json['invitedBy']),
+  invitedByUid = json['invitedByUid'] == null ? null : nativeFromJson<String>(json['invitedByUid']),
   joinedAt = Timestamp.fromJson(json['joinedAt']),
   updatedAt = Timestamp.fromJson(json['updatedAt']);
   @override
@@ -53,31 +49,27 @@ class ListOrgMembersOrganizationMembers {
     final ListOrgMembersOrganizationMembers otherTyped = other as ListOrgMembersOrganizationMembers;
     return organizationId == otherTyped.organizationId && 
     userUid == otherTyped.userUid && 
-    name == otherTyped.name && 
-    email == otherTyped.email && 
+    user == otherTyped.user && 
     role == otherTyped.role && 
-    permissionsJson == otherTyped.permissionsJson && 
     status == otherTyped.status && 
-    invitedBy == otherTyped.invitedBy && 
+    invitedByUid == otherTyped.invitedByUid && 
     joinedAt == otherTyped.joinedAt && 
     updatedAt == otherTyped.updatedAt;
     
   }
   @override
-  int get hashCode => Object.hashAll([organizationId.hashCode, userUid.hashCode, name.hashCode, email.hashCode, role.hashCode, permissionsJson.hashCode, status.hashCode, invitedBy.hashCode, joinedAt.hashCode, updatedAt.hashCode]);
+  int get hashCode => Object.hashAll([organizationId.hashCode, userUid.hashCode, user.hashCode, role.hashCode, status.hashCode, invitedByUid.hashCode, joinedAt.hashCode, updatedAt.hashCode]);
   
 
   Map<String, dynamic> toJson() {
     Map<String, dynamic> json = {};
     json['organizationId'] = nativeToJson<String>(organizationId);
     json['userUid'] = nativeToJson<String>(userUid);
-    json['name'] = nativeToJson<String>(name);
-    json['email'] = nativeToJson<String>(email);
+    json['user'] = user.toJson();
     json['role'] = nativeToJson<String>(role);
-    json['permissionsJson'] = nativeToJson<String>(permissionsJson);
     json['status'] = nativeToJson<String>(status);
-    if (invitedBy != null) {
-      json['invitedBy'] = nativeToJson<String?>(invitedBy);
+    if (invitedByUid != null) {
+      json['invitedByUid'] = nativeToJson<String?>(invitedByUid);
     }
     json['joinedAt'] = joinedAt.toJson();
     json['updatedAt'] = updatedAt.toJson();
@@ -87,14 +79,58 @@ class ListOrgMembersOrganizationMembers {
   ListOrgMembersOrganizationMembers({
     required this.organizationId,
     required this.userUid,
-    required this.name,
-    required this.email,
+    required this.user,
     required this.role,
-    required this.permissionsJson,
     required this.status,
-    this.invitedBy,
+    this.invitedByUid,
     required this.joinedAt,
     required this.updatedAt,
+  });
+}
+
+@immutable
+class ListOrgMembersOrganizationMembersUser {
+  final String name;
+  final String email;
+  final String? photoUrl;
+  ListOrgMembersOrganizationMembersUser.fromJson(dynamic json):
+  
+  name = nativeFromJson<String>(json['name']),
+  email = nativeFromJson<String>(json['email']),
+  photoUrl = json['photoUrl'] == null ? null : nativeFromJson<String>(json['photoUrl']);
+  @override
+  bool operator ==(Object other) {
+    if(identical(this, other)) {
+      return true;
+    }
+    if(other.runtimeType != runtimeType) {
+      return false;
+    }
+
+    final ListOrgMembersOrganizationMembersUser otherTyped = other as ListOrgMembersOrganizationMembersUser;
+    return name == otherTyped.name && 
+    email == otherTyped.email && 
+    photoUrl == otherTyped.photoUrl;
+    
+  }
+  @override
+  int get hashCode => Object.hashAll([name.hashCode, email.hashCode, photoUrl.hashCode]);
+  
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic> json = {};
+    json['name'] = nativeToJson<String>(name);
+    json['email'] = nativeToJson<String>(email);
+    if (photoUrl != null) {
+      json['photoUrl'] = nativeToJson<String?>(photoUrl);
+    }
+    return json;
+  }
+
+  ListOrgMembersOrganizationMembersUser({
+    required this.name,
+    required this.email,
+    this.photoUrl,
   });
 }
 

@@ -26,7 +26,7 @@ class AdminGetMeetingJobMeetingProcessingJob {
   final String status;
   final int attempts;
   final String errorMessage;
-  final String triggeredBy;
+  final String? triggeredByUid;
   final Timestamp? startedAt;
   final Timestamp? completedAt;
   final Timestamp createdAt;
@@ -40,7 +40,7 @@ class AdminGetMeetingJobMeetingProcessingJob {
   status = nativeFromJson<String>(json['status']),
   attempts = nativeFromJson<int>(json['attempts']),
   errorMessage = nativeFromJson<String>(json['errorMessage']),
-  triggeredBy = nativeFromJson<String>(json['triggeredBy']),
+  triggeredByUid = json['triggeredByUid'] == null ? null : nativeFromJson<String>(json['triggeredByUid']),
   startedAt = json['startedAt'] == null ? null : Timestamp.fromJson(json['startedAt']),
   completedAt = json['completedAt'] == null ? null : Timestamp.fromJson(json['completedAt']),
   createdAt = Timestamp.fromJson(json['createdAt']),
@@ -62,7 +62,7 @@ class AdminGetMeetingJobMeetingProcessingJob {
     status == otherTyped.status && 
     attempts == otherTyped.attempts && 
     errorMessage == otherTyped.errorMessage && 
-    triggeredBy == otherTyped.triggeredBy && 
+    triggeredByUid == otherTyped.triggeredByUid && 
     startedAt == otherTyped.startedAt && 
     completedAt == otherTyped.completedAt && 
     createdAt == otherTyped.createdAt && 
@@ -70,7 +70,7 @@ class AdminGetMeetingJobMeetingProcessingJob {
     
   }
   @override
-  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, meetingId.hashCode, idempotencyKey.hashCode, status.hashCode, attempts.hashCode, errorMessage.hashCode, triggeredBy.hashCode, startedAt.hashCode, completedAt.hashCode, createdAt.hashCode, updatedAt.hashCode]);
+  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, meetingId.hashCode, idempotencyKey.hashCode, status.hashCode, attempts.hashCode, errorMessage.hashCode, triggeredByUid.hashCode, startedAt.hashCode, completedAt.hashCode, createdAt.hashCode, updatedAt.hashCode]);
   
 
   Map<String, dynamic> toJson() {
@@ -82,7 +82,9 @@ class AdminGetMeetingJobMeetingProcessingJob {
     json['status'] = nativeToJson<String>(status);
     json['attempts'] = nativeToJson<int>(attempts);
     json['errorMessage'] = nativeToJson<String>(errorMessage);
-    json['triggeredBy'] = nativeToJson<String>(triggeredBy);
+    if (triggeredByUid != null) {
+      json['triggeredByUid'] = nativeToJson<String?>(triggeredByUid);
+    }
     if (startedAt != null) {
       json['startedAt'] = startedAt!.toJson();
     }
@@ -102,7 +104,7 @@ class AdminGetMeetingJobMeetingProcessingJob {
     required this.status,
     required this.attempts,
     required this.errorMessage,
-    required this.triggeredBy,
+    this.triggeredByUid,
     this.startedAt,
     this.completedAt,
     required this.createdAt,

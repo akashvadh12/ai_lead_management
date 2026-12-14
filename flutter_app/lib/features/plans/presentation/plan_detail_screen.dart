@@ -1,67 +1,113 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../app/theme/app_palette.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/permissions/app_permissions.dart';
-import '../../../core/state/view_state.dart';
+import '../../../core/utils/firestore_utils.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
+import '../../documents/domain/saved_document.dart';
+import '../../documents/presentation/edit_pdf_sheet.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/plan_repository.dart';
 import '../domain/project_plan.dart';
-import 'plan_cubits.dart';
+import '../export/plan_export_screen.dart';
+import 'widgets/plan_progress_card.dart';
 
-/// One plan version: timeline, phases with tasks, risks; mark final and send to members.
-class PlanDetailScreen extends StatelessWidget {
+/// One plan version rendered via StreamBuilder so edits or delivery sync live.
+class PlanDetailScreen extends StatefulWidget {
   const PlanDetailScreen({super.key, required this.projectId, required this.planId});
   final String projectId;
   final String planId;
 
   @override
+  State<PlanDetailScreen> createState() => _PlanDetailScreenState();
+}
+
+class _PlanDetailScreenState extends State<PlanDetailScreen> {
+  Stream<ProjectPlan>? _stream;
+  String? _orgId;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final orgId = context.watch<OrganizationCubit>().state.orgId;
+    if (_stream == null || _orgId != orgId) {
+      _orgId = orgId;
+      _stream = context.read<PlanRepository>().watchPlan(orgId, widget.projectId, widget.planId);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final orgId = context.read<OrganizationCubit>().state.orgId;
-    return BlocProvider(
-      create: (c) => PlanDetailCubit(c.read<PlanRepository>(), orgId: orgId, projectId: projectId, planId: planId),
-      child: BlocBuilder<PlanDetailCubit, ViewState<ProjectPlan>>(
-        builder: (context, state) {
-          final perms = context.watch<OrganizationCubit>().state.permissions;
-          final canEdit = perms.can(AppPermission.projectsUpdate);
-          final canSend = canEdit || perms.can(AppPermission.projectsShare);
-          final plan = state.dataOrNull;
-          return Scaffold(
-            appBar: AppBar(
-              title: Text(plan == null ? 'Plan' : 'Plan v${plan.version}'),
-              actions: [
-                if (plan != null && canEdit && plan.status == 'draft')
-                  IconButton(
-                    tooltip: 'Mark final',
-                    icon: const Icon(Icons.check_circle_outline),
-                    onPressed: () => runGuarded(
-                      context,
-                      () => context.read<PlanDetailCubit>().markFinal(),
-                      successMessage: 'Plan marked final',
-                    ),
+    final perms = context.watch<OrganizationCubit>().state.permissions;
+    final canEdit = perms.can(AppPermission.projectsUpdate);
+    final canSend = canEdit || perms.can(AppPermission.projectsShare);
+    final orgId = _orgId ?? '';
+    return StreamBuilder<ProjectPlan>(
+      stream: _stream,
+      builder: (context, snapshot) {
+        final plan = snapshot.data;
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(plan == null ? 'Plan' : 'Plan v${plan.version}'),
+            actions: [
+              if (plan != null && canEdit && plan.status == 'draft')
+                IconButton(
+                  tooltip: 'Mark final',
+                  icon: const Icon(Icons.check_circle_outline),
+                  onPressed: () => runGuarded(
+                    context,
+                    () => context.read<PlanRepository>().setStatus(orgId, widget.projectId, widget.planId, 'final'),
+                    successMessage: 'Plan marked final',
                   ),
-                if (plan != null && canSend)
-                  IconButton(
-                    tooltip: 'Send to members',
-                    icon: const Icon(Icons.send_outlined),
-                    onPressed: () => _send(context),
-                  ),
-              ],
-            ),
-            body: ViewStateView<ProjectPlan>(
-              state: state,
-              onRetry: context.read<PlanDetailCubit>().load,
-              data: (p) => _PlanBody(plan: p),
-            ),
-          );
-        },
-      ),
+                ),
+              if (plan != null && perms.can('documents.view'))
+                EditPdfButton(
+                  orgId: orgId,
+                  scope: DocumentScope.plan(widget.planId, projectId: widget.projectId),
+                  canEdit: perms.can('documents.edit'),
+                ),
+              if (plan != null)
+                IconButton(
+                  tooltip: 'Export PDF',
+                  icon: const Icon(Icons.picture_as_pdf_outlined),
+                  onPressed: () =>
+                      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PlanExportScreen(plan: plan))),
+                ),
+              if (plan != null && canSend)
+                IconButton(
+                  tooltip: 'Send to members',
+                  icon: const Icon(Icons.send_outlined),
+                  onPressed: () => _send(context, orgId),
+                ),
+            ],
+          ),
+          body: Builder(
+            builder: (context) {
+              if (snapshot.hasError && !snapshot.hasData) {
+                return ErrorView(
+                  error: snapshot.error!,
+                  onRetry: () => SqlSyncBus.instance.notify('plans'),
+                );
+              }
+              if (plan == null) {
+                return const LoadingView();
+              }
+              return _PlanBody(
+                plan: plan,
+                progress: PlanProgressCard(orgId: orgId, projectId: widget.projectId, planId: widget.planId),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
-  Future<void> _send(BuildContext context) async {
+  Future<void> _send(BuildContext context, String orgId) async {
     final message = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
@@ -78,9 +124,11 @@ class PlanDetailScreen extends StatelessWidget {
         ],
       ),
     );
+    final text = message.text;
+    message.dispose();
     if (ok != true || !context.mounted) return;
     try {
-      final n = await context.read<PlanDetailCubit>().send(message: message.text);
+      final n = await context.read<PlanRepository>().send(orgId, widget.projectId, widget.planId, message: text);
       if (context.mounted) showSnack(context, 'Sent to $n member(s)');
     } catch (e) {
       if (context.mounted) showSnack(context, describeError(e), isError: true);
@@ -89,21 +137,24 @@ class PlanDetailScreen extends StatelessWidget {
 }
 
 class _PlanBody extends StatelessWidget {
-  const _PlanBody({required this.plan});
+  const _PlanBody({required this.plan, required this.progress});
   final ProjectPlan plan;
+  final Widget progress;
 
   Color _priority(BuildContext context, String p) => switch (p) {
-        'high' => Colors.red,
-        'low' => Colors.green,
-        _ => Colors.orange,
+        'high' => AppPalette.danger,
+        'low' => AppPalette.success,
+        _ => AppPalette.warning,
       };
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
+    return ContentWidth(
+      child: ListView(
+        padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 16, 16, 32)),
+        children: [
+        progress,
         Text(plan.title, style: theme.textTheme.titleLarge),
         const SizedBox(height: 6),
         Wrap(spacing: 8, runSpacing: 6, children: [
@@ -190,8 +241,9 @@ class _PlanBody extends StatelessWidget {
             ),
           ),
         ],
-        const SizedBox(height: 32),
+        const SizedBox(height: 16),
       ],
+    ),
     );
   }
 }

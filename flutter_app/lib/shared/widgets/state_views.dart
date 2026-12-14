@@ -14,10 +14,13 @@ class LoadingView extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SizedBox(width: 30, height: 30, child: CircularProgressIndicator(strokeWidth: 3)),
+          const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.6)),
           if (message != null) ...[
             const SizedBox(height: 16),
-            Text(message!, style: Theme.of(context).textTheme.bodyMedium),
+            Text(
+              message!,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
           ],
         ],
       ),
@@ -51,7 +54,7 @@ class EmptyState extends StatelessWidget {
     final scheme = theme.colorScheme;
     final tint = color ?? scheme.primary;
     final isDark = theme.brightness == Brightness.dark;
-    final box = compact ? 52.0 : 72.0;
+    final box = compact ? 48.0 : 64.0;
     return Center(
       child: SingleChildScrollView(
         padding: EdgeInsets.all(compact ? 16 : 32),
@@ -64,12 +67,13 @@ class EmptyState extends StatelessWidget {
                 width: box,
                 height: box,
                 decoration: BoxDecoration(
-                  color: tint.withValues(alpha: isDark ? 0.18 : 0.09),
-                  borderRadius: BorderRadius.circular(box * 0.32),
+                  color: tint.withValues(alpha: isDark ? 0.16 : 0.07),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: tint.withValues(alpha: isDark ? 0.3 : 0.14), width: 6, strokeAlign: BorderSide.strokeAlignOutside),
                 ),
                 child: Icon(icon, size: box * 0.46, color: readableOn(tint, isDark)),
               ),
-              SizedBox(height: compact ? 12 : 18),
+              SizedBox(height: compact ? 14 : 20),
               Text(title, style: compact ? theme.textTheme.titleSmall : theme.textTheme.titleMedium, textAlign: TextAlign.center),
               if (message != null) ...[
                 const SizedBox(height: 6),
@@ -104,7 +108,7 @@ class ErrorView extends StatelessWidget {
       message: describeError(error),
       action: onRetry == null
           ? null
-          : FilledButton.tonalIcon(onPressed: onRetry, icon: const Icon(Icons.refresh), label: const Text('Try again')),
+          : AppButton.secondary(onPressed: onRetry, icon: Icons.refresh_rounded, label: 'Try again', expand: false),
     );
   }
 }

@@ -32,7 +32,7 @@ class MeetingsScreen extends StatelessWidget {
         floatingActionButton: canRecord
             ? FloatingActionButton.extended(
                 onPressed: () => context.push(AppRoutes.startMeeting()),
-                icon: const Icon(Icons.mic),
+                icon: const Icon(Icons.mic_rounded),
                 label: const Text('New meeting'),
               )
             : null,
@@ -47,13 +47,6 @@ class MeetingsScreen extends StatelessWidget {
                     message: canRecord
                         ? 'Give your meeting a name and start recording. AI writes the transcript, summary and next steps.'
                         : 'Meetings recorded by your team will appear here.',
-                    action: canRecord
-                        ? FilledButton.icon(
-                            onPressed: () => context.push(AppRoutes.startMeeting()),
-                            icon: const Icon(Icons.mic),
-                            label: const Text('Start a meeting'),
-                          )
-                        : null,
                   )
                 : ContentWidth(
                     child: ListView.separated(
@@ -114,7 +107,7 @@ class _SwipeDeleteBackground extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       decoration: BoxDecoration(
         color: scheme.error,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Icon(Icons.delete_outline, color: scheme.onError),
     );

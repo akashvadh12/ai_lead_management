@@ -394,7 +394,16 @@ class _ContactActions extends StatelessWidget {
         ),
     ];
     if (buttons.isEmpty) return const SizedBox.shrink();
-    return Wrap(spacing: 8, runSpacing: 8, children: buttons);
+    return OutlinedButtonTheme(
+      data: OutlinedButtonThemeData(
+        style: Theme.of(context).outlinedButtonTheme.style?.copyWith(
+              minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
+              padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14)),
+              iconSize: const WidgetStatePropertyAll(18),
+            ),
+      ),
+      child: Wrap(spacing: 8, runSpacing: 8, children: buttons),
+    );
   }
 }
 
@@ -414,6 +423,7 @@ class _ProjectsSection extends StatelessWidget {
             Expanded(child: Text('Projects', style: theme.textTheme.titleMedium)),
             if (canCreate && !lead.archived)
               FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 14)),
                 onPressed: () => context.push(AppRoutes.newProject(lead.id)),
                 icon: const Icon(Icons.add, size: 18),
                 label: const Text('New'),
@@ -491,6 +501,7 @@ class _NotesSectionState extends State<_NotesSection> {
             Align(
               alignment: Alignment.centerRight,
               child: BusyButton(
+                compact: true,
                 label: 'Add note',
                 icon: Icons.note_add_outlined,
                 onPressed: () async {

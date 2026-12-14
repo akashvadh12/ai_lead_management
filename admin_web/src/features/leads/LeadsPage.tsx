@@ -1,14 +1,18 @@
 'use client';
 
-import { Archive, ArchiveRestore, MessageSquarePlus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, MessageSquarePlus, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
+import { RemoteUpdateBanner } from '@/components/briefly/RemoteUpdateBanner';
+import { useRemoteEntityConflict } from '@/hooks/useRemoteEntityConflict';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Drawer, Modal } from '@/components/ui/modal';
+import { PageLoader } from '@/components/ui/page-loader';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
 import type { OrgMemberDoc } from '@/features/organizations/types';
@@ -73,6 +77,7 @@ export function LeadsPage() {
   const pathname = usePathname() || '/leads';
 
   const [rows, setRows] = useState<LeadRow[]>([]);
+  const [loading, setLoading] = useState(true);
   const [members, setMembers] = useState<OrgMemberDoc[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -81,6 +86,7 @@ export function LeadsPage() {
 
   const [modalOpen, setModalOpen] = useState(() => searchParams?.get('new') === '1');
   const [editingLead, setEditingLead] = useState<LeadRow | null>(null);
+  const [formDirty, setFormDirty] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
 
@@ -88,11 +94,21 @@ export function LeadsPage() {
   const [notes, setNotes] = useState<LeadNote[]>([]);
   const [noteText, setNoteText] = useState('');
   const [addingNote, setAddingNote] = useState(false);
+  const [confirmDeleteLead, setConfirmDeleteLead] = useState<LeadRow | null>(null);
+  const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const debouncedSearch = useDebounce(search.trim().toLowerCase(), 200);
 
   const loadLeads = useCallback(async () => {
-    if (!activeOrgId) return;
+    if (!activeOrgId) {
+      setRows([]);
+      setSelectedLead(null);
+      setNotes([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     try {
       const res = await apiGet<{
         items: Array<{
@@ -134,7 +150,13 @@ export function LeadsPage() {
       }));
       setRows(next);
       setSelectedLead((prev) => (prev ? (next.find((n) => n.id === prev.id) ?? null) : null));
-    } catch {}
+    } catch {
+      setRows([]);
+      setSelectedLead(null);
+      setNotes([]);
+    } finally {
+      setLoading(false);
+    }
   }, [activeOrgId, showArchived]);
 
   useEffect(() => {
@@ -142,7 +164,7 @@ export function LeadsPage() {
     return subscribeSql('leads', () => void loadLeads());
   }, [loadLeads]);
 
-  useEffect(() => {
+  const loadMembers = useCallback(async () => {
     if (!activeOrgId || !can('members.view')) return;
     apiGet<{
       members: Array<{
@@ -169,6 +191,11 @@ export function LeadsPage() {
       )
       .catch(() => {});
   }, [activeOrgId, can]);
+
+  useEffect(() => {
+    void loadMembers();
+    return subscribeSql('team', () => void loadMembers());
+  }, [loadMembers]);
 
   const loadNotes = useCallback(async () => {
     if (!activeOrgId || !selectedLead) {
@@ -208,6 +235,14 @@ export function LeadsPage() {
     setModalOpen(true);
   }
 
+  const { hasRemoteUpdate: leadEditConflict, clearRemoteUpdate: clearLeadConflict } =
+    useRemoteEntityConflict({
+      active: modalOpen && Boolean(editingLead),
+      entityType: 'lead',
+      entityId: editingLead?.id,
+      dirty: formDirty,
+    });
+
   function openEdit(lead: LeadRow) {
     setEditingLead(lead);
     setForm({
@@ -224,6 +259,8 @@ export function LeadsPage() {
       description: lead.description,
       tags: lead.tags.join(', '),
     });
+    setFormDirty(false);
+    clearLeadConflict();
     setModalOpen(true);
   }
 
@@ -241,7 +278,7 @@ export function LeadsPage() {
       const assignedToUid = form.assignedTo ? form.assignedTo : null;
       const assignedToName = form.assignedTo ? (assignedMember?.name || assignedMember?.email || null) : null;
 
-      const payload = {
+      const payload: Record<string, unknown> = {
         name: form.name.trim(),
         companyName: form.companyName.trim(),
         contactPerson: form.contactPerson.trim(),
@@ -251,11 +288,13 @@ export function LeadsPage() {
         source: form.source,
         status: form.status,
         priority: form.priority,
-        assignedToUid,
-        assignedToName,
         description: form.description.trim(),
         tags,
       };
+      if (can('leads.assign')) {
+        payload.assignedToUid = assignedToUid;
+        payload.assignedToName = assignedToName;
+      }
 
       if (editingLead) {
         await apiPatch(`/organizations/${activeOrgId}/leads/${editingLead.id}`, payload);
@@ -289,14 +328,17 @@ export function LeadsPage() {
 
   async function handleDeleteLead(lead: LeadRow) {
     if (!activeOrgId) return;
-    if (!window.confirm(`Permanently delete lead "${lead.name}" and all its notes and projects?`)) return;
+    setDeleting(true);
     try {
       await apiDelete(`/organizations/${activeOrgId}/leads/${lead.id}`);
       notifySql('leads', 'projects', 'activity');
       toast('Lead permanently deleted', 'success');
+      setConfirmDeleteLead(null);
       setSelectedLead(null);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Delete failed', 'error');
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -319,11 +361,15 @@ export function LeadsPage() {
 
   async function handleDeleteNote(noteId: string) {
     if (!activeOrgId || !selectedLead) return;
+    setDeleting(true);
     try {
       await apiDelete(`/organizations/${activeOrgId}/leads/${selectedLead.id}/notes/${noteId}`);
       notifySql('lead_notes');
+      setConfirmDeleteNoteId(null);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not delete note', 'error');
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -378,8 +424,24 @@ export function LeadsPage() {
             </option>
           ))}
         </Select>
+        {(search || statusFilter !== 'all' || priorityFilter !== 'all') && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setSearch('');
+              setStatusFilter('all');
+              setPriorityFilter('all');
+            }}
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Clear filters
+          </Button>
+        )}
       </div>
 
+      {loading && rows.length === 0 ? (
+        <PageLoader sublabel="Loading leads and pipeline records" />
+      ) : (
       <Card>
         <CardHeader>
           <CardTitle>
@@ -406,7 +468,15 @@ export function LeadsPage() {
                   onClick={() => setSelectedLead(lead)}
                   className="cursor-pointer transition-colors hover:bg-[var(--bg-elevated)]/50"
                 >
-                  <td className="py-3 pr-4 font-semibold text-[var(--text-primary)]">{lead.name}</td>
+                  <td className="py-3 pr-4">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLead(lead)}
+                      className="cursor-pointer text-left font-semibold text-[var(--text-primary)] hover:text-[#2563eb] hover:underline"
+                    >
+                      {lead.name}
+                    </button>
+                  </td>
                   <td className="py-3 pr-4 text-[var(--text-muted)]">{lead.companyName || '—'}</td>
                   <td className="py-3 pr-4">
                     <Badge tone={lead.status === 'converted' ? 'success' : lead.status === 'lost' ? 'danger' : 'brand'}>
@@ -425,7 +495,7 @@ export function LeadsPage() {
                   <td className="py-3 text-right" onClick={(e) => e.stopPropagation()}>
                     <div className="inline-flex items-center gap-1">
                       {can('leads.update') && (
-                        <Button variant="ghost" size="sm" onClick={() => openEdit(lead)} title="Edit">
+                        <Button variant="ghost" size="sm" onClick={() => openEdit(lead)} title="Edit" aria-label={`Edit ${lead.name}`}>
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>
                       )}
@@ -435,6 +505,7 @@ export function LeadsPage() {
                           size="sm"
                           onClick={() => void toggleArchive(lead)}
                           title={lead.archived ? 'Restore' : 'Archive'}
+                          aria-label={`${lead.archived ? 'Restore' : 'Archive'} ${lead.name}`}
                         >
                           {lead.archived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
                         </Button>
@@ -454,6 +525,7 @@ export function LeadsPage() {
           </table>
         </CardContent>
       </Card>
+      )}
 
       <Modal
         open={modalOpen}
@@ -462,11 +534,24 @@ export function LeadsPage() {
         subtitle="Capture client details, pipeline status, and ownership."
         maxWidth="max-w-xl"
       >
-        <form onSubmit={handleSaveLead} className="space-y-4">
+        <form
+          onSubmit={handleSaveLead}
+          onChange={() => setFormDirty(true)}
+          className="space-y-4"
+        >
+          <RemoteUpdateBanner
+            show={leadEditConflict}
+            label="This lead was updated on another device."
+            onReload={() => {
+              const latest = editingLead ? rows.find((r) => r.id === editingLead.id) : null;
+              if (latest) openEdit(latest);
+            }}
+          />
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Lead Name *</label>
+              <label htmlFor="lead-name" className="text-xs font-medium text-[var(--text-muted)]">Lead Name *</label>
               <Input
+                id="lead-name"
                 required
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -474,32 +559,33 @@ export function LeadsPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Company</label>
+              <label htmlFor="lead-company" className="text-xs font-medium text-[var(--text-muted)]">Company</label>
               <Input
+                id="lead-company"
                 value={form.companyName}
                 onChange={(e) => setForm({ ...form, companyName: e.target.value })}
                 placeholder="Acme Pvt Ltd"
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Contact Person</label>
-              <Input value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} />
+              <label htmlFor="lead-contact-person" className="text-xs font-medium text-[var(--text-muted)]">Contact Person</label>
+              <Input id="lead-contact-person" value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Email</label>
-              <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              <label htmlFor="lead-email" className="text-xs font-medium text-[var(--text-muted)]">Email</label>
+              <Input id="lead-email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Phone</label>
-              <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              <label htmlFor="lead-phone" className="text-xs font-medium text-[var(--text-muted)]">Phone</label>
+              <Input id="lead-phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">WhatsApp</label>
-              <Input value={form.whatsapp} onChange={(e) => setForm({ ...form, whatsapp: e.target.value })} />
+              <label htmlFor="lead-whatsapp" className="text-xs font-medium text-[var(--text-muted)]">WhatsApp</label>
+              <Input id="lead-whatsapp" value={form.whatsapp} onChange={(e) => setForm({ ...form, whatsapp: e.target.value })} />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Source</label>
-              <Select value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
+              <label htmlFor="lead-source" className="text-xs font-medium text-[var(--text-muted)]">Source</label>
+              <Select id="lead-source" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
                 {LEAD_SOURCES.map((s) => (
                   <option key={s} value={s}>
                     {s.replace('_', ' ')}
@@ -508,8 +594,8 @@ export function LeadsPage() {
               </Select>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Status</label>
-              <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+              <label htmlFor="lead-status" className="text-xs font-medium text-[var(--text-muted)]">Status</label>
+              <Select id="lead-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                 {LEAD_STATUSES.map((s) => (
                   <option key={s} value={s}>
                     {s}
@@ -518,8 +604,8 @@ export function LeadsPage() {
               </Select>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[var(--text-muted)]">Priority</label>
-              <Select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
+              <label htmlFor="lead-priority" className="text-xs font-medium text-[var(--text-muted)]">Priority</label>
+              <Select id="lead-priority" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
                 {LEAD_PRIORITIES.map((p) => (
                   <option key={p} value={p}>
                     {p}
@@ -529,8 +615,8 @@ export function LeadsPage() {
             </div>
             {can('leads.assign') && (
               <div className="space-y-1">
-                <label className="text-xs font-medium text-[var(--text-muted)]">Assign To</label>
-                <Select value={form.assignedTo} onChange={(e) => setForm({ ...form, assignedTo: e.target.value })}>
+                <label htmlFor="lead-assigned-to" className="text-xs font-medium text-[var(--text-muted)]">Assign To</label>
+                <Select id="lead-assigned-to" value={form.assignedTo} onChange={(e) => setForm({ ...form, assignedTo: e.target.value })}>
                   <option value="">Unassigned</option>
                   {members.map((m) => (
                     <option key={m.userId} value={m.userId}>
@@ -543,16 +629,18 @@ export function LeadsPage() {
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-muted)]">Tags (comma separated)</label>
+            <label htmlFor="lead-tags" className="text-xs font-medium text-[var(--text-muted)]">Tags (comma separated)</label>
             <Input
+              id="lead-tags"
               value={form.tags}
               onChange={(e) => setForm({ ...form, tags: e.target.value })}
               placeholder="mobile-app, healthcare, urgent"
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-muted)]">Description</label>
+            <label htmlFor="lead-description" className="text-xs font-medium text-[var(--text-muted)]">Description</label>
             <Textarea
+              id="lead-description"
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               placeholder="Client requirements and context…"
@@ -584,7 +672,7 @@ export function LeadsPage() {
                 </Button>
               )}
               {can('leads.delete') && (
-                <Button size="sm" variant="destructive" onClick={() => void handleDeleteLead(selectedLead)}>
+                <Button size="sm" variant="destructive" onClick={() => setConfirmDeleteLead(selectedLead)}>
                   <Trash2 className="h-3.5 w-3.5" /> Delete
                 </Button>
               )}
@@ -668,8 +756,8 @@ export function LeadsPage() {
                         {(n.authorId === user?.uid || can('leads.delete')) && (
                           <button
                             type="button"
-                            onClick={() => void handleDeleteNote(n.id)}
-                            className="text-[#d42a4f] hover:underline"
+                            onClick={() => setConfirmDeleteNoteId(n.id)}
+                            className="cursor-pointer text-[#d42a4f] hover:underline"
                           >
                             Delete
                           </button>
@@ -687,6 +775,34 @@ export function LeadsPage() {
           </div>
         )}
       </Drawer>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteLead)}
+        onClose={() => setConfirmDeleteLead(null)}
+        title="Delete lead permanently?"
+        description={
+          confirmDeleteLead
+            ? `Permanently delete "${confirmDeleteLead.name}" and all of its internal notes and linked projects? This cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete lead"
+        busy={deleting}
+        onConfirm={async () => {
+          if (confirmDeleteLead) await handleDeleteLead(confirmDeleteLead);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteNoteId)}
+        onClose={() => setConfirmDeleteNoteId(null)}
+        title="Delete internal note?"
+        description="This note will be permanently removed from the lead history."
+        confirmLabel="Delete note"
+        busy={deleting}
+        onConfirm={async () => {
+          if (confirmDeleteNoteId) await handleDeleteNote(confirmDeleteNoteId);
+        }}
+      />
     </div>
   );
 }

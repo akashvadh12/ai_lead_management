@@ -1,4 +1,4 @@
-/** Structured project plan (client-safe types). Stored as `ProjectPlan.planJson`. */
+/** Structured project plan (client-safe types). Stored as `ProjectPlan.plan`. */
 
 export type PlanPriority = 'high' | 'medium' | 'low';
 export type PlanTaskStatus = 'todo' | 'in_progress' | 'done' | 'blocked';
@@ -73,6 +73,8 @@ export interface ProjectPlanData {
   team: PlanTeamRole[];
   assumptions: string[];
   openQuestions: string[];
+  /** Language the free text is written in. Missing means English. */
+  language?: 'en' | 'hi' | 'hinglish';
 }
 
 export interface ProjectPlanRecord {

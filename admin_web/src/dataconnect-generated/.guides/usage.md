@@ -14,38 +14,38 @@ If a user is not using a supported framework, they can use the generated SDK dir
 Here's an example of how to use it with the first 5 operations:
 
 ```js
-import { upsertMyProfile, updateMyPreferences, updateOrganizationProfile, createLead, updateLead, addLeadNote, deleteLeadNote, createProject, updateProject, createAiAnalysis } from '@resiliencesoft/dataconnect';
+import { adminUpsertUserProfile, updateMyPreferences, adminUpsertUserSecretKey, adminDeleteUserSecretKey, adminSetPlatformAdmin, adminCreateOrganization, adminUpsertMember, adminDeleteMember, adminUpsertRolePermission, adminUpsertMemberPermission } from '@resiliencesoft/dataconnect';
 
 
-// Operation UpsertMyProfile:  For variables, look at type UpsertMyProfileVars in ../index.d.ts
-const { data } = await UpsertMyProfile(dataConnect, upsertMyProfileVars);
+// Operation AdminUpsertUserProfile:  For variables, look at type AdminUpsertUserProfileVars in ../index.d.ts
+const { data } = await AdminUpsertUserProfile(dataConnect, adminUpsertUserProfileVars);
 
 // Operation UpdateMyPreferences:  For variables, look at type UpdateMyPreferencesVars in ../index.d.ts
 const { data } = await UpdateMyPreferences(dataConnect, updateMyPreferencesVars);
 
-// Operation UpdateOrganizationProfile:  For variables, look at type UpdateOrganizationProfileVars in ../index.d.ts
-const { data } = await UpdateOrganizationProfile(dataConnect, updateOrganizationProfileVars);
+// Operation AdminUpsertUserSecretKey:  For variables, look at type AdminUpsertUserSecretKeyVars in ../index.d.ts
+const { data } = await AdminUpsertUserSecretKey(dataConnect, adminUpsertUserSecretKeyVars);
 
-// Operation CreateLead:  For variables, look at type CreateLeadVars in ../index.d.ts
-const { data } = await CreateLead(dataConnect, createLeadVars);
+// Operation AdminDeleteUserSecretKey:  For variables, look at type AdminDeleteUserSecretKeyVars in ../index.d.ts
+const { data } = await AdminDeleteUserSecretKey(dataConnect, adminDeleteUserSecretKeyVars);
 
-// Operation UpdateLead:  For variables, look at type UpdateLeadVars in ../index.d.ts
-const { data } = await UpdateLead(dataConnect, updateLeadVars);
+// Operation AdminSetPlatformAdmin:  For variables, look at type AdminSetPlatformAdminVars in ../index.d.ts
+const { data } = await AdminSetPlatformAdmin(dataConnect, adminSetPlatformAdminVars);
 
-// Operation AddLeadNote:  For variables, look at type AddLeadNoteVars in ../index.d.ts
-const { data } = await AddLeadNote(dataConnect, addLeadNoteVars);
+// Operation AdminCreateOrganization:  For variables, look at type AdminCreateOrganizationVars in ../index.d.ts
+const { data } = await AdminCreateOrganization(dataConnect, adminCreateOrganizationVars);
 
-// Operation DeleteLeadNote:  For variables, look at type DeleteLeadNoteVars in ../index.d.ts
-const { data } = await DeleteLeadNote(dataConnect, deleteLeadNoteVars);
+// Operation AdminUpsertMember:  For variables, look at type AdminUpsertMemberVars in ../index.d.ts
+const { data } = await AdminUpsertMember(dataConnect, adminUpsertMemberVars);
 
-// Operation CreateProject:  For variables, look at type CreateProjectVars in ../index.d.ts
-const { data } = await CreateProject(dataConnect, createProjectVars);
+// Operation AdminDeleteMember:  For variables, look at type AdminDeleteMemberVars in ../index.d.ts
+const { data } = await AdminDeleteMember(dataConnect, adminDeleteMemberVars);
 
-// Operation UpdateProject:  For variables, look at type UpdateProjectVars in ../index.d.ts
-const { data } = await UpdateProject(dataConnect, updateProjectVars);
+// Operation AdminUpsertRolePermission:  For variables, look at type AdminUpsertRolePermissionVars in ../index.d.ts
+const { data } = await AdminUpsertRolePermission(dataConnect, adminUpsertRolePermissionVars);
 
-// Operation CreateAiAnalysis:  For variables, look at type CreateAiAnalysisVars in ../index.d.ts
-const { data } = await CreateAiAnalysis(dataConnect, createAiAnalysisVars);
+// Operation AdminUpsertMemberPermission:  For variables, look at type AdminUpsertMemberPermissionVars in ../index.d.ts
+const { data } = await AdminUpsertMemberPermission(dataConnect, adminUpsertMemberPermissionVars);
 
 
 ```

@@ -190,7 +190,11 @@ class _MeetingAudioPlayerState extends State<MeetingAudioPlayer> {
                 key: const Key('play-audio'),
                 onPressed: _failed ? null : _toggle,
                 icon: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
-                style: IconButton.styleFrom(backgroundColor: AppPalette.brand, foregroundColor: Colors.white),
+                style: IconButton.styleFrom(
+                  backgroundColor: theme.colorScheme.primary,
+                  foregroundColor: theme.colorScheme.onPrimary,
+                  minimumSize: const Size(44, 44),
+                ),
               ),
               const SizedBox(width: 8),
               Expanded(

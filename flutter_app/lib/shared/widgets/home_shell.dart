@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_bar/liquid_glass_bar.dart';
 
-/// Bottom navigation: Home, Meetings, Leads, Projects, Profile.
+/// Bottom navigation: Home, Leads, Projects, Profile.
 /// Uses [LiquidGlassBar] for a liquid-glass bar with smooth slide/drag animation.
 class HomeShell extends StatelessWidget {
   const HomeShell({super.key, required this.shell});
@@ -23,7 +23,6 @@ class HomeShell extends StatelessWidget {
 
   static const _items = [
     LiquidGlassBarItem(iconData: Icons.home_rounded, label: 'Home'),
-    LiquidGlassBarItem(iconData: Icons.graphic_eq_rounded, label: 'Meetings'),
     LiquidGlassBarItem(iconData: Icons.people_alt_rounded, label: 'Leads'),
     LiquidGlassBarItem(iconData: Icons.folder_rounded, label: 'Projects'),
     LiquidGlassBarItem(iconData: Icons.person_rounded, label: 'Profile'),

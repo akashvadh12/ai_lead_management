@@ -1,9 +1,16 @@
 'use client';
 
-import { CheckCircle2, Flag, Send } from 'lucide-react';
+import { CheckCircle2, Flag, Loader2, Printer, Send } from 'lucide-react';
+import { useState } from 'react';
 
 import { StatusDot, formatDate } from '@/components/briefly/ui';
 import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/input';
+import { useToast } from '@/components/ui/toast';
+import { EditPdfButton } from '@/features/documents/EditPdfButton';
+import { openPlanPdfDocument } from '@/features/documents/openers';
+import { printPlanPdf } from '@/lib/pdf/actions';
+import { DOC_LANGUAGES, normalizeDocLanguage, type DocLanguage } from '@/lib/pdf/labels';
 import { planStats, type ProjectPlanRecord } from '@/lib/plans/types';
 import { cn } from '@/lib/utils';
 
@@ -23,14 +30,30 @@ export function PlanView({
   onMarkFinal,
   onSend,
   canEdit,
+  projectName,
 }: {
+  projectName?: string;
   plan: ProjectPlanRecord;
   onMarkFinal?: () => void;
   onSend?: () => void;
   canEdit: boolean;
 }) {
+  const { toast } = useToast();
   const data = plan.plan;
+  const [pdfLang, setPdfLang] = useState<DocLanguage>(normalizeDocLanguage(data?.language));
+  const [pdfBusy, setPdfBusy] = useState(false);
   const s = planStats(data);
+
+  async function exportPdf() {
+    setPdfBusy(true);
+    try {
+      await printPlanPdf({ language: pdfLang, plan, projectName });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not prepare the PDF.', 'error');
+    } finally {
+      setPdfBusy(false);
+    }
+  }
   if (!data) return <div className="text-sm text-[var(--text-muted)]">This plan has no structured content.</div>;
   const phaseCount = Math.max(1, data.phases.length);
 
@@ -39,7 +62,7 @@ export function PlanView({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="rounded-full bg-[#111111] px-2.5 py-0.5 text-[11px] font-semibold text-white">v{plan.version}</span>
+            <span className="rounded-full bg-[#2563eb] px-2.5 py-0.5 text-[11px] font-semibold text-white">v{plan.version}</span>
             <StatusDot status={plan.status} />
           </div>
           <h2 className="mt-2 text-[22px] font-semibold tracking-tight">{plan.title}</h2>
@@ -48,6 +71,29 @@ export function PlanView({
             Generated {formatDate(plan.createdAt)} by {plan.createdByName || 'AI'} · {plan.model || plan.provider}
             {plan.lastSentAt ? ` · last sent ${formatDate(plan.lastSentAt)}` : ''}
           </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            className="h-8 w-28 text-xs"
+            aria-label="PDF language"
+            title="PDF language"
+            value={pdfLang}
+            onChange={(e) => setPdfLang(e.target.value as DocLanguage)}
+          >
+            {DOC_LANGUAGES.map((l) => (
+              <option key={l.key} value={l.key}>
+                {l.label}
+              </option>
+            ))}
+          </Select>
+          <Button size="sm" variant="outline" onClick={() => void exportPdf()} disabled={pdfBusy} title="Print or save PDF in the selected language">
+            {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} PDF
+          </Button>
+          <EditPdfButton
+            orgId={plan.organizationId}
+            defaultLanguage={pdfLang}
+            open={(audience, language) => openPlanPdfDocument({ orgId: plan.organizationId, plan, projectName, audience, language })}
+          />
         </div>
         {canEdit && (
           <div className="flex gap-2">
@@ -74,9 +120,17 @@ export function PlanView({
           ['Deliverables', s.deliverables],
           ['Risks', s.risks],
         ].map(([k, v], i) => (
-          <div key={k} className={cn('rounded-2xl p-3', i === 3 ? 'bg-[#111111] text-white' : 'bg-[var(--bg-elevated)]')}>
-            <div className={cn('text-[11px]', i === 3 ? 'text-white/60' : 'text-[var(--text-muted)]')}>{k}</div>
-            <div className="mt-1 text-xl font-bold">{v}</div>
+          <div
+            key={k}
+            className={cn(
+              'rounded-2xl border p-3',
+              i === 3
+                ? 'border-[#2563eb]/30 bg-[#eff6ff]/75 text-[var(--text-primary)] dark:border-[#3b82f6]/35 dark:bg-[#172554]/45'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]',
+            )}
+          >
+            <div className={cn('text-[11px]', i === 3 ? 'font-medium text-[#1d4ed8] dark:text-[#93c5fd]' : 'text-[var(--text-muted)]')}>{k}</div>
+            <div className="mt-1 text-xl font-bold tabular-nums">{v}</div>
           </div>
         ))}
       </div>
@@ -98,7 +152,7 @@ export function PlanView({
               style={{ flex: p.durationWeeks || 100 / phaseCount }}
               className={cn(
                 'flex min-w-0 items-center justify-center truncate px-2 text-[11px] font-medium text-white',
-                i % 2 === 0 ? 'bg-[#111111]' : 'hatch-blue',
+                i % 2 === 0 ? 'bg-slate-800 dark:bg-slate-700' : 'bg-[#2563eb]',
               )}
             >
               {p.name}
@@ -113,7 +167,7 @@ export function PlanView({
           <ul className="grid gap-1.5 text-[13px] md:grid-cols-2">
             {data.objectives.map((o, i) => (
               <li key={i} className="flex gap-2">
-                <Flag className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#3b82f6]" /> {o}
+                <Flag className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2563eb] dark:text-[#60a5fa]" /> {o}
               </li>
             ))}
           </ul>
@@ -170,7 +224,7 @@ export function PlanView({
           {(p.milestones.length > 0 || p.deliverables.length > 0) && (
             <div className="mt-3 flex flex-wrap gap-2 text-[12px]">
               {p.milestones.map((m, j) => (
-                <span key={'m' + j} className="rounded-full bg-[#111111] px-3 py-1 text-white">
+                <span key={'m' + j} className="rounded-full bg-[#2563eb] px-3 py-1 text-white">
                   ◆ {m.title}
                   {m.dueDate ? ` · ${m.dueDate}` : ''}
                 </span>

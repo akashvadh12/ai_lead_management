@@ -20,6 +20,7 @@ import '../../features/plans/data/plan_repository.dart';
 import '../../features/projects/data/project_repository.dart';
 import '../../features/team/data/team_repository.dart';
 import '../network/api_client.dart';
+import '../realtime/realtime_sync_service.dart';
 
 class AppDependencies {
   AppDependencies({
@@ -38,6 +39,7 @@ class AppDependencies {
     required this.meetingStorage,
     required this.plans,
     required this.api,
+    this.realtimeSync,
   });
 
   static Future<AppDependencies> firebase() async {
@@ -68,6 +70,7 @@ class AppDependencies {
       meetingAudio: MeetingAudioStore(),
       meetingStorage: MeetingStorageService(api),
       plans: PlanRepository(api),
+      realtimeSync: RealtimeSyncService(),
     );
   }
 
@@ -86,6 +89,7 @@ class AppDependencies {
   final MeetingAudioStore meetingAudio;
   final MeetingStorageService meetingStorage;
   final PlanRepository plans;
+  final RealtimeSyncService? realtimeSync;
 
   MeetingProcessor get meetingProcessor =>
       MeetingProcessor(ai: ai, meetings: meetings, analyses: aiAnalyses, storage: meetingStorage);

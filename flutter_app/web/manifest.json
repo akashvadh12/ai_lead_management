@@ -1,6 +1,6 @@
 {
-    "name": "resiliencesoft-briefly-ai",
-    "short_name": "resiliencesoft-briefly-ai",
+    "name": "Resiliencesoft Briefly AI",
+    "short_name": "Resiliencesoft Briefly AI",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

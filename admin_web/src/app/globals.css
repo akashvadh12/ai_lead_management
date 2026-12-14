@@ -2,42 +2,62 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Brand palette matched to flutter_app/lib/app/theme/app_palette.dart & app_theme.dart */
+/* Bundled Noto Sans Devanagari (SIL OFL) so Hindi text in the UI renders in it after Fraunces. */
+@font-face {
+  font-family: "Noto Sans Devanagari";
+  src: url("/fonts/NotoSansDevanagari-Regular.subset.ttf") format("truetype");
+  font-weight: 100 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Noto Sans Devanagari";
+  src: url("/fonts/NotoSansDevanagari-Bold.subset.ttf") format("truetype");
+  font-weight: 601 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Briefly AI — Operate-mode neutral palette with high-contrast WCAG AA/AAA typography */
 :root {
-  /* Phinova-style palette: light grey ground, off-white app frame, white cards, black + bright blue accents */
-  --bg-ground: #eef0f3;
-  --bg-surface: #f7f8fa;
-  --bg-card: #ffffff;
-  --bg-elevated: #f3f4f6;
-  --bg-muted: #e9ebef;
-  --text-primary: #111111;
-  --text-muted: #6b7280;
-  --border-subtle: #eceef1;
-  --border-strong: #dfe2e7;
-  --brand: #111111;
-  --brand-hover: #2b2b2b;
-  --accent: #3b82f6;
-  --coral: #ef4444;
-  --gold: #eab308;
+  --bg-ground: #ece9e2;
+  --bg-surface: #f5f3ef;
+  --bg-card: #f5f3ef;
+  --bg-elevated: #e9e6df;
+  --bg-muted: #dfdcd5;
+  --text-primary: #0b0f19;
+  --text-secondary: #1f2937;
+  --text-muted: #3f4756;
+  --border-subtle: #dfdcd5;
+  --border-strong: #c8c3b9;
+  --brand: #0b0f19;
+  --brand-hover: #1f2937;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --coral: #dc2626;
+  --gold: #d97706;
   --lavender: #dbeafe;
   --card-highlight: none;
 }
 
 .dark {
-  --bg-ground: #0b0c0f;
-  --bg-surface: #121318;
-  --bg-card: #17181d;
-  --bg-elevated: #1f2027;
-  --bg-muted: #262830;
-  --text-primary: #f3f4f6;
-  --text-muted: #9ca3af;
-  --border-subtle: #262830;
-  --border-strong: #33353f;
-  --brand: #f3f4f6;
+  --bg-ground: #111114;
+  --bg-surface: #18181c;
+  --bg-card: #18181c;
+  --bg-elevated: #222228;
+  --bg-muted: #2c2c33;
+  --text-primary: #f9fafb;
+  --text-secondary: #e2e8f0;
+  --text-muted: #b4becd;
+  --border-subtle: #2c2c33;
+  --border-strong: #41414a;
+  --brand: #f9fafb;
   --brand-hover: #ffffff;
-  --accent: #60a5fa;
+  --accent: #3b82f6;
+  --accent-hover: #60a5fa;
   --coral: #f87171;
-  --gold: #facc15;
+  --gold: #fbbf24;
   --lavender: #1e3a8a;
   --card-highlight: none;
 }
@@ -46,12 +66,13 @@
   --color-brand: var(--brand);
   --color-brand-hover: var(--brand-hover);
   --color-accent: var(--accent);
-  --color-coral: #ef4444;
-  --color-gold: #eab308;
+  --color-coral: #dc2626;
+  --color-gold: #d97706;
   --color-lavender: #dbeafe;
-  --color-night: #0b0c0f;
-  --color-blue: #3b82f6;
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --color-night: #0b0d11;
+  --color-blue: #2563eb;
+  /* Fraunces everywhere; Hindi (Devanagari) glyphs fall back to Noto Sans Devanagari. */
+  --font-sans: var(--font-fraunces, "Fraunces"), "Noto Sans Devanagari", Georgia, "Times New Roman", serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
@@ -59,40 +80,316 @@ body {
   background-color: var(--bg-ground);
   color: var(--text-primary);
   font-family: var(--font-sans);
+  font-size: 14.5px;
+  line-height: 1.52;
+  font-optical-sizing: auto;
+  font-variation-settings: "SOFT" 20;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   transition: background-color 180ms ease, color 180ms ease;
+}
+
+/* A short, shared palette transition keeps the whole workspace changing at one pace. */
+.theme-transitioning,
+.theme-transitioning *,
+.theme-transitioning *::before,
+.theme-transitioning *::after {
+  transition-property: background-color, color, border-color, outline-color, fill, stroke, box-shadow !important;
+  transition-duration: 420ms !important;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+.theme-mode-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.theme-mode-toggle__button {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  cursor: pointer;
+  overflow: hidden; /* sand falls only inside this drop zone */
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  opacity: 0.88;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.theme-mode-toggle__button:hover {
+  opacity: 1;
+}
+
+.theme-mode-toggle__button:active {
+  transform: scale(0.96);
+}
+
+.theme-mode-toggle__button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.theme-mode-toggle--sidebar .theme-mode-toggle__button {
+  color: #f5f3ef;
+}
+
+.theme-mode-toggle__glyph {
+  display: block;
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-transitioning,
+  .theme-transitioning *,
+  .theme-transitioning *::before,
+  .theme-transitioning *::after,
+  .theme-mode-toggle__button {
+    transition-duration: 1ms !important;
+  }
+}
+
+@layer base {
+  h1, h2, h3, h4 {
+    color: var(--text-primary);
+    text-wrap: balance;
+    font-optical-sizing: auto;
+  }
+
+  h1 {
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+  }
+
+  h2 {
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+  }
+
+  h3 {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.35;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
 }
 
 .surface-card {
   background-color: var(--bg-card);
-  border: 1px solid transparent;
+  border: 1px solid var(--border-subtle);
 }
 
 .brand-gradient {
-  background: var(--brand);
-  color: var(--bg-card);
+  background: var(--accent);
+  color: #ffffff;
 }
 
 .logo-gradient {
-  background: #3b82f6;
+  background: #2563eb;
 }
 
-/* App frame: full-bleed workspace container */
 .app-frame {
   background: var(--bg-surface);
   border-radius: 0;
 }
 
-/* Diagonal hatch used for "profit" bars and progress remainders */
-.hatch-blue {
-  background-color: #3b82f6;
-  background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.35) 0 2px, transparent 2px 7px);
-}
-.hatch-grey {
-  background-color: var(--bg-elevated);
-  background-image: repeating-linear-gradient(135deg, var(--border-strong) 0 1.5px, transparent 1.5px 7px);
-}
-
 .pill {
   background: var(--bg-card);
   border-radius: 9999px;
+}
+
+/*
+ * Admin app shell: the outer frame corners are square. The side menu rail floats: it is inset from
+ * the left, top and bottom edge of the frame by --admin-rail-inset of canvas colour, with 24px
+ * rounded corners, and touches the workspace on its right. The active sidebar tab is filled with
+ * --admin-canvas, the exact colour of the workspace and frame, so it flows into the page.
+ */
+.admin-frame {
+  --admin-canvas: var(--bg-ground); /* workspace / frame / active tab (single source of truth) */
+  --admin-canvas-ink: #090909; /* label + icon colour on the active tab */
+  --admin-rail: #080808;
+  --admin-rail-inset: 14px;
+  height: 100dvh;
+  min-height: 100dvh;
+  gap: 0;
+  padding: 0;
+  border: 2px solid #090909;
+  border-radius: 0;
+  background: var(--admin-canvas);
+  overflow: hidden;
+}
+
+body:has(.admin-frame) {
+  overflow: hidden;
+}
+
+.dark .admin-frame {
+  --admin-canvas: var(--bg-ground);
+  --admin-canvas-ink: var(--text-primary);
+  --admin-rail: var(--bg-card);
+  border-color: var(--border-strong);
+}
+
+.admin-rail {
+  position: sticky;
+  top: var(--admin-rail-inset);
+  align-self: flex-start;
+  height: calc(100% - 2 * var(--admin-rail-inset));
+  min-height: 0;
+  margin: var(--admin-rail-inset) 0 var(--admin-rail-inset) var(--admin-rail-inset);
+  border: 0;
+  border-radius: 24px;
+  background: var(--admin-rail);
+  color: white;
+}
+
+/* The rail is a dark surface in both themes: re-map the text/surface tokens inside it (light theme). */
+:root:not(.dark) .admin-rail {
+  --text-primary: #f4f4f4;
+  --text-secondary: #d4d4d8;
+  --text-muted: #a1a1aa;
+  --bg-elevated: rgb(255 255 255 / 10%);
+  --bg-card: rgb(255 255 255 / 16%);
+  --border-subtle: rgb(255 255 255 / 13%);
+}
+
+.admin-rail > div:first-child,
+.admin-rail > div:last-child {
+  border-color: rgb(255 255 255 / 13%);
+}
+
+.admin-rail a,
+.admin-rail button {
+  color: #f4f4f4;
+}
+
+/* Active tab: no fill of its own. The liquid indicator behind it paints --admin-canvas. */
+.admin-rail nav a[aria-current="page"] {
+  background: transparent;
+  color: #f4f4f4; /* until the pill is measured and painted, so the label never turns dark on a dark rail */
+}
+
+.admin-rail nav:is([data-pill="ready"], [data-pill="revealing"]) a[aria-current="page"] {
+  color: var(--admin-canvas-ink);
+}
+
+.admin-rail nav[data-pill="revealing"] a[aria-current="page"] {
+  transition: none;
+}
+
+.admin-rail nav a:not([aria-current="page"]):hover {
+  background: rgb(255 255 255 / 13%);
+  color: white;
+}
+
+.admin-workspace {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  border-radius: 0;
+  background: var(--admin-canvas);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.admin-workspace > header {
+  position: sticky;
+  top: 0;
+  flex-shrink: 0;
+  border: 0;
+  background: var(--admin-canvas);
+}
+
+.admin-workspace > main {
+  min-height: 0;
+}
+
+@media (max-width: 767px) {
+  .admin-frame {
+    border-width: 1px;
+  }
+}
+
+/* AI progressive optical fade-in + blur reveal */
+@keyframes aiStreamReveal {
+  0% {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translateY(4px);
+  }
+  55% {
+    opacity: 0.9;
+    filter: blur(1.2px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+.ai-stream-chunk {
+  display: inline;
+  opacity: 0;
+  animation: aiStreamReveal 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes aiSectionIn {
+  0% {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+.ai-section-in {
+  animation: aiSectionIn 460ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes aiShimmerSweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.ai-shimmer-bar {
+  animation: aiShimmerSweep 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-stream-chunk,
+  .ai-section-in {
+    animation: none;
+    opacity: 1;
+    filter: none;
+    transform: none;
+  }
+  .ai-shimmer-bar {
+    animation: none;
+    transform: translateX(0);
+    opacity: 0.45;
+  }
 }

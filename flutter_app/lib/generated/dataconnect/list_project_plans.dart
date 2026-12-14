@@ -31,8 +31,8 @@ class ListProjectPlansProjectPlans {
   final String generatedBy;
   final String? parentPlanId;
   final Timestamp? lastSentAt;
-  final String createdBy;
-  final String createdByName;
+  final String? createdByUid;
+  final ListProjectPlansProjectPlansCreatedBy? createdBy;
   final Timestamp createdAt;
   final Timestamp updatedAt;
   ListProjectPlansProjectPlans.fromJson(dynamic json):
@@ -49,8 +49,8 @@ class ListProjectPlansProjectPlans {
   generatedBy = nativeFromJson<String>(json['generatedBy']),
   parentPlanId = json['parentPlanId'] == null ? null : nativeFromJson<String>(json['parentPlanId']),
   lastSentAt = json['lastSentAt'] == null ? null : Timestamp.fromJson(json['lastSentAt']),
-  createdBy = nativeFromJson<String>(json['createdBy']),
-  createdByName = nativeFromJson<String>(json['createdByName']),
+  createdByUid = json['createdByUid'] == null ? null : nativeFromJson<String>(json['createdByUid']),
+  createdBy = json['createdBy'] == null ? null : ListProjectPlansProjectPlansCreatedBy.fromJson(json['createdBy']),
   createdAt = Timestamp.fromJson(json['createdAt']),
   updatedAt = Timestamp.fromJson(json['updatedAt']);
   @override
@@ -75,14 +75,14 @@ class ListProjectPlansProjectPlans {
     generatedBy == otherTyped.generatedBy && 
     parentPlanId == otherTyped.parentPlanId && 
     lastSentAt == otherTyped.lastSentAt && 
+    createdByUid == otherTyped.createdByUid && 
     createdBy == otherTyped.createdBy && 
-    createdByName == otherTyped.createdByName && 
     createdAt == otherTyped.createdAt && 
     updatedAt == otherTyped.updatedAt;
     
   }
   @override
-  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, projectId.hashCode, version.hashCode, title.hashCode, summary.hashCode, status.hashCode, provider.hashCode, model.hashCode, generatedBy.hashCode, parentPlanId.hashCode, lastSentAt.hashCode, createdBy.hashCode, createdByName.hashCode, createdAt.hashCode, updatedAt.hashCode]);
+  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, projectId.hashCode, version.hashCode, title.hashCode, summary.hashCode, status.hashCode, provider.hashCode, model.hashCode, generatedBy.hashCode, parentPlanId.hashCode, lastSentAt.hashCode, createdByUid.hashCode, createdBy.hashCode, createdAt.hashCode, updatedAt.hashCode]);
   
 
   Map<String, dynamic> toJson() {
@@ -103,8 +103,12 @@ class ListProjectPlansProjectPlans {
     if (lastSentAt != null) {
       json['lastSentAt'] = lastSentAt!.toJson();
     }
-    json['createdBy'] = nativeToJson<String>(createdBy);
-    json['createdByName'] = nativeToJson<String>(createdByName);
+    if (createdByUid != null) {
+      json['createdByUid'] = nativeToJson<String?>(createdByUid);
+    }
+    if (createdBy != null) {
+      json['createdBy'] = createdBy!.toJson();
+    }
     json['createdAt'] = createdAt.toJson();
     json['updatedAt'] = updatedAt.toJson();
     return json;
@@ -123,10 +127,44 @@ class ListProjectPlansProjectPlans {
     required this.generatedBy,
     this.parentPlanId,
     this.lastSentAt,
-    required this.createdBy,
-    required this.createdByName,
+    this.createdByUid,
+    this.createdBy,
     required this.createdAt,
     required this.updatedAt,
+  });
+}
+
+@immutable
+class ListProjectPlansProjectPlansCreatedBy {
+  final String name;
+  ListProjectPlansProjectPlansCreatedBy.fromJson(dynamic json):
+  
+  name = nativeFromJson<String>(json['name']);
+  @override
+  bool operator ==(Object other) {
+    if(identical(this, other)) {
+      return true;
+    }
+    if(other.runtimeType != runtimeType) {
+      return false;
+    }
+
+    final ListProjectPlansProjectPlansCreatedBy otherTyped = other as ListProjectPlansProjectPlansCreatedBy;
+    return name == otherTyped.name;
+    
+  }
+  @override
+  int get hashCode => name.hashCode;
+  
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic> json = {};
+    json['name'] = nativeToJson<String>(name);
+    return json;
+  }
+
+  ListProjectPlansProjectPlansCreatedBy({
+    required this.name,
   });
 }
 

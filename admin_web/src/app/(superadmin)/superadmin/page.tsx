@@ -1,5 +1,5 @@
-import { SuperadminDashboardPage } from '@/features/superadmin/SuperadminDashboardPage';
+import { redirect } from 'next/navigation';
 
-export default function SuperadminHomeRoute() {
-  return <SuperadminDashboardPage />;
+export default function LegacySuperadminPage() {
+  redirect('/admin');
 }

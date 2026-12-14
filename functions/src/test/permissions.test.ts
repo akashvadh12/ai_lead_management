@@ -7,6 +7,8 @@ import {
   defaultPermissionsForRole,
   defaultRolePermissions,
   effectivePermissions,
+  memberRowsToPermissions,
+  roleRowsToOverrideMap,
   sanitizePermissions,
 } from "../lib/permissions";
 import { invitationIdFor, slugify } from "../lib/util";
@@ -82,4 +84,25 @@ test("describeLeadChange detects meaningful changes", () => {
   assert.equal(describeLeadChange({ name: "X", archived: false }, { name: "X", archived: true })?.action, "lead.archived");
   assert.equal(describeLeadChange({ name: "X", status: "new" }, { name: "X", status: "proposal" })?.action, "lead.status_changed");
   assert.equal(describeLeadChange({ name: "X", updatedAt: 1 }, { name: "X", updatedAt: 2 }), null);
+});
+
+test("roleRowsToOverrideMap groups allowed rows and preserves empty overrides", () => {
+  const map = roleRowsToOverrideMap([
+    { role: "sales", permission: "leads.view", allowed: true },
+    { role: "sales", permission: "leads.delete", allowed: false },
+    { role: "viewer", permission: "leads.view", allowed: false },
+  ]);
+  assert.deepEqual(map, { sales: ["leads.view"], viewer: [] });
+});
+
+test("memberRowsToPermissions returns sanitized allowed permissions", () => {
+  assert.deepEqual(
+    memberRowsToPermissions([
+      { permission: "leads.create", allowed: true },
+      { permission: "leads.delete", allowed: false },
+      { permission: "leads.view", allowed: true },
+      { permission: "bogus.perm", allowed: true },
+    ]),
+    ["leads.view", "leads.create"],
+  );
 });

@@ -1,23 +1,22 @@
+import { randomUUID } from "node:crypto";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { logActivity } from "./lib/activity";
 import { requireAuth, requirePermission } from "./lib/auth";
 import { DEFAULT_USAGE_LIMITS, INVITATION_TTL_DAYS } from "./lib/config";
 import { ensureUserProfile, gqlRead, gqlWrite } from "./lib/dataconnect";
-import { canAssignRole, canManageMember, effectivePermissions, isRole, sanitizePermissions } from "./lib/permissions";
-import { invitationIdFor, normalizeEmail, requireId, requireString } from "./lib/util";
+import {
+  ALL_PERMISSIONS,
+  canAssignRole,
+  canManageMember,
+  effectivePermissions,
+  isRole,
+  roleRowsToOverrideMap,
+  sanitizePermissions,
+} from "./lib/permissions";
+import { normalizeEmail, requireId, requireString } from "./lib/util";
 
 function args(request: { data: unknown }): Record<string, unknown> {
   return (request.data ?? {}) as Record<string, unknown>;
-}
-
-function parseJsonRecord(raw: string | undefined): Record<string, unknown> {
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
 }
 
 async function getOrg(orgId: string) {
@@ -26,8 +25,15 @@ async function getOrg(orgId: string) {
       id: string;
       name: string;
       maxMembers: number;
-      memberCount: number;
-      rolePermissionsJson: string;
+      organizationMembers_on_organization: Array<{
+        userUid: string;
+        user: { email: string } | null;
+      }>;
+      organizationRolePermissions_on_organization: Array<{
+        role: string;
+        permission: string;
+        allowed: boolean;
+      }>;
     } | null;
   }>(
     `query GetOrgForMemberOp($orgId: UUID!) {
@@ -35,13 +41,55 @@ async function getOrg(orgId: string) {
         id
         name
         maxMembers
-        memberCount
-        rolePermissionsJson
+        organizationMembers_on_organization {
+          userUid
+          user { email }
+        }
+        organizationRolePermissions_on_organization {
+          role
+          permission
+          allowed
+        }
       }
     }`,
     { orgId },
   );
   return res.organization ?? null;
+}
+
+async function syncMemberPermissionRows(orgId: string, userUid: string, permissions: readonly string[]) {
+  if (permissions.length === 0) {
+    await gqlWrite(
+      `mutation ClearMemberPermRows($orgId: UUID!, $userUid: String!) {
+        organizationMemberPermission_deleteMany(
+          where: { organizationId: { eq: $orgId }, userUid: { eq: $userUid } }
+        )
+      }`,
+      { orgId, userUid },
+    );
+    return;
+  }
+
+  const rows = permissions.map((permission) => ({
+    organizationId: orgId,
+    userUid,
+    permission,
+    allowed: true,
+  }));
+
+  await gqlWrite(
+    `mutation ReplaceMemberPermRows(
+      $orgId: UUID!
+      $userUid: String!
+      $rows: [OrganizationMemberPermission_Data!]!
+    ) @transaction {
+      organizationMemberPermission_deleteMany(
+        where: { organizationId: { eq: $orgId }, userUid: { eq: $userUid } }
+      )
+      organizationMemberPermission_insertMany(data: $rows)
+    }`,
+    { orgId, userUid, rows },
+  );
 }
 
 /** Invite someone by email with a role below the inviter's own. */
@@ -59,77 +107,104 @@ export const inviteMember = onCall(async (request) => {
   const org = await getOrg(orgId);
   if (!org) throw new HttpsError("not-found", "Organization not found.");
 
-  const existing = await gqlRead<{
-    organizationMembers: Array<{ userUid: string }>;
-    invitations: Array<{ id: string }>;
-  }>(
-    `query CheckExistingInvite($orgId: UUID!, $email: String!) {
-      organizationMembers(where: { organizationId: { eq: $orgId }, email: { eq: $email } }) {
-        userUid
-      }
-      invitations(where: { organizationId: { eq: $orgId }, status: { eq: "pending" } }) {
-        id
-      }
-    }`,
-    { orgId, email },
-  );
-
-  if ((existing.organizationMembers?.length ?? 0) > 0) {
+  const members = org.organizationMembers_on_organization ?? [];
+  if (members.some((m) => (m.user?.email ?? "").toLowerCase() === email)) {
     throw new HttpsError("already-exists", "That person is already a member.");
   }
 
+  const invRes = await gqlRead<{
+    invitations: Array<{ id: string; email: string; status: string }>;
+  }>(
+    `query CheckExistingInvites($orgId: UUID!) {
+      invitations(where: { organizationId: { eq: $orgId } }) {
+        id
+        email
+        status
+      }
+    }`,
+    { orgId },
+  );
+
+  const allInvites = invRes.invitations ?? [];
+  const existingInvite = allInvites.find((inv) => inv.email.toLowerCase() === email);
+  const pendingCount = allInvites.filter(
+    (inv) => inv.status === "pending" && inv.id !== existingInvite?.id,
+  ).length;
+
   const maxMembers = org.maxMembers ?? DEFAULT_USAGE_LIMITS.maxMembers;
-  if (org.memberCount + (existing.invitations?.length ?? 0) >= maxMembers) {
+  if (members.length + pendingCount >= maxMembers) {
     throw new HttpsError("resource-exhausted", `Member limit reached (${maxMembers}).`);
   }
 
-  const invitationId = invitationIdFor(email);
   const expiresAt = new Date(Date.now() + INVITATION_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  let invitationId: string;
 
-  await gqlWrite(
-    `mutation UpsertInvite(
-      $id: String!
-      $organizationId: UUID!
-      $organizationName: String!
-      $email: String!
-      $role: String!
-      $invitedBy: String!
-      $invitedByName: String!
-      $expiresAt: Timestamp!
-    ) {
-      invitation_upsert(
-        data: {
+  if (existingInvite) {
+    invitationId = existingInvite.id;
+    await gqlWrite(
+      `mutation UpdateInvite(
+        $id: UUID!
+        $role: String!
+        $invitedByUid: String!
+        $expiresAt: Timestamp!
+      ) {
+        invitation_update(
           id: $id
-          organizationId: $organizationId
-          organizationName: $organizationName
-          email: $email
-          role: $role
-          status: "pending"
-          invitedBy: $invitedBy
-          invitedByName: $invitedByName
-          expiresAt: $expiresAt
-        }
-      )
-    }`,
-    {
-      id: invitationId,
-      organizationId: orgId,
-      organizationName: org.name,
-      email,
-      role,
-      invitedBy: caller.uid,
-      invitedByName: actor.name ?? caller.name,
-      expiresAt,
-    },
-  );
+          data: {
+            role: $role
+            status: "pending"
+            invitedByUid: $invitedByUid
+            expiresAt: $expiresAt
+          }
+        )
+      }`,
+      {
+        id: invitationId,
+        role,
+        invitedByUid: caller.uid,
+        expiresAt,
+      },
+    );
+  } else {
+    invitationId = randomUUID();
+    await gqlWrite(
+      `mutation InsertInvite(
+        $id: UUID!
+        $organizationId: UUID!
+        $email: String!
+        $role: String!
+        $invitedByUid: String!
+        $expiresAt: Timestamp!
+      ) {
+        invitation_insert(
+          data: {
+            id: $id
+            organizationId: $organizationId
+            email: $email
+            role: $role
+            status: "pending"
+            invitedByUid: $invitedByUid
+            expiresAt: $expiresAt
+          }
+        )
+      }`,
+      {
+        id: invitationId,
+        organizationId: orgId,
+        email,
+        role,
+        invitedByUid: caller.uid,
+        expiresAt,
+      },
+    );
+  }
 
   await logActivity(orgId, {
     action: "invitation.created",
     entityType: "invitation",
     entityId: invitationId,
-    actorId: caller.uid,
-    actorName: actor.name ?? caller.name,
-    summary: `${actor.name ?? caller.name} invited ${email} as ${role}`,
+    actorUid: caller.uid,
+    summary: `${actor.name || caller.name} invited ${email} as ${role}`,
   });
 
   return { invitationId };
@@ -145,7 +220,7 @@ export const revokeInvitation = onCall(async (request) => {
   const res = await gqlRead<{
     invitation?: { id: string; organizationId: string; email: string; status: string } | null;
   }>(
-    `query GetInvite($id: String!) {
+    `query GetInvite($id: UUID!) {
       invitation(id: $id) { id organizationId email status }
     }`,
     { id: invitationId },
@@ -155,7 +230,7 @@ export const revokeInvitation = onCall(async (request) => {
   if (inv.status !== "pending") throw new HttpsError("failed-precondition", "Invitation is no longer pending.");
 
   await gqlWrite(
-    `mutation RevokeInvite($id: String!) {
+    `mutation RevokeInvite($id: UUID!) {
       invitation_update(id: $id, data: { status: "revoked" })
     }`,
     { id: invitationId },
@@ -165,9 +240,8 @@ export const revokeInvitation = onCall(async (request) => {
     action: "invitation.revoked",
     entityType: "invitation",
     entityId: invitationId,
-    actorId: caller.uid,
-    actorName: actor.name,
-    summary: `${actor.name ?? "A member"} revoked the invitation for ${inv.email}`,
+    actorUid: caller.uid,
+    summary: `${actor.name || "A member"} revoked the invitation for ${inv.email}`,
   });
   return { ok: true };
 });
@@ -187,15 +261,25 @@ export const acceptInvitation = onCall(async (request) => {
       role: string;
       status: string;
       expiresAt: string;
-      invitedBy: string;
+      invitedByUid: string | null;
     } | null;
-    organization?: { id: string; memberCount: number; rolePermissionsJson: string } | null;
+    organization?: {
+      id: string;
+      organizationRolePermissions_on_organization: Array<{
+        role: string;
+        permission: string;
+        allowed: boolean;
+      }>;
+    } | null;
     organizationMember?: { userUid: string } | null;
     userProfile?: { name: string } | null;
   }>(
-    `query LoadAcceptInvite($id: String!, $orgId: UUID!, $uid: String!) {
-      invitation(id: $id) { id organizationId email role status expiresAt invitedBy }
-      organization(id: $orgId) { id memberCount rolePermissionsJson }
+    `query LoadAcceptInvite($id: UUID!, $orgId: UUID!, $uid: String!) {
+      invitation(id: $id) { id organizationId email role status expiresAt invitedByUid }
+      organization(id: $orgId) {
+        id
+        organizationRolePermissions_on_organization { role permission allowed }
+      }
       organizationMember(key: { organizationId: $orgId, userUid: $uid }) { userUid }
       userProfile(key: { uid: $uid }) { name }
     }`,
@@ -205,7 +289,9 @@ export const acceptInvitation = onCall(async (request) => {
   const inv = res.invitation;
   const org = res.organization;
   if (!inv || !org || inv.organizationId !== orgId) throw new HttpsError("not-found", "Invitation not found.");
-  if (inv.email !== caller.email) throw new HttpsError("permission-denied", "This invitation is for a different email.");
+  if (inv.email.toLowerCase() !== caller.email) {
+    throw new HttpsError("permission-denied", "This invitation is for a different email.");
+  }
   if (inv.status !== "pending") throw new HttpsError("failed-precondition", "This invitation is no longer valid.");
   if (inv.expiresAt && new Date(inv.expiresAt).getTime() < Date.now()) {
     throw new HttpsError("failed-precondition", "This invitation has expired.");
@@ -214,57 +300,95 @@ export const acceptInvitation = onCall(async (request) => {
 
   await ensureUserProfile(caller.uid, { email: caller.email, name: caller.name });
   const displayName = res.userProfile?.name || caller.name;
-  const permissions = effectivePermissions(inv.role, parseJsonRecord(org.rolePermissionsJson));
+  const roleOverrides = roleRowsToOverrideMap(org.organizationRolePermissions_on_organization ?? []);
+  const permissions = effectivePermissions(inv.role, roleOverrides);
+  const memberPerms = permissions.map((permission) => ({
+    organizationId: orgId,
+    userUid: caller.uid,
+    permission,
+    allowed: true,
+  }));
 
-  await gqlWrite(
-    `mutation AcceptInvite(
-      $id: String!
-      $orgId: UUID!
-      $activeOrgId: String!
-      $uid: String!
-      $name: String!
-      $email: String!
-      $role: String!
-      $permissionsJson: String!
-      $invitedBy: String
-      $nextCount: Int!
-    ) {
-      invitation_update(id: $id, data: { status: "accepted" })
-      organizationMember_upsert(
-        data: {
-          organizationId: $orgId
-          userUid: $uid
-          name: $name
-          email: $email
-          role: $role
-          permissionsJson: $permissionsJson
-          status: "active"
-          invitedBy: $invitedBy
-        }
-      )
-      organization_update(id: $orgId, data: { memberCount: $nextCount })
-      userProfile_update(key: { uid: $uid }, data: { activeOrganizationId: $activeOrgId })
-    }`,
-    {
-      id: invitationId,
-      orgId,
-      activeOrgId: orgId,
-      uid: caller.uid,
-      name: displayName,
-      email: caller.email ?? "",
-      role: inv.role,
-      permissionsJson: JSON.stringify(permissions),
-      invitedBy: inv.invitedBy ?? null,
-      nextCount: (org.memberCount ?? 0) + 1,
-    },
-  );
+  if (memberPerms.length > 0) {
+    await gqlWrite(
+      `mutation AcceptInviteTx(
+        $id: UUID!
+        $orgId: UUID!
+        $uid: String!
+        $role: String!
+        $invitedByUid: String
+        $memberPerms: [OrganizationMemberPermission_Data!]!
+      ) @transaction {
+        invitation_update(id: $id, data: { status: "accepted" })
+        organizationMember_upsert(
+          data: {
+            organizationId: $orgId
+            userUid: $uid
+            role: $role
+            status: "active"
+            invitedByUid: $invitedByUid
+          }
+        )
+        organizationMemberPermission_deleteMany(
+          where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
+        )
+        organizationMemberPermission_insertMany(data: $memberPerms)
+        userProfile_update(
+          key: { uid: $uid }
+          data: { activeOrganizationId: $orgId, updatedAt_expr: "request.time" }
+        )
+      }`,
+      {
+        id: invitationId,
+        orgId,
+        uid: caller.uid,
+        role: inv.role,
+        invitedByUid: inv.invitedByUid ?? null,
+        memberPerms,
+      },
+    );
+  } else {
+    await gqlWrite(
+      `mutation AcceptInviteNoPermsTx(
+        $id: UUID!
+        $orgId: UUID!
+        $uid: String!
+        $role: String!
+        $invitedByUid: String
+      ) @transaction {
+        invitation_update(id: $id, data: { status: "accepted" })
+        organizationMember_upsert(
+          data: {
+            organizationId: $orgId
+            userUid: $uid
+            role: $role
+            status: "active"
+            invitedByUid: $invitedByUid
+          }
+        )
+        organizationMemberPermission_deleteMany(
+          where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
+        )
+        userProfile_update(
+          key: { uid: $uid }
+          data: { activeOrganizationId: $orgId, updatedAt_expr: "request.time" }
+        )
+      }`,
+      {
+        id: invitationId,
+        orgId,
+        uid: caller.uid,
+        role: inv.role,
+        invitedByUid: inv.invitedByUid ?? null,
+      },
+    );
+  }
 
   await logActivity(orgId, {
     action: "member.joined",
     entityType: "member",
     entityId: caller.uid,
-    actorId: caller.uid,
-    actorName: displayName,
+    actorUid: caller.uid,
     summary: `${displayName} joined as ${inv.role}`,
   });
   return { organizationId: orgId };
@@ -279,19 +403,19 @@ export const declineInvitation = onCall(async (request) => {
   const res = await gqlRead<{
     invitation?: { id: string; organizationId: string; email: string; status: string } | null;
   }>(
-    `query GetDeclineInvite($id: String!) {
+    `query GetDeclineInvite($id: UUID!) {
       invitation(id: $id) { id organizationId email status }
     }`,
     { id: invitationId },
   );
   const inv = res.invitation;
-  if (!inv || inv.organizationId !== orgId || inv.email !== caller.email) {
+  if (!inv || inv.organizationId !== orgId || inv.email.toLowerCase() !== caller.email) {
     throw new HttpsError("not-found", "Invitation not found.");
   }
   if (inv.status !== "pending") throw new HttpsError("failed-precondition", "Invitation is no longer pending.");
 
   await gqlWrite(
-    `mutation DeclineInvite($id: String!) {
+    `mutation DeclineInvite($id: UUID!) {
       invitation_update(id: $id, data: { status: "declined" })
     }`,
     { id: invitationId },
@@ -303,15 +427,19 @@ async function loadManageable(orgId: string, callerUid: string, targetUid: strin
   if (callerUid === targetUid) throw new HttpsError("failed-precondition", "You cannot change your own membership.");
   const actor = await requirePermission(orgId, callerUid, "members.manage");
   const res = await gqlRead<{
-    organizationMember?: { userUid: string; role: string; name: string; email: string; status: string } | null;
+    organizationMember?: {
+      userUid: string;
+      role: string;
+      status: string;
+      user?: { name: string; email: string } | null;
+    } | null;
   }>(
     `query TargetMember($orgId: UUID!, $uid: String!) {
       organizationMember(key: { organizationId: $orgId, userUid: $uid }) {
         userUid
         role
-        name
-        email
         status
+        user { name email }
       }
     }`,
     { orgId, uid: targetUid },
@@ -321,7 +449,16 @@ async function loadManageable(orgId: string, callerUid: string, targetUid: strin
   if (!canManageMember(actor.role, target.role)) {
     throw new HttpsError("permission-denied", "You can only manage members whose role is below yours.");
   }
-  return { actor, target };
+  return {
+    actor,
+    target: {
+      userUid: target.userUid,
+      role: target.role,
+      status: target.status,
+      name: target.user?.name ?? "",
+      email: target.user?.email ?? "",
+    },
+  };
 }
 
 export const updateMemberRole = onCall(async (request) => {
@@ -336,25 +473,26 @@ export const updateMemberRole = onCall(async (request) => {
     throw new HttpsError("permission-denied", "You cannot assign that role.");
   }
   const org = await getOrg(orgId);
-  const permissions = effectivePermissions(role, parseJsonRecord(org?.rolePermissionsJson));
+  const roleOverrides = roleRowsToOverrideMap(org?.organizationRolePermissions_on_organization ?? []);
+  const permissions = effectivePermissions(role, roleOverrides);
 
   await gqlWrite(
-    `mutation UpdateRole($orgId: UUID!, $uid: String!, $role: String!, $permissionsJson: String!) {
+    `mutation UpdateRole($orgId: UUID!, $uid: String!, $role: String!) {
       organizationMember_update(
         key: { organizationId: $orgId, userUid: $uid }
-        data: { role: $role, permissionsJson: $permissionsJson, updatedAt_expr: "request.time" }
+        data: { role: $role, updatedAt_expr: "request.time" }
       )
     }`,
-    { orgId, uid: userId, role, permissionsJson: JSON.stringify(permissions) },
+    { orgId, uid: userId, role },
   );
+  await syncMemberPermissionRows(orgId, userId, permissions);
 
   await logActivity(orgId, {
     action: "member.role_changed",
     entityType: "member",
     entityId: userId,
-    actorId: caller.uid,
-    actorName: actor.name,
-    summary: `${actor.name ?? "A member"} changed ${target.name || target.email}'s role to ${role}`,
+    actorUid: caller.uid,
+    summary: `${actor.name || "A member"} changed ${target.name || target.email}'s role to ${role}`,
   });
   return { ok: true };
 });
@@ -384,9 +522,8 @@ export const setMemberStatus = onCall(async (request) => {
     action: status === "active" ? "member.activated" : "member.deactivated",
     entityType: "member",
     entityId: userId,
-    actorId: caller.uid,
-    actorName: actor.name,
-    summary: `${actor.name ?? "A member"} ${status === "active" ? "activated" : "deactivated"} ${target.name || target.email}`,
+    actorUid: caller.uid,
+    summary: `${actor.name || "A member"} ${status === "active" ? "activated" : "deactivated"} ${target.name || target.email}`,
   });
   return { ok: true };
 });
@@ -399,45 +536,22 @@ export const removeMember = onCall(async (request) => {
   const userId = requireId(data, "userId");
   const { actor, target } = await loadManageable(orgId, caller.uid, userId);
 
-  const org = await getOrg(orgId);
-  const projRes = await gqlRead<{ projects: Array<{ id: string; assignedTeamJson: string }> }>(
-    `query OrgProjectsTeam($orgId: UUID!) {
-      projects(where: { organizationId: { eq: $orgId } }) { id assignedTeamJson }
-    }`,
-    { orgId },
-  );
-
-  for (const p of projRes.projects ?? []) {
-    try {
-      const team = JSON.parse(p.assignedTeamJson) as string[];
-      if (Array.isArray(team) && team.includes(userId)) {
-        const nextTeam = team.filter((id) => id !== userId);
-        await gqlWrite(
-          `mutation UnassignProj($id: UUID!, $teamJson: String!, $uid: String!) {
-            project_update(id: $id, data: { assignedTeamJson: $teamJson, updatedBy: $uid, updatedAt_expr: "request.time" })
-          }`,
-          { id: p.id, teamJson: JSON.stringify(nextTeam), uid: caller.uid },
-        );
-      }
-    } catch {
-      // Ignore malformed JSON
-    }
-  }
-
   await gqlWrite(
-    `mutation RemoveMember($orgId: UUID!, $uid: String!, $callerUid: String!, $nextCount: Int!) {
+    `mutation RemoveMemberTx($orgId: UUID!, $uid: String!, $callerUid: String!) @transaction {
+      projectMember_deleteMany(where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } })
       lead_updateMany(
         where: { organizationId: { eq: $orgId }, assignedToUid: { eq: $uid } }
-        data: { assignedToUid: null, assignedToName: null, updatedBy: $callerUid, updatedAt_expr: "request.time" }
+        data: { assignedToUid: null, updatedByUid: $callerUid, updatedAt_expr: "request.time" }
+      )
+      organizationMemberPermission_deleteMany(
+        where: { organizationId: { eq: $orgId }, userUid: { eq: $uid } }
       )
       organizationMember_delete(key: { organizationId: $orgId, userUid: $uid })
-      organization_update(id: $orgId, data: { memberCount: $nextCount })
     }`,
     {
       orgId,
       uid: userId,
       callerUid: caller.uid,
-      nextCount: Math.max(1, (org?.memberCount ?? 1) - 1),
     },
   );
 
@@ -445,9 +559,8 @@ export const removeMember = onCall(async (request) => {
     action: "member.removed",
     entityType: "member",
     entityId: userId,
-    actorId: caller.uid,
-    actorName: actor.name,
-    summary: `${actor.name ?? "A member"} removed ${target.name || target.email}`,
+    actorUid: caller.uid,
+    summary: `${actor.name || "A member"} removed ${target.name || target.email}`,
   });
   return { ok: true };
 });
@@ -465,8 +578,7 @@ export const updateRolePermissions = onCall(async (request) => {
   const org = await getOrg(orgId);
   if (!org) throw new HttpsError("not-found", "Organization not found.");
   const permissions = sanitizePermissions(data.permissions);
-  const roleMap = parseJsonRecord(org.rolePermissionsJson);
-  roleMap[role] = permissions;
+  const permSet = new Set(permissions);
 
   const membersRes = await gqlRead<{ organizationMembers: Array<{ userUid: string }> }>(
     `query RoleMembers($orgId: UUID!, $role: String!) {
@@ -477,39 +589,49 @@ export const updateRolePermissions = onCall(async (request) => {
     { orgId, role },
   );
 
+  const roleRows = ALL_PERMISSIONS.map((permission) => ({
+    organizationId: orgId,
+    role,
+    permission,
+    allowed: permSet.has(permission),
+    updatedByUid: caller.uid,
+  }));
+
   await gqlWrite(
-    `mutation UpdateRoleMatrix(
+    `mutation UpdateRoleMatrixTx(
       $orgId: UUID!
       $role: String!
-      $rolePermissionsJson: String!
-      $permissionsJson: String!
-      $updatedBy: String!
-    ) {
+      $roleRows: [OrganizationRolePermission_Data!]!
+      $updatedByUid: String!
+    ) @transaction {
+      organizationRolePermission_deleteMany(
+        where: { organizationId: { eq: $orgId }, role: { eq: $role } }
+      )
+      organizationRolePermission_insertMany(data: $roleRows)
       organization_update(
         id: $orgId
-        data: { rolePermissionsJson: $rolePermissionsJson, updatedBy: $updatedBy, updatedAt_expr: "request.time" }
-      )
-      organizationMember_updateMany(
-        where: { organizationId: { eq: $orgId }, role: { eq: $role } }
-        data: { permissionsJson: $permissionsJson, updatedAt_expr: "request.time" }
+        data: { updatedByUid: $updatedByUid, updatedAt_expr: "request.time" }
       )
     }`,
     {
       orgId,
       role,
-      rolePermissionsJson: JSON.stringify(roleMap),
-      permissionsJson: JSON.stringify(permissions),
-      updatedBy: caller.uid,
+      roleRows,
+      updatedByUid: caller.uid,
     },
   );
+
+  const memberUids = (membersRes.organizationMembers ?? []).map((m) => m.userUid);
+  for (const uid of memberUids) {
+    await syncMemberPermissionRows(orgId, uid, permissions);
+  }
 
   await logActivity(orgId, {
     action: "role.permissions_changed",
     entityType: "organization",
     entityId: orgId,
-    actorId: caller.uid,
-    actorName: actor.name,
-    summary: `${actor.name ?? "A member"} updated permissions for the ${role} role`,
+    actorUid: caller.uid,
+    summary: `${actor.name || "A member"} updated permissions for the ${role} role`,
   });
-  return { ok: true, updatedMembers: membersRes.organizationMembers?.length ?? 0 };
+  return { ok: true, updatedMembers: memberUids.length };
 });

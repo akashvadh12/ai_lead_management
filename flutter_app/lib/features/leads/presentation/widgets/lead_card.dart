@@ -11,8 +11,10 @@ import 'lead_ui.dart';
 
 /// Compact lead row for the list.
 class LeadCard extends StatelessWidget {
-  const LeadCard({super.key, required this.lead});
+  const LeadCard({super.key, required this.lead, this.onEdit, this.onDelete});
   final Lead lead;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -57,6 +59,33 @@ class LeadCard extends StatelessWidget {
               ),
             ],
           ),
+          if (onEdit != null || onDelete != null)
+            PopupMenuButton<String>(
+              tooltip: 'Manage lead',
+              padding: EdgeInsets.zero,
+              iconSize: 20,
+              onSelected: (v) {
+                if (v == 'edit') onEdit?.call();
+                if (v == 'delete') onDelete?.call();
+              },
+              itemBuilder: (_) => [
+                if (onEdit != null)
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.edit_outlined), title: Text('Edit')),
+                  ),
+                if (onDelete != null)
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.delete_outline, color: theme.colorScheme.error),
+                      title: Text('Delete', style: TextStyle(color: theme.colorScheme.error)),
+                    ),
+                  ),
+              ],
+            ),
         ],
       ),
     );

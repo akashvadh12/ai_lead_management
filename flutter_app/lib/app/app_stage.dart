@@ -22,6 +22,7 @@ class AppRoutes {
   static String lead(String leadId) => '/leads/$leadId';
   static String editLead(String leadId) => '/leads/$leadId/edit';
   static String newProject(String leadId) => '/leads/$leadId/projects/new';
+  static const newProjectStandalone = '/projects/new';
   static String newProjectInProjects(String leadId) => '/projects/new/$leadId';
   static String project(String leadId, String projectId) => '/projects/$leadId/$projectId';
   static String editProject(String leadId, String projectId) => '/projects/$leadId/$projectId/edit';

@@ -1,15 +1,18 @@
 'use client';
 
 import { Building2, Check, Mail, Plus, RefreshCw, X } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { AppConfig } from '@/app/config';
 import { Badge } from '@/components/ui/badge';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiPost } from '@/lib/api/client';
+import { getMeCached, invalidateMeCache } from '@/lib/api/meCache';
 import { ROLE_LABELS, type OrgRoleKey } from '@/lib/permissions';
 import { notifySql } from '@/lib/sqlSync';
 
@@ -28,22 +31,15 @@ export function NoOrganizationView() {
   const [orgName, setOrgName] = useState('');
   const [industry, setIndustry] = useState('');
   const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
   const [busyInvite, setBusyInvite] = useState<string | null>(null);
   const [sendingVerification, setSendingVerification] = useState(false);
   const [checkingVerification, setCheckingVerification] = useState(false);
 
-  const loadInvites = useCallback(async () => {
+  const loadInvites = useCallback(async (force = false) => {
     if (!user?.email) return;
     try {
-      const me = await apiGet<{
-        pendingInvitations: Array<{
-          id: string;
-          organizationId: string;
-          organizationName: string;
-          role: OrgRoleKey;
-          invitedByName: string;
-        }>;
-      }>('/me');
+      const me = await getMeCached({ force });
       setInvites(
         (me.pendingInvitations ?? []).map((i) => ({
           id: i.id,
@@ -64,7 +60,8 @@ export function NoOrganizationView() {
 
   async function handleCreateOrg(e: FormEvent) {
     e.preventDefault();
-    if (!orgName.trim()) return;
+    if (creatingRef.current || !orgName.trim()) return;
+    creatingRef.current = true;
     setCreating(true);
     try {
       await apiPost('/organizations', {
@@ -78,6 +75,7 @@ export function NoOrganizationView() {
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not create organization', 'error');
     } finally {
+      creatingRef.current = false;
       setCreating(false);
     }
   }
@@ -87,8 +85,9 @@ export function NoOrganizationView() {
     try {
       await apiPost(`/invitations/${inv.id}/${accept ? 'accept' : 'decline'}`);
       toast(accept ? `Joined ${inv.organizationName}` : 'Invitation declined', 'success');
+      invalidateMeCache();
       notifySql('organizations', 'team');
-      await loadInvites();
+      await loadInvites(true);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Invitation update failed', 'error');
     } finally {
@@ -122,12 +121,15 @@ export function NoOrganizationView() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 py-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">Welcome to resiliencesoft-briefly-ai</h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            Signed in as {user?.email}. Create an organization or accept an invitation to start.
-          </p>
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <BrandLogo size="md" decorative />
+          <div>
+            <h1 className="text-2xl font-bold text-[var(--text-primary)]">Welcome to {AppConfig.appName}</h1>
+            <p className="text-sm text-[var(--text-muted)]">
+              Signed in as {user?.email}. Create an organization or accept an invitation to start.
+            </p>
+          </div>
         </div>
         <Button variant="outline" size="sm" onClick={() => void signOut()}>
           Sign out
@@ -178,7 +180,8 @@ export function NoOrganizationView() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={busyInvite === inv.id}
+                    disabled={busyInvite === inv.id || !user?.emailVerified}
+                    title={!user?.emailVerified ? 'Verify your email first' : undefined}
                     onClick={() => void respondInvite(inv, false)}
                   >
                     <X className="h-3.5 w-3.5" />
@@ -186,7 +189,8 @@ export function NoOrganizationView() {
                   </Button>
                   <Button
                     size="sm"
-                    disabled={busyInvite === inv.id}
+                    disabled={busyInvite === inv.id || !user?.emailVerified}
+                    title={!user?.emailVerified ? 'Verify your email first' : undefined}
                     onClick={() => void respondInvite(inv, true)}
                   >
                     <Check className="h-3.5 w-3.5" />

@@ -35,11 +35,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (!_formKey.currentState!.validate()) return;
     await runGuarded(
       context,
-      () => context.read<AuthRepository>().register(
-            name: _name.text,
-            email: _email.text,
-            password: _password.text,
-          ),
+      () => context.read<AuthRepository>().register(name: _name.text, email: _email.text, password: _password.text),
     );
   }
 
@@ -50,9 +46,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     return AuthLayout(
-      title: 'Create Your\nAccount',
+      title: 'Create your account',
+      subtitle: 'Record meetings and turn them into summaries and project plans.',
       footer: AuthFooter(
-        prompt: 'Already have account?',
+        prompt: 'Already have an account?',
         action: 'Sign in',
         onTap: () => context.go(AppRoutes.login),
       ),
@@ -67,7 +64,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 textCapitalization: TextCapitalization.words,
                 autofillHints: const [AutofillHints.name],
                 textInputAction: TextInputAction.next,
-                decoration: authFieldDecoration(context, 'Full Name'),
+                decoration: authFieldDecoration(context, 'Full name', icon: Icons.person_outline_rounded),
                 validator: (v) => Validators.required(v, field: 'Name') ?? Validators.maxLength(v, 100),
               ),
               const SizedBox(height: 16),
@@ -76,7 +73,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email],
                 textInputAction: TextInputAction.next,
-                decoration: authFieldDecoration(context, 'Work Email'),
+                decoration: authFieldDecoration(context, 'Work email', icon: Icons.mail_outline_rounded),
                 validator: Validators.email,
               ),
               const SizedBox(height: 16),
@@ -88,8 +85,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 decoration: authFieldDecoration(
                   context,
                   'Password',
+                  icon: Icons.lock_outline_rounded,
                   helper: 'At least 8 characters',
-                  suffix: authVisibilityToggle(obscured: _obscure, onPressed: () => setState(() => _obscure = !_obscure)),
+                  suffix: authVisibilityToggle(
+                    obscured: _obscure,
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                  ),
                 ),
                 validator: Validators.password,
               ),
@@ -99,12 +100,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 obscureText: _obscure,
                 textInputAction: TextInputAction.done,
                 onFieldSubmitted: (_) => _submit(),
-                decoration: authFieldDecoration(context, 'Confirm Password'),
+                decoration: authFieldDecoration(
+                  context,
+                  'Confirm password',
+                  icon: Icons.lock_outline_rounded,
+                  suffix: authVisibilityToggle(
+                    obscured: _obscure,
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                  ),
+                ),
                 validator: (v) => v != _password.text ? 'Passwords do not match' : null,
               ),
-              const SizedBox(height: 32),
-              AuthButton(label: 'Sign up', onPressed: _submit),
-              const SizedBox(height: 20),
+              const SizedBox(height: 28),
+              AuthButton(label: 'Create account', onPressed: _submit),
+              const SizedBox(height: 24),
               AuthGoogleSection(onPressed: _google),
             ],
           ),

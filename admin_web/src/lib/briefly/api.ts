@@ -9,6 +9,7 @@ export interface DashboardData {
   stats: {
     projects: { total: number; thisMonth: number; trendPct: number };
     activeProjects: number;
+    activeLeads?: number;
     sessions: { total: number; thisMonth: number; trendPct: number };
     transcripts: { total: number; thisMonth: number; trendPct: number };
     analyses: { total: number; thisMonth: number; trendPct: number };
@@ -17,6 +18,14 @@ export interface DashboardData {
   };
   series: Array<{ month: string; sessions: number; analyses: number; plans: number }>;
   statusCounts: Record<string, number>;
+  leadPipeline?: Record<string, number>;
+  followUpLeads?: Array<{
+    id: string;
+    name: string;
+    status: string;
+    priority: string;
+    lastContactedAt: string;
+  }>;
   recentSessions: Array<{
     id: string;
     title: string;
@@ -65,6 +74,8 @@ export interface SessionRecord {
   audioBytes: number | null;
   transcript: { language?: string; speakers?: string[]; segments: TranscriptSegment[]; fullText: string } | null;
   transcripts: Record<string, { language?: string; fullText: string; segments?: TranscriptSegment[] }>;
+  pendingLanguages?: string[];
+  translationErrors?: Record<string, string>;
   analysis: Record<string, unknown> | null;
   createdBy: string;
   createdByName: string;
@@ -94,8 +105,11 @@ export const brieflyApi = {
   session: (orgId: string, meetingId: string) => apiGet<SessionRecord>(`${org(orgId)}/meetings/${meetingId}`),
   audioUrl: (orgId: string, meetingId: string) =>
     apiGet<{ url: string; expiresAt: string }>(`${org(orgId)}/meetings/${meetingId}/recording/download-url`),
-  transcribe: (orgId: string, meetingId: string, body: { language?: string; languages?: string[]; analyze?: boolean }) =>
-    apiPost<SessionRecord>(`${org(orgId)}/meetings/${meetingId}/transcribe`, body),
+  transcribe: (
+    orgId: string,
+    meetingId: string,
+    body: { language?: string; languages?: string[]; analyze?: boolean; onlyMissing?: boolean },
+  ) => apiPost<SessionRecord>(`${org(orgId)}/meetings/${meetingId}/transcribe`, body),
   analyze: (orgId: string, meetingId: string) => apiPost<SessionRecord>(`${org(orgId)}/meetings/${meetingId}/analyze`, {}),
   sendAnalysis: (orgId: string, meetingId: string, body: SendInput) =>
     apiPost<DeliveryResult>(`${org(orgId)}/meetings/${meetingId}/send`, body),
@@ -107,7 +121,13 @@ export const brieflyApi = {
   generatePlan: (
     orgId: string,
     projectId: string,
-    body: { instructions?: string; startDate?: string; reviseFromPlanId?: string; meetingIds?: string[] },
+    body: {
+      instructions?: string;
+      startDate?: string;
+      reviseFromPlanId?: string;
+      meetingIds?: string[];
+      language?: 'en' | 'hi' | 'hinglish';
+    },
   ) => apiPost<ProjectPlanRecord>(`${org(orgId)}/projects/${projectId}/plans`, body),
   updatePlan: (
     orgId: string,

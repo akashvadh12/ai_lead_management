@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -9,6 +11,7 @@ import '../../../app/theme/app_palette.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
+import '../../../core/utils/firestore_utils.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/state_views.dart';
@@ -17,6 +20,8 @@ import '../../ai_analysis/domain/ai_analysis_record.dart';
 import '../../ai_analysis/domain/transcript.dart';
 import '../../ai_analysis/presentation/analysis_details_screen.dart';
 import '../../authentication/presentation/session_cubit.dart';
+import '../../documents/domain/saved_document.dart';
+import '../../documents/presentation/edit_pdf_sheet.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/meeting_audio_store.dart';
 import '../data/meeting_storage_service.dart';
@@ -25,7 +30,9 @@ import '../data/meeting_processor.dart';
 import '../data/meeting_repository.dart';
 import '../domain/meeting.dart';
 import 'meeting_cubits.dart';
+import 'widgets/long_meeting_progress.dart';
 import 'widgets/meeting_audio_player.dart';
+import 'widgets/meeting_insights_card.dart';
 import 'widgets/meeting_ui.dart';
 
 /// One meeting: AI insights and transcript, or its processing / failure
@@ -77,8 +84,80 @@ class _MeetingViewState extends State<_MeetingView> {
   MeetingLanguage? _transcribing;
   MeetingLanguage? _viewLanguage;
   bool _linking = false;
+  String? _lastNotifiedStatusKey;
+  Timer? _bgPollTimer;
+  int _bgPollAttempts = 0;
+  bool _longJobActive = false;
 
   Meeting get m => widget.meeting;
+
+  @override
+  void initState() {
+    super.initState();
+    _notifyStatusIfNeeded();
+    _syncBackgroundPolling();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MeetingView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _notifyStatusIfNeeded();
+    _syncBackgroundPolling();
+  }
+
+  @override
+  void dispose() {
+    _bgPollTimer?.cancel();
+    super.dispose();
+  }
+
+  void _syncBackgroundPolling() {
+    if (m.pendingLanguages.isEmpty || SqlSyncBus.instance.isRealtimeConnected) {
+      _bgPollTimer?.cancel();
+      _bgPollTimer = null;
+      _bgPollAttempts = 0;
+      return;
+    }
+    if (_bgPollTimer != null) return;
+    _bgPollAttempts = 0;
+    _bgPollTimer = Timer.periodic(const Duration(seconds: 8), (timer) {
+      if (!mounted ||
+          m.pendingLanguages.isEmpty ||
+          SqlSyncBus.instance.isRealtimeConnected ||
+          ++_bgPollAttempts > 24) {
+        timer.cancel();
+        _bgPollTimer = null;
+        return;
+      }
+      SqlSyncBus.instance.notify('meetings');
+    });
+  }
+
+  void _notifyStatusIfNeeded() {
+    final processing = _retrying != null || (m.status == MeetingStatus.processing && !m.isStale());
+    if (m.isReady || processing) return;
+    if (m.source.isAudio && m.isAudioOnly) return;
+
+    final stale = m.isStale();
+    final key = '${m.id}:${m.status.name}:$stale:${m.errorMessage}';
+    if (_lastNotifiedStatusKey == key) return;
+    _lastNotifiedStatusKey = key;
+
+    final message = stale
+        ? (m.source.isAudio
+            ? 'Transcription was interrupted. Transcribe again to finish.'
+            : 'Processing was interrupted. Try again to finish the analysis.')
+        : (m.errorMessage.isNotEmpty
+            ? m.errorMessage
+            : (m.source.isAudio
+                ? 'This meeting could not be transcribed.'
+                : 'This meeting could not be analysed.'));
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showSnack(context, message, type: stale ? SnackType.warning : SnackType.error);
+    });
+  }
 
   ({String orgId, String uid, String name}) _who() {
     final org = context.read<OrganizationCubit>().state;
@@ -136,40 +215,54 @@ class _MeetingViewState extends State<_MeetingView> {
     }
   }
 
-  /// "Transcribe with Agent": transcribes the saved audio in [languages].
-  /// The first time (no analysis yet) it also analyses the meeting.
-  Future<void> _transcribe(List<MeetingLanguage> languages) async {
-    final store = context.read<MeetingAudioStore>();
-    var file = await store.fileFor(m.id);
-    if (file == null && m.audioStoragePath != null && m.audioStoragePath!.isNotEmpty && mounted) {
-      try {
-        final storage = context.read<MeetingStorageService>();
-        setState(() => _retrying = AiProgress.preparing);
-        final saved = await storage.downloadToLocal(
-          orgId: m.organizationId,
-          meetingId: m.id,
-          storagePath: m.audioStoragePath!,
-          audioStore: store,
-          fileName: m.audioFileName,
-          durationSeconds: m.durationSeconds,
-        );
-        if (saved != null) file = await store.fileFor(m.id);
-      } catch (_) {}
-    }
-    if (!mounted) return;
-    if (file == null) {
-      setState(() => _retrying = null);
-      showSnack(context, 'The recording is not available on this device or cloud storage.', isError: true);
-      return;
-    }
+  /// "Transcribe with Agent": transcribes the primary/detected language first
+  /// for an immediate Insights report, then generates remaining languages in background.
+  Future<void> _transcribe(List<MeetingLanguage> languages, {bool onlyMissing = false}) async {
     final who = _who();
     final processor = context.read<MeetingProcessor>();
     final repo = context.read<MeetingRepository>();
+
+    if (onlyMissing) {
+      try {
+        await processor.transcribeMeeting(
+          orgId: who.orgId,
+          meetingId: m.id,
+          uid: who.uid,
+          userName: who.name,
+          title: m.title,
+          link: m.link,
+          context: ProjectAiContext(name: m.link.projectName, leadName: m.link.leadName),
+          languages: languages,
+          existingTranscripts: m.transcripts,
+          existingAnalysis: m.analysis,
+          onlyMissing: true,
+        );
+        if (mounted) {
+          showSnack(context, 'Generating ${languages.map((l) => l.label).join(', ')} in background…');
+        }
+      } catch (e) {
+        if (mounted) showSnack(context, describeError(e), isError: true);
+      }
+      return;
+    }
+
+    AudioInput? audio;
+    if ((m.audioStoragePath ?? '').isEmpty) {
+      final store = context.read<MeetingAudioStore>();
+      var file = await store.fileFor(m.id);
+      if (!mounted) return;
+      if (file == null) {
+        setState(() => _retrying = null);
+        showSnack(context, 'The recording is not available on this device or cloud storage.', isError: true);
+        return;
+      }
+      audio = AiService.audioInput(bytes: await file.readAsBytes(), fileName: file.uri.pathSegments.last);
+    }
+
     setState(() => _retrying = AiProgress.preparing);
     try {
-      final audio = AiService.audioInput(bytes: await file.readAsBytes(), fileName: file.uri.pathSegments.last);
       if (m.analysis == null) await repo.markProcessing(orgId: who.orgId, meetingId: m.id, uid: who.uid);
-      await processor.transcribeMeeting(
+      final updated = await processor.transcribeMeeting(
         orgId: who.orgId,
         meetingId: m.id,
         uid: who.uid,
@@ -179,12 +272,20 @@ class _MeetingViewState extends State<_MeetingView> {
         context: ProjectAiContext(name: m.link.projectName, leadName: m.link.leadName),
         audio: audio,
         languages: languages,
+        primaryHint: languages.length > 1 ? m.language : languages.first,
         existingTranscripts: m.transcripts,
         existingAnalysis: m.analysis,
         onProgress: (p) => mounted ? setState(() => _retrying = p) : null,
         onLanguage: (l) => mounted ? setState(() => _transcribing = l) : null,
       );
-      if (mounted) showSnack(context, m.analysis == null ? 'Transcribed and analysed' : 'Transcript updated');
+      if (mounted) {
+        final msg = updated.status == MeetingStatus.processing
+            ? 'Long recording: processing it in parts. Results appear here as each part finishes.'
+            : updated.pendingLanguages.isNotEmpty
+            ? 'Report ready! Remaining languages are generating in the background.'
+            : (m.analysis == null ? 'Transcribed and analysed' : 'Transcript updated');
+        showSnack(context, msg);
+      }
     } catch (e) {
       if (mounted) showSnack(context, describeError(e), isError: true);
     } finally {
@@ -205,11 +306,11 @@ class _MeetingViewState extends State<_MeetingView> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text('Re-transcribe from the saved audio', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+                child: Text('Re-transcribe from the saved audio', style: Theme.of(context).textTheme.titleMedium),
               ),
             ),
             for (final l in transcriptLanguages)
@@ -340,11 +441,9 @@ class _MeetingViewState extends State<_MeetingView> {
     if (deleted) router.canPop() ? router.pop() : router.go(AppRoutes.meetings);
   }
 
-  /// The transcript on screen: the timestamped primary one for English,
-  /// otherwise the selected language's text.
+  /// The transcript on screen for the selected language, falling back to primary.
   Transcript? get _shownTranscript {
     final language = _selectedLanguage;
-    if (language == MeetingLanguage.english && m.transcript != null) return m.transcript;
     return m.transcripts[language] ?? m.transcript;
   }
 
@@ -370,6 +469,12 @@ class _MeetingViewState extends State<_MeetingView> {
             tooltip: 'Send analysis to team',
             icon: const Icon(Icons.send_outlined),
             onPressed: _sendAnalysis,
+          ),
+        if (ready && context.watch<OrganizationCubit>().state.permissions.can('documents.view'))
+          EditPdfButton(
+            orgId: m.organizationId,
+            scope: DocumentScope.meeting(m.id),
+            canEdit: context.watch<OrganizationCubit>().state.permissions.can('documents.edit'),
           ),
         if (ready)
           IconButton(
@@ -409,7 +514,18 @@ class _MeetingViewState extends State<_MeetingView> {
           MeetingInsightsView(
             analysis: m.analysis!,
             transcript: m.transcript ?? shown!,
-            header: _LinkCard(meeting: m, canEdit: canEdit, linking: _linking, onLink: _link),
+            header: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _LinkCard(meeting: m, canEdit: canEdit, linking: _linking, onLink: _link),
+                MeetingGapsQaCard(
+                  orgId: m.organizationId,
+                  meetingId: m.id,
+                  meetingTitle: m.title,
+                  initialInsights: m.analysis?.insights,
+                ),
+              ],
+            ),
             meta: [
               Formatters.dateTime(m.createdAt),
               m.source.label,
@@ -428,9 +544,12 @@ class _MeetingViewState extends State<_MeetingView> {
     );
   }
 
-  /// Language switcher plus "Re-transcribe" above the transcript.
+  /// Language switcher, live background generation chips, and "Re-transcribe".
   Widget _transcriptHeader(BuildContext context, bool canEdit) {
     final languages = _available;
+    final missing = transcriptLanguages
+        .where((l) => !languages.contains(l) && !m.pendingLanguages.contains(l))
+        .toList();
     return ContentWidth(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -445,6 +564,18 @@ class _MeetingViewState extends State<_MeetingView> {
                 selected: l == _selectedLanguage,
                 onSelected: (_) => setState(() => _viewLanguage = l),
               ),
+            for (final l in m.pendingLanguages)
+              Chip(
+                avatar: const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                label: Text('${l.label} · Generating…'),
+              ),
+            if (canEdit && m.transcript != null)
+              for (final l in missing)
+                ActionChip(
+                  avatar: const Icon(Icons.add, size: 16),
+                  label: Text(l.label),
+                  onPressed: () => _transcribe([l], onlyMissing: true),
+                ),
             if (canEdit && m.source.isAudio)
               ActionChip(
                 avatar: const Icon(Icons.refresh_rounded, size: 18),
@@ -467,18 +598,32 @@ class _MeetingViewState extends State<_MeetingView> {
         children: [
           _LinkCard(meeting: m, canEdit: canEdit, linking: _linking, onLink: _link),
           const SizedBox(height: 16),
-          if (processing)
+          if (m.source.isAudio && (processing || m.status == MeetingStatus.failed))
+            LongMeetingProgressCard(
+              orgId: m.organizationId,
+              meetingId: m.id,
+              status: m.status.name,
+              onActiveChanged: (active) {
+                if (mounted && active != _longJobActive) setState(() => _longJobActive = active);
+              },
+            ),
+          if (_longJobActive)
+            const SizedBox.shrink()
+          else if (processing)
             SectionCard(
               child: Column(children: [
                 const SizedBox(height: 8),
-                const AppLogo(size: 56),
+                const IconBadge(icon: Icons.auto_awesome_rounded, size: 56),
                 const SizedBox(height: 16),
                 Text(
                   _transcribing != null ? 'Transcribing in ${_transcribing!.label}…' : 'Analysing this meeting…',
                   style: theme.textTheme.titleMedium,
                 ),
-                const SizedBox(height: 12),
-                const LinearProgressIndicator(),
+                const SizedBox(height: 16),
+                const ClipRRect(
+                  borderRadius: BorderRadius.all(Radius.circular(4)),
+                  child: LinearProgressIndicator(),
+                ),
                 const SizedBox(height: 8),
                 Text((_retrying ?? AiProgress.analyzing).label, style: theme.textTheme.bodySmall),
                 const SizedBox(height: 8),
@@ -494,42 +639,22 @@ class _MeetingViewState extends State<_MeetingView> {
               durationSeconds: m.durationSeconds,
             ),
             const SizedBox(height: 16),
-            if (!m.isAudioOnly) ...[
-              InfoBanner(
-                color: m.isStale() ? AppPalette.gold : theme.colorScheme.error,
-                icon: m.isStale() ? Icons.pause_circle_outline : Icons.error_outline,
-                title: m.isStale() ? 'Transcription was interrupted' : 'This meeting could not be transcribed',
-                message: m.isStale()
-                    ? 'The app was closed before AI finished. Transcribe again to finish.'
-                    : (m.errorMessage.isEmpty ? 'Something went wrong while transcribing.' : m.errorMessage),
-              ),
-              const SizedBox(height: 16),
-            ],
             if (canEdit)
-              FilledButton.icon(
+              AppButton.primary(
                 key: const Key('transcribe-with-agent'),
                 onPressed: () => _transcribe(transcriptLanguages),
-                icon: const Icon(Icons.auto_awesome_rounded),
-                label: const Text('Transcribe with Agent'),
+                icon: Icons.auto_awesome_rounded,
+                label: 'Transcribe with Agent',
               ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             Text(
               'The agent transcribes in English, Hindi and Hinglish, then analyses the meeting. You can re-transcribe later, as long as the audio stays on this device.',
               style: theme.textTheme.bodySmall,
               textAlign: TextAlign.center,
             ),
           ] else ...[
-            InfoBanner(
-              color: m.isStale() ? AppPalette.gold : theme.colorScheme.error,
-              icon: m.isStale() ? Icons.pause_circle_outline : Icons.error_outline,
-              title: m.isStale() ? 'Processing was interrupted' : 'This meeting could not be analysed',
-              message: m.isStale()
-                  ? 'The app was closed before AI finished. Try again to finish the analysis.'
-                  : (m.errorMessage.isEmpty ? 'Something went wrong while analysing.' : m.errorMessage),
-            ),
-            const SizedBox(height: 16),
             if (canEdit)
-              FilledButton.icon(onPressed: _retryText, icon: const Icon(Icons.refresh), label: const Text('Try again')),
+              AppButton.primary(onPressed: _retryText, icon: Icons.refresh_rounded, label: 'Try again'),
           ],
         ],
       ),

@@ -41,6 +41,41 @@ class PlanTask extends Equatable {
   List<Object?> get props => [id, title, description, owner, estimateHours, dueDate, priority, status];
 }
 
+class PlanMilestone extends Equatable {
+  const PlanMilestone({required this.title, this.dueDate = ''});
+  factory PlanMilestone.fromMap(Map<String, dynamic> m) =>
+      PlanMilestone(title: asString(m['title']), dueDate: asString(m['dueDate']));
+  final String title;
+  final String dueDate;
+  @override
+  List<Object?> get props => [title, dueDate];
+}
+
+class PlanDeliverable extends Equatable {
+  const PlanDeliverable({required this.title, this.description = '', this.dueDate = ''});
+  factory PlanDeliverable.fromMap(Map<String, dynamic> m) => PlanDeliverable(
+        title: asString(m['title']),
+        description: asString(m['description']),
+        dueDate: asString(m['dueDate']),
+      );
+  final String title;
+  final String description;
+  final String dueDate;
+  @override
+  List<Object?> get props => [title, description, dueDate];
+}
+
+class PlanTeamMember extends Equatable {
+  const PlanTeamMember({required this.role, this.name = '', this.allocation = ''});
+  factory PlanTeamMember.fromMap(Map<String, dynamic> m) =>
+      PlanTeamMember(role: asString(m['role']), name: asString(m['name']), allocation: asString(m['allocation']));
+  final String role;
+  final String name;
+  final String allocation;
+  @override
+  List<Object?> get props => [role, name, allocation];
+}
+
 class PlanPhase extends Equatable {
   const PlanPhase({
     required this.name,
@@ -49,6 +84,7 @@ class PlanPhase extends Equatable {
     this.endDate = '',
     this.durationWeeks,
     this.milestones = const [],
+    this.milestoneItems = const [],
     this.tasks = const [],
     this.deliverables = const [],
   });
@@ -62,6 +98,7 @@ class PlanPhase extends Equatable {
         milestones: _maps(m['milestones'])
             .map((x) => [asString(x['title']), asString(x['dueDate'])].where((s) => s.isNotEmpty).join(' · '))
             .toList(),
+        milestoneItems: _maps(m['milestones']).map(PlanMilestone.fromMap).toList(),
         tasks: _maps(m['tasks']).map(PlanTask.fromMap).toList(),
         deliverables: asStringList(m['deliverables']),
       );
@@ -72,6 +109,7 @@ class PlanPhase extends Equatable {
   final String endDate;
   final num? durationWeeks;
   final List<String> milestones;
+  final List<PlanMilestone> milestoneItems;
   final List<PlanTask> tasks;
   final List<String> deliverables;
 
@@ -80,14 +118,25 @@ class PlanPhase extends Equatable {
 }
 
 class PlanRisk extends Equatable {
-  const PlanRisk({required this.risk, this.impact = 'medium', this.mitigation = ''});
+  const PlanRisk({required this.risk, this.impact = 'medium', this.likelihood = '', this.mitigation = ''});
   factory PlanRisk.fromMap(Map<String, dynamic> m) =>
-      PlanRisk(risk: asString(m['risk']), impact: asString(m['impact'], 'medium'), mitigation: asString(m['mitigation']));
+      PlanRisk(
+        risk: asString(m['risk']),
+        impact: asString(m['impact'], 'medium'),
+        likelihood: asString(m['likelihood']),
+        mitigation: asString(m['mitigation']),
+      );
   final String risk;
   final String impact;
+  final String likelihood;
   final String mitigation;
   @override
   List<Object?> get props => [risk, impact, mitigation];
+}
+
+String _language(Object? v) {
+  final l = asString(v).trim().toLowerCase();
+  return l == 'hi' || l == 'hinglish' ? l : 'en';
 }
 
 /// One version of an AI-generated project plan (`/projects/{id}/plans`).
@@ -108,6 +157,10 @@ class ProjectPlan extends Equatable {
     this.startDate = '',
     this.endDate = '',
     this.totalWeeks,
+    this.timelineNotes = '',
+    this.deliverables = const [],
+    this.team = const [],
+    this.language = 'en',
     this.createdByName = '',
     this.model = '',
     this.createdAt,
@@ -134,6 +187,10 @@ class ProjectPlan extends Equatable {
       startDate: asString(timeline['startDate']),
       endDate: asString(timeline['endDate']),
       totalWeeks: asNum(timeline['totalDurationWeeks']),
+      timelineNotes: asString(timeline['notes']),
+      deliverables: _maps(plan['deliverables']).map(PlanDeliverable.fromMap).toList(),
+      team: _maps(plan['team']).map(PlanTeamMember.fromMap).toList(),
+      language: _language(plan['language']),
       createdByName: asString(m['createdByName']),
       model: asString(m['model']),
       createdAt: asDateTime(m['createdAt']),
@@ -156,6 +213,12 @@ class ProjectPlan extends Equatable {
   final String startDate;
   final String endDate;
   final num? totalWeeks;
+  final String timelineNotes;
+  final List<PlanDeliverable> deliverables;
+  final List<PlanTeamMember> team;
+
+  /// Language the plan text was generated in: `en`, `hi` or `hinglish`.
+  final String language;
   final String createdByName;
   final String model;
   final DateTime? createdAt;

@@ -35,7 +35,7 @@ class ProjectAiTab extends StatelessWidget {
           data: (items) {
             final newButton = FilledButton.icon(
               onPressed: () => context.push(AppRoutes.newAiAnalysis(project.leadId, project.id)),
-              icon: const Icon(Icons.mic),
+              icon: const Icon(Icons.mic_rounded, size: 20),
               label: const Text('Start meeting'),
             );
             if (items.isEmpty) {

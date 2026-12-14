@@ -1,5 +1,5 @@
-import { PlatformUsersPage } from '@/features/superadmin/PlatformUsersPage';
+import { redirect } from 'next/navigation';
 
-export default function SuperadminUsersRoute() {
-  return <PlatformUsersPage />;
+export default function LegacySuperadminUsersPage() {
+  redirect('/admin/users');
 }

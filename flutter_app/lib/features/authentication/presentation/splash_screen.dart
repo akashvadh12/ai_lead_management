@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/app_config.dart';
-import '../../../shared/widgets/common.dart';
+import 'auth_layout.dart';
 
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
@@ -14,13 +14,17 @@ class SplashScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const AppLogo(size: 72),
-            const SizedBox(height: 20),
-            Text(AppConfig.appName, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+            const AuthLogo(size: 72),
+            const SizedBox(height: 24),
+            Text(AppConfig.appName, style: theme.textTheme.headlineSmall),
             const SizedBox(height: 6),
-            Text(AppConfig.appTagline, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-            const SizedBox(height: 32),
-            const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3)),
+            Text(
+              AppConfig.appTagline,
+              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 40),
+            const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.4)),
           ],
         ),
       ),

@@ -1,20 +1,20 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { Moon, Sun } from 'lucide-react';
-
 import { AppConfig } from '@/app/config';
 import { useTheme } from '@/app/theme';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { ThemeModeToggle } from '@/components/ui/ThemeModeToggle';
 import { useAuth } from './useAuth';
 
 type AuthMode = 'signin' | 'signup' | 'forgot';
 
 export function LoginPage() {
   const { signIn, signUp, sendPasswordReset } = useAuth();
-  const { resolved, setPreference } = useTheme();
+  const { preference, resolved, setPreference } = useTheme();
   const [mode, setMode] = useState<AuthMode>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -48,30 +48,22 @@ export function LoginPage() {
 
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-[var(--bg-ground)] p-4">
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-40 -right-32 h-96 w-96 rounded-full bg-[#3b82f6]/15 blur-3xl" />
-        <div className="absolute -bottom-40 -left-32 h-96 w-96 rounded-full bg-[#3b82f6]/15 blur-3xl" />
-      </div>
+      <ThemeModeToggle
+        value={preference}
+        onChange={setPreference}
+        resolvedTheme={resolved}
+        size="compact"
+        className="fixed top-4 right-4 z-20"
+      />
 
-      <button
-        type="button"
-        onClick={() => setPreference(resolved === 'dark' ? 'light' : 'dark')}
-        className="surface-card fixed top-4 right-4 flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-        aria-label="Toggle theme"
-      >
-        {resolved === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-      </button>
-
-      <Card className="relative z-10 w-full max-w-md shadow-xl">
+      <Card className="relative z-10 w-full max-w-md">
         <CardHeader className="space-y-3 text-center">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[#0e0a18] p-1.5 shadow-md">
-            <img src="/logo.png" alt={AppConfig.appName} className="h-full w-full object-contain" />
-          </div>
+          <BrandLogo size="lg" className="mx-auto" decorative />
           <div>
             <CardTitle className="text-xl">{AppConfig.appName}</CardTitle>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
+            <p className="mt-1 text-sm text-[var(--text-muted)]">
               {mode === 'signin'
-                ? 'Sign in to Superadmin & Organization Workspace'
+                ? 'Sign in to your workspace'
                 : mode === 'signup'
                   ? 'Create your workspace account'
                   : 'Reset your password'}

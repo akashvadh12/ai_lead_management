@@ -24,7 +24,7 @@ class LeadRepository {
         assignedTo: asNullableString(r['assignedToUid'] ?? r['assignedTo']),
         assignedToName: asNullableString(r['assignedToName']),
         description: asString(r['description']),
-        tags: r['tags'] is List ? asStringList(r['tags']) : decodeStringList(r['tagsJson'] as String?),
+        tags: asStringList(r['tags']),
         archived: r['archived'] == true,
         lastContactedAt: asDateTime(r['lastContactedAt']),
         createdBy: asString(r['createdBy']),

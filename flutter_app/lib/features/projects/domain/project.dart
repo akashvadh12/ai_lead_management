@@ -41,6 +41,12 @@ enum ProjectCategory {
       ProjectCategory.values.firstWhere((s) => s.key == key, orElse: () => ProjectCategory.other);
 }
 
+class ProjectLeadRef {
+  const ProjectLeadRef({required this.id, required this.name});
+  final String id;
+  final String name;
+}
+
 /// `organizations/{orgId}/leads/{leadId}/projects/{projectId}`.
 class Project {
   const Project({
@@ -49,6 +55,8 @@ class Project {
     required this.leadId,
     required this.name,
     this.leadName = '',
+    this.leadIds = const [],
+    this.leads = const [],
     this.description = '',
     this.category = ProjectCategory.other,
     this.status = ProjectStatus.discovery,
@@ -71,6 +79,8 @@ class Project {
   final String organizationId;
   final String leadId;
   final String leadName;
+  final List<String> leadIds;
+  final List<ProjectLeadRef> leads;
   final String name;
   final String description;
   final ProjectCategory category;
@@ -91,34 +101,53 @@ class Project {
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
-  factory Project.fromMap(String id, Map<String, dynamic> data) => Project(
-        id: id,
-        organizationId: asString(data['organizationId']),
-        leadId: asString(data['leadId']),
-        leadName: asString(data['leadName']),
-        name: asString(data['name']),
-        description: asString(data['description']),
-        category: ProjectCategory.fromKey(asNullableString(data['category'])),
-        status: ProjectStatus.fromKey(asNullableString(data['status'])),
-        objectives: asString(data['objectives']),
-        scope: asString(data['scope']),
-        deliverables: asString(data['deliverables']),
-        budget: asNum(data['budget']),
-        currency: asString(data['currency'], 'INR'),
-        timeline: asString(data['timeline']),
-        technologies: asStringList(data['technologies']),
-        assignedTeam: asStringList(data['assignedTeam']),
-        overview: asString(data['overview']),
-        overviewVersion: asNum(data['overviewVersion'])?.toInt() ?? 0,
-        createdBy: asString(data['createdBy']),
-        createdAt: asDateTime(data['createdAt']),
-        updatedAt: asDateTime(data['updatedAt']),
-      );
+  factory Project.fromMap(String id, Map<String, dynamic> data) {
+    final primaryLeadId = asString(data['leadId']);
+    final primaryLeadName = asString(data['leadName']);
+    final rawLeads = (data['leads'] as List? ?? const [])
+        .whereType<Map>()
+        .map((m) => ProjectLeadRef(id: asString(m['id']), name: asString(m['name'])))
+        .where((l) => l.id.isNotEmpty)
+        .toList();
+    final parsedLeads = rawLeads.isNotEmpty
+        ? rawLeads
+        : (primaryLeadId.isNotEmpty ? [ProjectLeadRef(id: primaryLeadId, name: primaryLeadName)] : const <ProjectLeadRef>[]);
+    final rawLeadIds = asStringList(data['leadIds']);
+    final parsedLeadIds = rawLeadIds.isNotEmpty
+        ? rawLeadIds
+        : parsedLeads.map((l) => l.id).toList();
+    return Project(
+      id: id,
+      organizationId: asString(data['organizationId']),
+      leadId: primaryLeadId,
+      leadName: primaryLeadName,
+      leadIds: parsedLeadIds,
+      leads: parsedLeads,
+      name: asString(data['name']),
+      description: asString(data['description']),
+      category: ProjectCategory.fromKey(asNullableString(data['category'])),
+      status: ProjectStatus.fromKey(asNullableString(data['status'])),
+      objectives: asString(data['objectives']),
+      scope: asString(data['scope']),
+      deliverables: asString(data['deliverables']),
+      budget: asNum(data['budget']),
+      currency: asString(data['currency'], 'INR'),
+      timeline: asString(data['timeline']),
+      technologies: asStringList(data['technologies']),
+      assignedTeam: asStringList(data['assignedTeam']),
+      overview: asString(data['overview']),
+      overviewVersion: asNum(data['overviewVersion'])?.toInt() ?? 0,
+      createdBy: asString(data['createdBy']),
+      createdAt: asDateTime(data['createdAt']),
+      updatedAt: asDateTime(data['updatedAt']),
+    );
+  }
 }
 
 class ProjectInput {
   const ProjectInput({
     required this.name,
+    this.leadIds = const [],
     this.description = '',
     this.category = ProjectCategory.other,
     this.status = ProjectStatus.discovery,
@@ -132,6 +161,7 @@ class ProjectInput {
   });
 
   final String name;
+  final List<String> leadIds;
   final String description;
   final ProjectCategory category;
   final ProjectStatus status;
@@ -159,6 +189,7 @@ class ProjectInput {
 
   factory ProjectInput.fromProject(Project p) => ProjectInput(
         name: p.name,
+        leadIds: p.leadIds.isNotEmpty ? p.leadIds : (p.leadId.isNotEmpty ? [p.leadId] : const []),
         description: p.description,
         category: p.category,
         status: p.status,

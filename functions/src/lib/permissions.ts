@@ -53,6 +53,27 @@ export function effectivePermissions(role: string, rolePermissions?: Record<stri
   return Array.isArray(custom) ? sanitizePermissions(custom) : defaultPermissionsForRole(role);
 }
 
+export function roleRowsToOverrideMap(
+  rows: readonly { role: string; permission: string; allowed: boolean }[],
+): Record<string, string[]> {
+  const grouped = new Map<string, string[]>();
+  for (const row of rows) {
+    if (!grouped.has(row.role)) grouped.set(row.role, []);
+    if (row.allowed) grouped.get(row.role)!.push(row.permission);
+  }
+  const overrides: Record<string, string[]> = {};
+  for (const [role, perms] of grouped.entries()) {
+    overrides[role] = sanitizePermissions(perms);
+  }
+  return overrides;
+}
+
+export function memberRowsToPermissions(
+  rows: readonly { permission: string; allowed: boolean }[],
+): string[] {
+  return sanitizePermissions(rows.filter((row) => row.allowed).map((row) => row.permission));
+}
+
 /** An actor may grant only roles strictly below their own rank (never owner). */
 export function canAssignRole(actorRole: string, targetRole: string): boolean {
   if (targetRole === "owner" || !isRole(targetRole)) return false;

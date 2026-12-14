@@ -25,10 +25,8 @@ export const deleteLead = onCall(async (request) => {
   }
 
   await gqlWrite(
-    `mutation CascadeDeleteLead($leadId: UUID!) {
+    `mutation CascadeDeleteLeadTx($leadId: UUID!) @transaction {
       aiAnalysis_deleteMany(where: { leadId: { eq: $leadId } })
-      project_deleteMany(where: { leadId: { eq: $leadId } })
-      leadNote_deleteMany(where: { leadId: { eq: $leadId } })
       lead_delete(id: $leadId)
     }`,
     { leadId },
@@ -38,10 +36,9 @@ export const deleteLead = onCall(async (request) => {
     action: "lead.deleted",
     entityType: "lead",
     entityId: leadId,
-    leadId,
-    actorId: caller.uid,
-    actorName: actor.name,
-    summary: `${actor.name ?? "A member"} permanently deleted lead "${res.lead.name}"`,
+    leadId: null,
+    actorUid: caller.uid,
+    summary: `${actor.name || "A member"} permanently deleted lead "${res.lead.name}"`,
   });
   return { ok: true };
 });
@@ -66,7 +63,7 @@ export const deleteProject = onCall(async (request) => {
   }
 
   await gqlWrite(
-    `mutation CascadeDeleteProject($projectId: UUID!) {
+    `mutation CascadeDeleteProjectTx($projectId: UUID!) @transaction {
       aiAnalysis_deleteMany(where: { projectId: { eq: $projectId } })
       project_delete(id: $projectId)
     }`,
@@ -78,10 +75,9 @@ export const deleteProject = onCall(async (request) => {
     entityType: "project",
     entityId: projectId,
     leadId,
-    projectId,
-    actorId: caller.uid,
-    actorName: actor.name,
-    summary: `${actor.name ?? "A member"} permanently deleted project "${res.project.name}"`,
+    projectId: null,
+    actorUid: caller.uid,
+    summary: `${actor.name || "A member"} permanently deleted project "${res.project.name}"`,
   });
   return { ok: true };
 });

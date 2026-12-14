@@ -13,7 +13,7 @@ const badgeVariants = cva(
         brand:
           'border-[#3b82f6]/20 bg-[#eff6ff] text-[#1d4ed8] dark:border-[#60a5fa]/20 dark:bg-[#172554] dark:text-[#bfdbfe]',
         magenta:
-          'border-[#3b82f6]/20 bg-[#f9e3f5] text-[#7a1469] dark:border-[#f0a0e3]/25 dark:bg-[#491840] dark:text-[#f5b4eb]',
+          'border-fuchsia-500/25 bg-fuchsia-50 text-fuchsia-800 dark:border-fuchsia-400/25 dark:bg-fuchsia-950/60 dark:text-fuchsia-300',
         success:
           'border-[#2e8b57]/20 bg-emerald-50 text-emerald-800 dark:border-emerald-400/20 dark:bg-emerald-950/60 dark:text-emerald-300',
         warning:

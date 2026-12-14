@@ -7,8 +7,6 @@ import '../../../app/app_stage.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/state_views.dart';
-import '../../leads/data/lead_repository.dart';
-import '../../leads/domain/lead.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/project_repository.dart';
 import '../domain/project.dart';
@@ -35,30 +33,47 @@ class ProjectsScreen extends StatelessWidget {
   }
 }
 
-class _ProjectsView extends StatelessWidget {
+class _ProjectsView extends StatefulWidget {
   const _ProjectsView({required this.canViewAll});
   final bool canViewAll;
 
-  Future<void> _newProject(BuildContext context) async {
-    final lead = await showModalBottomSheet<Lead>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => const _LeadPicker(),
-    );
-    if (lead != null && context.mounted) context.push(AppRoutes.newProjectInProjects(lead.id));
+  @override
+  State<_ProjectsView> createState() => _ProjectsViewState();
+}
+
+class _ProjectsViewState extends State<_ProjectsView> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  bool _matches(Project p, String q) {
+    if (q.isEmpty) return true;
+    final needle = q.toLowerCase();
+    return p.name.toLowerCase().contains(needle) ||
+        p.leadName.toLowerCase().contains(needle) ||
+        p.leads.any((l) => l.name.toLowerCase().contains(needle)) ||
+        p.category.label.toLowerCase().contains(needle) ||
+        p.status.label.toLowerCase().contains(needle) ||
+        p.description.toLowerCase().contains(needle);
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.watch<OrganizationCubit>().state.permissions;
     final canCreate = p.can(AppPermission.projectsCreate) && p.can(AppPermission.leadsView);
+    final canUpdate = p.can(AppPermission.projectsUpdate);
+    final canDelete = p.can(AppPermission.projectsDelete);
     return BlocBuilder<ProjectListCubit, ProjectListState>(
       builder: (context, state) {
         final cubit = context.read<ProjectListCubit>();
         return Scaffold(
           appBar: AppBar(
-            title: Text(canViewAll ? 'Projects' : 'My projects'),
+            title: Text(widget.canViewAll ? 'Projects' : 'My projects'),
             actions: [
               PopupMenuButton<ProjectStatus?>(
                 tooltip: 'Filter by status',
@@ -78,16 +93,42 @@ class _ProjectsView extends StatelessWidget {
           ),
           floatingActionButton: canCreate
               ? FloatingActionButton.extended(
-                  onPressed: () => _newProject(context),
+                  onPressed: () => context.push(AppRoutes.newProjectStandalone),
                   icon: const Icon(Icons.add),
                   label: const Text('New project'),
                 )
               : null,
           body: Column(
             children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: ContentWidth(
+                  child: TextField(
+                    controller: _search,
+                    decoration: InputDecoration(
+                      hintText: 'Search project, lead, category…',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _search,
+                        builder: (context, value, _) => value.text.isEmpty
+                            ? const SizedBox.shrink()
+                            : IconButton(
+                                tooltip: 'Clear search',
+                                icon: const Icon(Icons.clear),
+                                onPressed: () {
+                                  _search.clear();
+                                  setState(() => _query = '');
+                                },
+                              ),
+                      ),
+                    ),
+                    onChanged: (v) => setState(() => _query = v.trim()),
+                  ),
+                ),
+              ),
               if (state.status != null)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: InputChip(
@@ -100,23 +141,61 @@ class _ProjectsView extends StatelessWidget {
                 child: ViewStateView<List<Project>>(
                   state: state.page,
                   onRetry: cubit.retry,
-                  data: (projects) => projects.isEmpty
-                      ? EmptyState(
-                          icon: Icons.folder_open,
-                          title: state.status == null ? 'No projects yet' : 'No ${state.status!.label} projects',
-                          message: canViewAll
-                              ? (canCreate ? 'Tap "New project" and choose the client it is for.' : 'Projects will appear here.')
-                              : 'Projects you are assigned to will appear here.',
-                        )
-                      : ContentWidth(
-                          child: ListView.builder(
-                            padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 8, 16, 80)),
-                            itemCount: projects.length + (state.mayHaveMore ? 1 : 0),
-                            itemBuilder: (context, i) => i == projects.length
-                                ? OutlinedButton(onPressed: cubit.loadMore, child: const Text('Load more'))
-                                : Padding(padding: const EdgeInsets.only(bottom: 8), child: ProjectCard(project: projects[i])),
-                          ),
-                        ),
+                  data: (allProjects) {
+                    final projects = allProjects.where((proj) => _matches(proj, _query)).toList();
+                    if (projects.isEmpty) {
+                      final hasSearch = _query.isNotEmpty;
+                      return EmptyState(
+                        icon: hasSearch ? Icons.search_off : Icons.folder_open,
+                        title: hasSearch
+                            ? 'No matching projects'
+                            : (state.status == null ? 'No projects yet' : 'No ${state.status!.label} projects'),
+                        message: hasSearch
+                            ? 'Try a different search term or clear the search.'
+                            : (widget.canViewAll
+                                ? (canCreate ? 'Tap "New project" to create a project.' : 'Projects will appear here.')
+                                : 'Projects you are assigned to will appear here.'),
+                        action: hasSearch
+                            ? OutlinedButton(
+                                onPressed: () {
+                                  _search.clear();
+                                  setState(() => _query = '');
+                                },
+                                child: const Text('Clear search'),
+                              )
+                            : null,
+                      );
+                    }
+                    return ContentWidth(
+                      child: ListView.builder(
+                        padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 4, 16, 80)),
+                        itemCount: projects.length + (state.mayHaveMore && _query.isEmpty ? 1 : 0),
+                        itemBuilder: (context, i) {
+                          if (i == projects.length) {
+                            return AppButton.secondary(onPressed: cubit.loadMore, icon: Icons.expand_more_rounded, label: 'Load more');
+                          }
+                          final project = projects[i];
+                          final card = ProjectCard(
+                            project: project,
+                            onEdit: canUpdate ? () => context.push(AppRoutes.editProject(project.leadId, project.id)) : null,
+                            onDelete: canDelete ? () => _confirmDeleteProject(context, project) : null,
+                          );
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: canDelete
+                                ? Dismissible(
+                                    key: ValueKey('project-${project.id}'),
+                                    direction: DismissDirection.endToStart,
+                                    confirmDismiss: (_) => _confirmDeleteProject(context, project),
+                                    background: const _SwipeDeleteBackground(),
+                                    child: card,
+                                  )
+                                : card,
+                          );
+                        },
+                      ),
+                    );
+                  },
                 ),
               ),
             ],
@@ -125,80 +204,43 @@ class _ProjectsView extends StatelessWidget {
       },
     );
   }
-}
 
-/// Choose the lead (client) a new project belongs to.
-class _LeadPicker extends StatefulWidget {
-  const _LeadPicker();
-
-  @override
-  State<_LeadPicker> createState() => _LeadPickerState();
-}
-
-class _LeadPickerState extends State<_LeadPicker> {
-  String _query = '';
-  late final Stream<List<Lead>> _leads;
-
-  @override
-  void initState() {
-    super.initState();
+  Future<bool> _confirmDeleteProject(BuildContext context, Project project) async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Delete ${project.name}?',
+      message: 'This permanently deletes the project and its analyses. This cannot be undone.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    );
+    if (!ok || !context.mounted) return false;
     final orgId = context.read<OrganizationCubit>().state.orgId;
-    _leads = context.read<LeadRepository>().watchLeads(orgId, const LeadFilter(), limit: 100);
+    return runGuarded(
+      context,
+      () => context.read<ProjectRepository>().deleteProject(
+            orgId: orgId,
+            leadId: project.leadId,
+            projectId: project.id,
+          ),
+      successMessage: 'Project deleted',
+    );
   }
+}
+
+class _SwipeDeleteBackground extends StatelessWidget {
+  const _SwipeDeleteBackground();
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SizedBox(
-      height: MediaQuery.sizeOf(context).height * 0.75,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('New project for…', style: theme.textTheme.titleLarge),
-              const SizedBox(height: 12),
-              TextField(
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search leads'),
-                onChanged: (v) => setState(() => _query = v.trim()),
-              ),
-            ]),
-          ),
-          Expanded(
-            child: StreamBuilder<List<Lead>>(
-              stream: _leads,
-              builder: (context, snap) {
-                if (snap.hasError) return ErrorView(error: snap.error!);
-                final list = snap.data;
-                if (list == null) return const LoadingView();
-                final filtered = list.where((l) => l.matches(_query)).toList();
-                if (filtered.isEmpty) {
-                  return EmptyState(
-                    icon: Icons.person_search_outlined,
-                    title: list.isEmpty ? 'No leads yet' : 'No matches',
-                    message: list.isEmpty ? 'Add a lead first; projects belong to a lead.' : null,
-                    compact: true,
-                  );
-                }
-                return ListView.builder(
-                  padding: scrollPadding(context, const EdgeInsets.fromLTRB(12, 0, 12, 24)),
-                  itemCount: filtered.length,
-                  itemBuilder: (context, i) {
-                    final l = filtered[i];
-                    return ListTile(
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      leading: NameAvatar(name: l.name, radius: 18),
-                      title: Text(l.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: l.companyName.isEmpty ? null : Text(l.companyName, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      onTap: () => Navigator.of(context).pop(l),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      alignment: Alignment.centerRight,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      decoration: BoxDecoration(
+        color: scheme.error,
+        borderRadius: BorderRadius.circular(12),
       ),
+      child: Icon(Icons.delete_outline, color: scheme.onError),
     );
   }
 }

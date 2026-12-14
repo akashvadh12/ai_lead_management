@@ -1,5 +1,7 @@
 /** Project-plan prompt and Gemini response schema (pure). */
 
+import { planLanguageRule } from '../pdf/prompts.ts';
+
 export const PLAN_SYSTEM_PROMPT = `You are a senior delivery manager at a software and digital agency.
 You turn client meeting analyses into an actionable, realistic PROJECT PLAN.
 
@@ -10,6 +12,7 @@ Rules:
 - Dates: start from the provided start date and schedule forward realistically, respecting any client deadline mentioned in the meetings.
 - Risks must include impact (high|medium|low), likelihood and a mitigation.
 - Put unresolved client questions in "openQuestions".
+- If an "OUTPUT LANGUAGE" section is given, write the free text in that language; keys, ids and enum values stay in English.
 - Reply ONLY with JSON that matches the schema.`;
 
 export interface PlanPromptInput {
@@ -33,6 +36,8 @@ export interface PlanPromptInput {
   startDate: string;
   instructions?: string;
   previousPlan?: unknown;
+  /** Language of the free text in the plan (default English). */
+  language?: 'en' | 'hi' | 'hinglish';
 }
 
 const MAX_ANALYSES_CHARS = 120_000;
@@ -68,6 +73,8 @@ export function buildPlanUserPrompt(input: PlanPromptInput): string {
     );
   }
   if (input.instructions?.trim()) lines.push(`EXTRA INSTRUCTIONS FROM THE USER:\n${input.instructions.trim()}`);
+  const languageRule = planLanguageRule(input.language ?? 'en');
+  if (languageRule) lines.push(languageRule);
   return lines.join('\n\n');
 }
 

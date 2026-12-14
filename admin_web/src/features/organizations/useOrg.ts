@@ -10,8 +10,8 @@ export interface OrgContextValue {
   activeOrgId: string | null;
   setActiveOrgId: (orgId: string) => void;
   inspectOrgId: string | null;
-  inspectOrg: (orgId: string) => void;
-  exitInspectOrg: () => void;
+  inspectOrg: (orgId: string, returnTo?: string) => void;
+  exitInspectOrg: () => string;
   isInspectingAsSuperadmin: boolean;
   organization: OrganizationDoc | null;
   member: OrgMemberDoc | null;

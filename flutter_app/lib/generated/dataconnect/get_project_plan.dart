@@ -26,20 +26,20 @@ class GetProjectPlanProjectPlan {
   final String title;
   final String summary;
   final String status;
-  final String planJson;
-  final String sourceMeetingIdsJson;
-  final String sourceAnalysisIdsJson;
+  final AnyValue plan;
   final String instructions;
   final String provider;
   final String model;
   final String generatedBy;
   final String? parentPlanId;
   final Timestamp? lastSentAt;
-  final String createdBy;
-  final String createdByName;
+  final String? createdByUid;
+  final GetProjectPlanProjectPlanCreatedBy? createdBy;
   final Timestamp createdAt;
-  final String updatedBy;
+  final String? updatedByUid;
   final Timestamp updatedAt;
+  final List<GetProjectPlanProjectPlanProjectPlanMeetingsOnPlan> projectPlanMeetings_on_plan;
+  final List<GetProjectPlanProjectPlanProjectPlanAnalysesOnPlan> projectPlanAnalyses_on_plan;
   GetProjectPlanProjectPlan.fromJson(dynamic json):
   
   id = nativeFromJson<String>(json['id']),
@@ -49,20 +49,24 @@ class GetProjectPlanProjectPlan {
   title = nativeFromJson<String>(json['title']),
   summary = nativeFromJson<String>(json['summary']),
   status = nativeFromJson<String>(json['status']),
-  planJson = nativeFromJson<String>(json['planJson']),
-  sourceMeetingIdsJson = nativeFromJson<String>(json['sourceMeetingIdsJson']),
-  sourceAnalysisIdsJson = nativeFromJson<String>(json['sourceAnalysisIdsJson']),
+  plan = AnyValue.fromJson(json['plan']),
   instructions = nativeFromJson<String>(json['instructions']),
   provider = nativeFromJson<String>(json['provider']),
   model = nativeFromJson<String>(json['model']),
   generatedBy = nativeFromJson<String>(json['generatedBy']),
   parentPlanId = json['parentPlanId'] == null ? null : nativeFromJson<String>(json['parentPlanId']),
   lastSentAt = json['lastSentAt'] == null ? null : Timestamp.fromJson(json['lastSentAt']),
-  createdBy = nativeFromJson<String>(json['createdBy']),
-  createdByName = nativeFromJson<String>(json['createdByName']),
+  createdByUid = json['createdByUid'] == null ? null : nativeFromJson<String>(json['createdByUid']),
+  createdBy = json['createdBy'] == null ? null : GetProjectPlanProjectPlanCreatedBy.fromJson(json['createdBy']),
   createdAt = Timestamp.fromJson(json['createdAt']),
-  updatedBy = nativeFromJson<String>(json['updatedBy']),
-  updatedAt = Timestamp.fromJson(json['updatedAt']);
+  updatedByUid = json['updatedByUid'] == null ? null : nativeFromJson<String>(json['updatedByUid']),
+  updatedAt = Timestamp.fromJson(json['updatedAt']),
+  projectPlanMeetings_on_plan = (json['projectPlanMeetings_on_plan'] as List<dynamic>)
+        .map((e) => GetProjectPlanProjectPlanProjectPlanMeetingsOnPlan.fromJson(e))
+        .toList(),
+  projectPlanAnalyses_on_plan = (json['projectPlanAnalyses_on_plan'] as List<dynamic>)
+        .map((e) => GetProjectPlanProjectPlanProjectPlanAnalysesOnPlan.fromJson(e))
+        .toList();
   @override
   bool operator ==(Object other) {
     if(identical(this, other)) {
@@ -80,24 +84,24 @@ class GetProjectPlanProjectPlan {
     title == otherTyped.title && 
     summary == otherTyped.summary && 
     status == otherTyped.status && 
-    planJson == otherTyped.planJson && 
-    sourceMeetingIdsJson == otherTyped.sourceMeetingIdsJson && 
-    sourceAnalysisIdsJson == otherTyped.sourceAnalysisIdsJson && 
+    plan == otherTyped.plan && 
     instructions == otherTyped.instructions && 
     provider == otherTyped.provider && 
     model == otherTyped.model && 
     generatedBy == otherTyped.generatedBy && 
     parentPlanId == otherTyped.parentPlanId && 
     lastSentAt == otherTyped.lastSentAt && 
+    createdByUid == otherTyped.createdByUid && 
     createdBy == otherTyped.createdBy && 
-    createdByName == otherTyped.createdByName && 
     createdAt == otherTyped.createdAt && 
-    updatedBy == otherTyped.updatedBy && 
-    updatedAt == otherTyped.updatedAt;
+    updatedByUid == otherTyped.updatedByUid && 
+    updatedAt == otherTyped.updatedAt && 
+    projectPlanMeetings_on_plan == otherTyped.projectPlanMeetings_on_plan && 
+    projectPlanAnalyses_on_plan == otherTyped.projectPlanAnalyses_on_plan;
     
   }
   @override
-  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, projectId.hashCode, version.hashCode, title.hashCode, summary.hashCode, status.hashCode, planJson.hashCode, sourceMeetingIdsJson.hashCode, sourceAnalysisIdsJson.hashCode, instructions.hashCode, provider.hashCode, model.hashCode, generatedBy.hashCode, parentPlanId.hashCode, lastSentAt.hashCode, createdBy.hashCode, createdByName.hashCode, createdAt.hashCode, updatedBy.hashCode, updatedAt.hashCode]);
+  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, projectId.hashCode, version.hashCode, title.hashCode, summary.hashCode, status.hashCode, plan.hashCode, instructions.hashCode, provider.hashCode, model.hashCode, generatedBy.hashCode, parentPlanId.hashCode, lastSentAt.hashCode, createdByUid.hashCode, createdBy.hashCode, createdAt.hashCode, updatedByUid.hashCode, updatedAt.hashCode, projectPlanMeetings_on_plan.hashCode, projectPlanAnalyses_on_plan.hashCode]);
   
 
   Map<String, dynamic> toJson() {
@@ -109,9 +113,7 @@ class GetProjectPlanProjectPlan {
     json['title'] = nativeToJson<String>(title);
     json['summary'] = nativeToJson<String>(summary);
     json['status'] = nativeToJson<String>(status);
-    json['planJson'] = nativeToJson<String>(planJson);
-    json['sourceMeetingIdsJson'] = nativeToJson<String>(sourceMeetingIdsJson);
-    json['sourceAnalysisIdsJson'] = nativeToJson<String>(sourceAnalysisIdsJson);
+    json['plan'] = plan.toJson();
     json['instructions'] = nativeToJson<String>(instructions);
     json['provider'] = nativeToJson<String>(provider);
     json['model'] = nativeToJson<String>(model);
@@ -122,11 +124,19 @@ class GetProjectPlanProjectPlan {
     if (lastSentAt != null) {
       json['lastSentAt'] = lastSentAt!.toJson();
     }
-    json['createdBy'] = nativeToJson<String>(createdBy);
-    json['createdByName'] = nativeToJson<String>(createdByName);
+    if (createdByUid != null) {
+      json['createdByUid'] = nativeToJson<String?>(createdByUid);
+    }
+    if (createdBy != null) {
+      json['createdBy'] = createdBy!.toJson();
+    }
     json['createdAt'] = createdAt.toJson();
-    json['updatedBy'] = nativeToJson<String>(updatedBy);
+    if (updatedByUid != null) {
+      json['updatedByUid'] = nativeToJson<String?>(updatedByUid);
+    }
     json['updatedAt'] = updatedAt.toJson();
+    json['projectPlanMeetings_on_plan'] = projectPlanMeetings_on_plan.map((e) => e.toJson()).toList();
+    json['projectPlanAnalyses_on_plan'] = projectPlanAnalyses_on_plan.map((e) => e.toJson()).toList();
     return json;
   }
 
@@ -138,20 +148,122 @@ class GetProjectPlanProjectPlan {
     required this.title,
     required this.summary,
     required this.status,
-    required this.planJson,
-    required this.sourceMeetingIdsJson,
-    required this.sourceAnalysisIdsJson,
+    required this.plan,
     required this.instructions,
     required this.provider,
     required this.model,
     required this.generatedBy,
     this.parentPlanId,
     this.lastSentAt,
-    required this.createdBy,
-    required this.createdByName,
+    this.createdByUid,
+    this.createdBy,
     required this.createdAt,
-    required this.updatedBy,
+    this.updatedByUid,
     required this.updatedAt,
+    required this.projectPlanMeetings_on_plan,
+    required this.projectPlanAnalyses_on_plan,
+  });
+}
+
+@immutable
+class GetProjectPlanProjectPlanCreatedBy {
+  final String name;
+  GetProjectPlanProjectPlanCreatedBy.fromJson(dynamic json):
+  
+  name = nativeFromJson<String>(json['name']);
+  @override
+  bool operator ==(Object other) {
+    if(identical(this, other)) {
+      return true;
+    }
+    if(other.runtimeType != runtimeType) {
+      return false;
+    }
+
+    final GetProjectPlanProjectPlanCreatedBy otherTyped = other as GetProjectPlanProjectPlanCreatedBy;
+    return name == otherTyped.name;
+    
+  }
+  @override
+  int get hashCode => name.hashCode;
+  
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic> json = {};
+    json['name'] = nativeToJson<String>(name);
+    return json;
+  }
+
+  GetProjectPlanProjectPlanCreatedBy({
+    required this.name,
+  });
+}
+
+@immutable
+class GetProjectPlanProjectPlanProjectPlanMeetingsOnPlan {
+  final String meetingId;
+  GetProjectPlanProjectPlanProjectPlanMeetingsOnPlan.fromJson(dynamic json):
+  
+  meetingId = nativeFromJson<String>(json['meetingId']);
+  @override
+  bool operator ==(Object other) {
+    if(identical(this, other)) {
+      return true;
+    }
+    if(other.runtimeType != runtimeType) {
+      return false;
+    }
+
+    final GetProjectPlanProjectPlanProjectPlanMeetingsOnPlan otherTyped = other as GetProjectPlanProjectPlanProjectPlanMeetingsOnPlan;
+    return meetingId == otherTyped.meetingId;
+    
+  }
+  @override
+  int get hashCode => meetingId.hashCode;
+  
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic> json = {};
+    json['meetingId'] = nativeToJson<String>(meetingId);
+    return json;
+  }
+
+  GetProjectPlanProjectPlanProjectPlanMeetingsOnPlan({
+    required this.meetingId,
+  });
+}
+
+@immutable
+class GetProjectPlanProjectPlanProjectPlanAnalysesOnPlan {
+  final String analysisId;
+  GetProjectPlanProjectPlanProjectPlanAnalysesOnPlan.fromJson(dynamic json):
+  
+  analysisId = nativeFromJson<String>(json['analysisId']);
+  @override
+  bool operator ==(Object other) {
+    if(identical(this, other)) {
+      return true;
+    }
+    if(other.runtimeType != runtimeType) {
+      return false;
+    }
+
+    final GetProjectPlanProjectPlanProjectPlanAnalysesOnPlan otherTyped = other as GetProjectPlanProjectPlanProjectPlanAnalysesOnPlan;
+    return analysisId == otherTyped.analysisId;
+    
+  }
+  @override
+  int get hashCode => analysisId.hashCode;
+  
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic> json = {};
+    json['analysisId'] = nativeToJson<String>(analysisId);
+    return json;
+  }
+
+  GetProjectPlanProjectPlanProjectPlanAnalysesOnPlan({
+    required this.analysisId,
   });
 }
 

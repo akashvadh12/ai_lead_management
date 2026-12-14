@@ -30,6 +30,16 @@ export function buildDashboard(input: {
   meetings: DashboardMeetingRow[];
   plans: Array<{ id: string; createdAt: string; status: string }>;
   analyses: Array<{ id: string; createdAt: string }>;
+  leads?: Array<{
+    id: string;
+    name: string;
+    status: string;
+    priority: string;
+    archived: boolean;
+    lastContactedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
   now: Date;
   months?: number;
 }) {
@@ -68,10 +78,28 @@ export function buildDashboard(input: {
   const statusCounts: Record<string, number> = {};
   for (const m of input.meetings) statusCounts[m.status] = (statusCounts[m.status] ?? 0) + 1;
 
+  const leads = input.leads ?? [];
+  const leadPipeline: Record<string, number> = {};
+  for (const lead of leads) {
+    if (!lead.archived) leadPipeline[lead.status] = (leadPipeline[lead.status] ?? 0) + 1;
+  }
+  const staleCutoff = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+  const followUpLeads = leads
+    .filter((lead) => !['converted', 'lost'].includes(lead.status))
+    .map((lead) => ({ ...lead, lastTouch: lead.lastContactedAt || lead.createdAt }))
+    .filter((lead) => {
+      const lastTouch = new Date(lead.lastTouch).getTime();
+      return Number.isFinite(lastTouch) && lastTouch <= staleCutoff;
+    })
+    .sort((a, b) => a.lastTouch.localeCompare(b.lastTouch))
+    .slice(0, 8)
+    .map(({ id, name, status, priority, lastTouch }) => ({ id, name, status, priority, lastContactedAt: lastTouch }));
+
   return {
     stats: {
       projects: stat(input.projects),
       activeProjects: input.projects.filter((p) => !['completed', 'cancelled', 'archived'].includes(p.status)).length,
+      activeLeads: leads.filter((lead) => !lead.archived && !['converted', 'lost'].includes(lead.status)).length,
       sessions: stat(input.meetings),
       transcripts: stat(input.meetings, transcribed),
       analyses: stat(input.analyses),
@@ -80,6 +108,8 @@ export function buildDashboard(input: {
     },
     series,
     statusCounts,
+    leadPipeline,
+    followUpLeads,
     recentSessions: input.meetings.slice(0, 10).map((m) => ({
       id: m.id,
       title: m.title,

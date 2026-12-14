@@ -20,14 +20,12 @@ class ListMyMembershipsVariablesBuilder {
 class ListMyMembershipsOrganizationMembers {
   final ListMyMembershipsOrganizationMembersOrganization organization;
   final String role;
-  final String permissionsJson;
   final String status;
   final Timestamp joinedAt;
   ListMyMembershipsOrganizationMembers.fromJson(dynamic json):
   
   organization = ListMyMembershipsOrganizationMembersOrganization.fromJson(json['organization']),
   role = nativeFromJson<String>(json['role']),
-  permissionsJson = nativeFromJson<String>(json['permissionsJson']),
   status = nativeFromJson<String>(json['status']),
   joinedAt = Timestamp.fromJson(json['joinedAt']);
   @override
@@ -42,20 +40,18 @@ class ListMyMembershipsOrganizationMembers {
     final ListMyMembershipsOrganizationMembers otherTyped = other as ListMyMembershipsOrganizationMembers;
     return organization == otherTyped.organization && 
     role == otherTyped.role && 
-    permissionsJson == otherTyped.permissionsJson && 
     status == otherTyped.status && 
     joinedAt == otherTyped.joinedAt;
     
   }
   @override
-  int get hashCode => Object.hashAll([organization.hashCode, role.hashCode, permissionsJson.hashCode, status.hashCode, joinedAt.hashCode]);
+  int get hashCode => Object.hashAll([organization.hashCode, role.hashCode, status.hashCode, joinedAt.hashCode]);
   
 
   Map<String, dynamic> toJson() {
     Map<String, dynamic> json = {};
     json['organization'] = organization.toJson();
     json['role'] = nativeToJson<String>(role);
-    json['permissionsJson'] = nativeToJson<String>(permissionsJson);
     json['status'] = nativeToJson<String>(status);
     json['joinedAt'] = joinedAt.toJson();
     return json;
@@ -64,7 +60,6 @@ class ListMyMembershipsOrganizationMembers {
   ListMyMembershipsOrganizationMembers({
     required this.organization,
     required this.role,
-    required this.permissionsJson,
     required this.status,
     required this.joinedAt,
   });
@@ -82,11 +77,9 @@ class ListMyMembershipsOrganizationMembersOrganization {
   final String phone;
   final String address;
   final String description;
-  final String ownerId;
+  final String ownerUid;
   final int maxMembers;
   final int maxLeads;
-  final int memberCount;
-  final String rolePermissionsJson;
   ListMyMembershipsOrganizationMembersOrganization.fromJson(dynamic json):
   
   id = nativeFromJson<String>(json['id']),
@@ -99,11 +92,9 @@ class ListMyMembershipsOrganizationMembersOrganization {
   phone = nativeFromJson<String>(json['phone']),
   address = nativeFromJson<String>(json['address']),
   description = nativeFromJson<String>(json['description']),
-  ownerId = nativeFromJson<String>(json['ownerId']),
+  ownerUid = nativeFromJson<String>(json['ownerUid']),
   maxMembers = nativeFromJson<int>(json['maxMembers']),
-  maxLeads = nativeFromJson<int>(json['maxLeads']),
-  memberCount = nativeFromJson<int>(json['memberCount']),
-  rolePermissionsJson = nativeFromJson<String>(json['rolePermissionsJson']);
+  maxLeads = nativeFromJson<int>(json['maxLeads']);
   @override
   bool operator ==(Object other) {
     if(identical(this, other)) {
@@ -124,15 +115,13 @@ class ListMyMembershipsOrganizationMembersOrganization {
     phone == otherTyped.phone && 
     address == otherTyped.address && 
     description == otherTyped.description && 
-    ownerId == otherTyped.ownerId && 
+    ownerUid == otherTyped.ownerUid && 
     maxMembers == otherTyped.maxMembers && 
-    maxLeads == otherTyped.maxLeads && 
-    memberCount == otherTyped.memberCount && 
-    rolePermissionsJson == otherTyped.rolePermissionsJson;
+    maxLeads == otherTyped.maxLeads;
     
   }
   @override
-  int get hashCode => Object.hashAll([id.hashCode, name.hashCode, slug.hashCode, plan.hashCode, status.hashCode, industry.hashCode, website.hashCode, phone.hashCode, address.hashCode, description.hashCode, ownerId.hashCode, maxMembers.hashCode, maxLeads.hashCode, memberCount.hashCode, rolePermissionsJson.hashCode]);
+  int get hashCode => Object.hashAll([id.hashCode, name.hashCode, slug.hashCode, plan.hashCode, status.hashCode, industry.hashCode, website.hashCode, phone.hashCode, address.hashCode, description.hashCode, ownerUid.hashCode, maxMembers.hashCode, maxLeads.hashCode]);
   
 
   Map<String, dynamic> toJson() {
@@ -147,11 +136,9 @@ class ListMyMembershipsOrganizationMembersOrganization {
     json['phone'] = nativeToJson<String>(phone);
     json['address'] = nativeToJson<String>(address);
     json['description'] = nativeToJson<String>(description);
-    json['ownerId'] = nativeToJson<String>(ownerId);
+    json['ownerUid'] = nativeToJson<String>(ownerUid);
     json['maxMembers'] = nativeToJson<int>(maxMembers);
     json['maxLeads'] = nativeToJson<int>(maxLeads);
-    json['memberCount'] = nativeToJson<int>(memberCount);
-    json['rolePermissionsJson'] = nativeToJson<String>(rolePermissionsJson);
     return json;
   }
 
@@ -166,11 +153,9 @@ class ListMyMembershipsOrganizationMembersOrganization {
     required this.phone,
     required this.address,
     required this.description,
-    required this.ownerId,
+    required this.ownerUid,
     required this.maxMembers,
     required this.maxLeads,
-    required this.memberCount,
-    required this.rolePermissionsJson,
   });
 }
 

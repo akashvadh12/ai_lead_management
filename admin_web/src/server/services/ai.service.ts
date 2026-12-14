@@ -5,13 +5,18 @@ import type { AuthContext } from '../auth/context.ts';
 import { decryptSecret, encryptSecret, maskSecret } from '../crypto/secrets.ts';
 import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
+import { scheduleRealtimeSignal } from '../realtime/signals.ts';
 import { buildMaskedAiSettings } from '../ai/mask.ts';
+import { getAiKeyUsage } from '../ai/key-usage.ts';
+import { decideOverviewRefresh, decideTranscriptRouting } from '../ai/gemini/decisions.ts';
 import { geminiKeyChain } from '../ai/gemini/client.ts';
-import { normalizeGeminiModel } from '../../lib/ai/gemini-models.ts';
+import { splitKeyList } from '../ai/gemini/key-chain.ts';
+import { GEMINI_FAST_MODEL, normalizeGeminiModel } from '../../lib/ai/gemini-models.ts';
 import {
   analyzeTranscriptServer,
   convertTranscriptLanguageServer,
   generateProjectOverviewServer,
+  translateTextsServer,
   listProviderModelsServer,
   transcribeBufferServer,
   verifyGeminiKey,
@@ -24,12 +29,31 @@ export const updateAiSettingsSchema = z.object({
   provider: providerEnum.optional(),
   transcriptionModel: z.string().trim().max(120).optional(),
   analysisModel: z.string().trim().max(120).optional(),
-  speechModel: z.string().trim().max(120).optional(),
 });
 
-export const saveProviderKeySchema = z.object({
-  apiKey: z.string().trim().min(4).max(500),
-});
+const MAX_USER_GEMINI_KEYS = 10;
+
+export const saveProviderKeySchema = z.union([
+  z.object({
+    action: z.literal('add'),
+    apiKey: z.string().trim().min(4).max(2000),
+  }),
+  z.object({
+    action: z.literal('remove'),
+    index: z.number().int().min(0).max(MAX_USER_GEMINI_KEYS - 1),
+  }),
+  z.object({
+    action: z.literal('promote'),
+    index: z.number().int().min(1).max(MAX_USER_GEMINI_KEYS - 1),
+  }),
+  z.object({
+    action: z.literal('reorder'),
+    order: z.array(z.number().int().min(0).max(MAX_USER_GEMINI_KEYS - 1)).min(1).max(MAX_USER_GEMINI_KEYS),
+  }),
+  z.object({
+    apiKey: z.string().trim().min(4).max(2000),
+  }),
+]);
 
 export const probeModelsSchema = z.object({
   candidateApiKey: z.string().trim().max(500).optional(),
@@ -67,6 +91,15 @@ export const analyzeAiSchema = z.discriminatedUnion('task', [
     targetLanguage: z.enum(['en', 'hi', 'hinglish']),
   }),
   z.object({
+    /** Translate free-text snippets (PDF content) into Hindi, English or Hinglish. */
+    task: z.literal('translate_texts'),
+    items: z
+      .array(z.object({ id: z.string().min(1).max(120), text: z.string().max(20000) }))
+      .min(1)
+      .max(400),
+    targetLanguage: z.enum(['en', 'hi', 'hinglish']),
+  }),
+  z.object({
     task: z.literal('project_overview'),
     project: z.record(z.unknown()),
     analyses: z.array(z.record(z.unknown())),
@@ -76,10 +109,8 @@ export const analyzeAiSchema = z.discriminatedUnion('task', [
 interface SqlAiUserRow {
   userProfile: {
     aiProvider: string;
-    aiBaseUrl: string;
     aiTranscriptionModel: string;
     aiAnalysisModel: string;
-    aiSpeechModel: string;
   } | null;
   userSecretKeys: Array<{
     provider: string;
@@ -96,7 +127,7 @@ async function loadProfileAndSecrets(uid: string): Promise<SqlAiUserRow> {
   return gqlRead<SqlAiUserRow>(
     `query ServerLoadAiProfile($uid: String!) {
       userProfile(key: { uid: $uid }) {
-        aiProvider aiBaseUrl aiTranscriptionModel aiAnalysisModel aiSpeechModel
+        aiProvider aiTranscriptionModel aiAnalysisModel
       }
       userSecretKeys(where: { userUid: { eq: $uid } }) {
         provider encryptedKey iv salt authTag keyVersion updatedAt
@@ -136,14 +167,15 @@ export async function getAiSettingsMasked(ctx: AuthContext) {
     });
   }
 
-  return buildMaskedAiSettings({
+  const masked = buildMaskedAiSettings({
     provider: 'gemini',
-    baseUrl: '',
     transcriptionModel: normalizeGeminiModel(res.userProfile?.aiTranscriptionModel || AI_PROVIDERS.gemini.transcriptionModel),
     analysisModel: normalizeGeminiModel(res.userProfile?.aiAnalysisModel || AI_PROVIDERS.gemini.defaultModel),
-    speechModel: '',
     decryptedKeys: decrypted,
   });
+  const savedKeys = splitKeyList(decrypted.find((row) => row.provider === 'gemini')?.plaintext);
+  masked.keys.gemini.keyUsage = await getAiKeyUsage(ctx.uid, savedKeys);
+  return masked;
 }
 
 export async function updateAiSettingsPreferences(
@@ -153,34 +185,36 @@ export async function updateAiSettingsPreferences(
   await ensureUserProfileRow(ctx.uid, { email: ctx.email, name: ctx.name });
   const vars: Record<string, unknown> = { uid: ctx.uid };
   vars.aiProvider = 'gemini';
-  vars.aiBaseUrl = '';
   if (input.transcriptionModel !== undefined) vars.aiTranscriptionModel = input.transcriptionModel;
   if (input.analysisModel !== undefined) vars.aiAnalysisModel = input.analysisModel;
-  vars.aiSpeechModel = '';
 
   await gqlWrite(
     `mutation ServerUpdateAiPrefs(
       $uid: String!
       $aiProvider: String
-      $aiBaseUrl: String
       $aiTranscriptionModel: String
       $aiAnalysisModel: String
-      $aiSpeechModel: String
     ) {
       userProfile_update(
         key: { uid: $uid }
         data: {
           aiProvider: $aiProvider
-          aiBaseUrl: $aiBaseUrl
           aiTranscriptionModel: $aiTranscriptionModel
           aiAnalysisModel: $aiAnalysisModel
-          aiSpeechModel: $aiSpeechModel
           updatedAt_expr: "request.time"
         }
       )
     }`,
     vars,
   );
+  scheduleRealtimeSignal({
+    targetUids: [ctx.uid],
+    channels: ['profile'],
+    entityType: 'profile',
+    entityId: ctx.uid,
+    actorUid: ctx.uid,
+    source: 'server',
+  });
   return getAiSettingsMasked(ctx);
 }
 
@@ -226,7 +260,87 @@ export async function saveEncryptedProviderKey(
     },
   );
 
+  scheduleRealtimeSignal({
+    targetUids: [ctx.uid],
+    channels: ['profile'],
+    entityType: 'profile',
+    entityId: ctx.uid,
+    actorUid: ctx.uid,
+    source: 'server',
+  });
   return { provider, configured: true, masked: maskSecret(apiKey), keyVersion: encrypted.keyVersion };
+}
+
+export async function manageEncryptedProviderKeys(
+  ctx: AuthContext,
+  providerRaw: string,
+  input: z.infer<typeof saveProviderKeySchema>,
+) {
+  const provider = providerRaw.toLowerCase();
+  if (provider !== 'gemini') {
+    throw new ApiError(400, 'VALIDATION_ERROR', 'Gemini is the only supported AI provider.');
+  }
+
+  if (!('action' in input)) {
+    const keys = splitKeyList(input.apiKey).slice(0, MAX_USER_GEMINI_KEYS);
+    if (!keys.length) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Provide at least one valid Gemini API key.');
+    }
+    return saveEncryptedProviderKey(ctx, provider, keys.join('\n'));
+  }
+
+  const res = await loadProfileAndSecrets(ctx.uid);
+  const existingRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
+  let existingKeys: string[] = [];
+  if (existingRow) {
+    try {
+      existingKeys = splitKeyList(decryptSecret(existingRow, ctx.uid));
+    } catch {
+      existingKeys = [];
+    }
+  }
+
+  if (input.action === 'add') {
+    const incoming = splitKeyList(input.apiKey);
+    if (!incoming.length) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Provide a valid Gemini API key to add.');
+    }
+    const merged = Array.from(new Set([...existingKeys, ...incoming]));
+    if (merged.length > MAX_USER_GEMINI_KEYS) {
+      throw new ApiError(400, 'VALIDATION_ERROR', `You can configure up to ${MAX_USER_GEMINI_KEYS} Gemini API keys.`);
+    }
+    return saveEncryptedProviderKey(ctx, provider, merged.join('\n'));
+  }
+
+  if (input.action === 'remove') {
+    if (input.index < 0 || input.index >= existingKeys.length) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Selected API key index is out of range.');
+    }
+    const remaining = existingKeys.filter((_, idx) => idx !== input.index);
+    if (remaining.length === 0) {
+      return deleteProviderKey(ctx, provider);
+    }
+    return saveEncryptedProviderKey(ctx, provider, remaining.join('\n'));
+  }
+
+  if (input.action === 'promote') {
+    if (input.index < 1 || input.index >= existingKeys.length) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Selected API key index is out of range.');
+    }
+    const selected = existingKeys[input.index]!;
+    const reordered = [selected, ...existingKeys.filter((_, idx) => idx !== input.index)];
+    return saveEncryptedProviderKey(ctx, provider, reordered.join('\n'));
+  }
+
+  if (input.action === 'reorder') {
+    const sortedOrder = [...input.order].sort((a, b) => a - b);
+    if (input.order.length !== existingKeys.length || sortedOrder.some((index, position) => index !== position)) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Key order must contain every configured key exactly once.');
+    }
+    return saveEncryptedProviderKey(ctx, provider, input.order.map((index) => existingKeys[index]!).join('\n'));
+  }
+
+  throw new ApiError(400, 'VALIDATION_ERROR', 'Unsupported key action.');
 }
 
 export async function deleteProviderKey(ctx: AuthContext, providerRaw: string) {
@@ -240,6 +354,22 @@ export async function deleteProviderKey(ctx: AuthContext, providerRaw: string) {
     }`,
     { uid: ctx.uid, provider },
   );
+  if (provider === 'gemini') {
+    await gqlWrite(
+      `mutation DeleteAiKeyUsage($uid: String!, $provider: String!) {
+        userSecretKey_delete(key: { userUid: $uid, provider: $provider })
+      }`,
+      { uid: ctx.uid, provider: 'gemini_usage_v1' },
+    ).catch(() => undefined);
+  }
+  scheduleRealtimeSignal({
+    targetUids: [ctx.uid],
+    channels: ['profile'],
+    entityType: 'profile',
+    entityId: ctx.uid,
+    actorUid: ctx.uid,
+    source: 'server',
+  });
   return { provider, configured: false };
 }
 
@@ -248,17 +378,24 @@ export async function resolveServerAiConfigForUser(
   overrides: { candidateApiKey?: string; model?: string } = {},
 ): Promise<ResolvedAiExecutionConfig> {
   const res = await loadProfileAndSecrets(uid);
-  let userKey = overrides.candidateApiKey?.trim() || '';
-  if (!userKey) {
-    const secretRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
-    if (secretRow) {
-      try {
-        userKey = decryptSecret(secretRow, uid);
-      } catch {
-        throw new ApiError(500, 'INTERNAL_ERROR', 'Failed to decrypt the stored Gemini key.');
+  let savedUserKey = '';
+  const secretRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
+  if (secretRow && !overrides.candidateApiKey?.trim()) {
+    try {
+      savedUserKey = decryptSecret(secretRow, uid);
+    } catch {
+      // Fall back to the server key chain when the saved key cannot be decrypted.
+      if (geminiKeyChain('').length === 0) {
+        throw new ApiError(
+          409,
+          'CONFLICT',
+          'Your saved Gemini key can no longer be read on this server. Please open AI Settings and save your key again.',
+        );
       }
     }
   }
+  const userGeminiKeys = splitKeyList(savedUserKey);
+  const userKey = overrides.candidateApiKey?.trim() || savedUserKey;
   // Gemini key chain (SkillMark-style): user key first, then every comma-separated
   // GEMINI_API_KEY entry; calls fail over across keys on quota/key errors.
   const geminiKeys = geminiKeyChain(userKey);
@@ -276,6 +413,8 @@ export async function resolveServerAiConfigForUser(
       overrides.model || res.userProfile?.aiAnalysisModel || AI_PROVIDERS.gemini.defaultModel,
     ),
     geminiKeys,
+    userUid: uid,
+    userGeminiKeys,
   };
 }
 
@@ -320,17 +459,27 @@ export async function runServerAiAnalyze(
       candidateApiKey: input.candidateApiKey,
       model: input.model,
     });
-    const reply = await verifyGeminiKey(cfg.apiKey, cfg.analysisModel);
+    const keys = cfg.geminiKeys?.length ? cfg.geminiKeys : [cfg.apiKey];
+    const reply = await verifyGeminiKey(keys, cfg.analysisModel, cfg);
     return { reply: reply.slice(0, 60), provider: 'gemini', model: cfg.analysisModel };
   }
 
   const cfg = await resolveServerAiConfigForUser(ctx.uid);
+  const keys = cfg.geminiKeys?.length ? cfg.geminiKeys : [cfg.apiKey];
 
   if (input.task === 'transcribe_text') {
+    const routing = await decideTranscriptRouting({
+      keys,
+      transcriptText: input.transcriptText,
+      requestedLanguage: input.language,
+    });
+    const modelOverride = routing.useFastModel ? GEMINI_FAST_MODEL : cfg.analysisModel;
     const analysis = await analyzeTranscriptServer({
       cfg,
       transcriptText: input.transcriptText,
-      language: input.language,
+      language: routing.detectedLanguage,
+      modelOverride,
+      thinkingLevel: routing.thinkingLevel,
       context: {
         projectName: input.projectName,
         projectDescription: input.projectDescription,
@@ -338,7 +487,7 @@ export async function runServerAiAnalyze(
         existingOverview: input.existingOverview,
       },
     });
-    return { analysis, provider: cfg.provider, analysisModel: cfg.analysisModel };
+    return { analysis, provider: cfg.provider, analysisModel: modelOverride };
   }
 
   if (input.task === 'convert_transcript') {
@@ -350,10 +499,24 @@ export async function runServerAiAnalyze(
     return { segments };
   }
 
+  if (input.task === 'translate_texts') {
+    const items = await translateTextsServer({ cfg, items: input.items, targetLanguage: input.targetLanguage });
+    return { items };
+  }
+
+  const existingOverview = typeof input.project.overview === 'string' ? input.project.overview : '';
+  const latestAnalysisSummary = input.analyses.length ? JSON.stringify(input.analyses[input.analyses.length - 1]) : '';
+  const refreshDecision = await decideOverviewRefresh({
+    keys,
+    existingOverview,
+    newAnalysisSummary: latestAnalysisSummary,
+  });
   const overview = await generateProjectOverviewServer({
     cfg,
     project: input.project,
     analyses: input.analyses,
+    modelOverride: refreshDecision.needsUpdate ? cfg.analysisModel : GEMINI_FAST_MODEL,
+    thinkingLevel: refreshDecision.needsUpdate ? 'low' : 'minimal',
   });
   return { overview };
 }

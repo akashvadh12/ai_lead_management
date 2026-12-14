@@ -1,5 +1,5 @@
-import { OrganizationsDirectoryPage } from '@/features/superadmin/OrganizationsDirectoryPage';
+import { redirect } from 'next/navigation';
 
-export default function SuperadminOrganizationsRoute() {
-  return <OrganizationsDirectoryPage />;
+export default function LegacySuperadminOrganizationsPage() {
+  redirect('/admin/organizations');
 }

@@ -8,33 +8,7 @@ class ProjectRepository {
 
   final ApiClient _api;
 
-  Project _fromMap(Map<String, dynamic> r) => Project(
-        id: asString(r['id']),
-        organizationId: asString(r['organizationId']),
-        leadId: asString(r['leadId']),
-        leadName: asString(r['leadName']),
-        name: asString(r['name']),
-        description: asString(r['description']),
-        category: ProjectCategory.fromKey(asString(r['category'])),
-        status: ProjectStatus.fromKey(asString(r['status'])),
-        objectives: asString(r['objectives']),
-        scope: asString(r['scope']),
-        deliverables: asString(r['deliverables']),
-        budget: (r['budget'] as num?)?.toDouble(),
-        currency: asString(r['currency'], 'INR'),
-        timeline: asString(r['timeline']),
-        technologies: r['technologies'] is List
-            ? asStringList(r['technologies'])
-            : decodeStringList(r['technologiesJson'] as String?),
-        assignedTeam: r['assignedTeam'] is List
-            ? asStringList(r['assignedTeam'])
-            : decodeStringList(r['assignedTeamJson'] as String?),
-        overview: asString(r['overview']),
-        overviewVersion: (r['overviewVersion'] as num?)?.toInt() ?? 0,
-        createdBy: asString(r['createdBy']),
-        createdAt: asDateTime(r['createdAt']),
-        updatedAt: asDateTime(r['updatedAt']),
-      );
+  Project _fromMap(Map<String, dynamic> r) => Project.fromMap(asString(r['id']), r);
 
   Stream<List<Project>> watchOrgProjects({
     required String orgId,
@@ -83,8 +57,10 @@ class ProjectRepository {
     required String uid,
     required ProjectInput input,
   }) async {
+    final ids = input.leadIds.isNotEmpty ? input.leadIds.toSet().toList() : [leadId];
     final res = await _api.post('/organizations/$orgId/projects', {
-      'leadId': leadId,
+      'leadId': ids.first,
+      'leadIds': ids,
       'name': input.name.trim(),
       'description': input.description.trim(),
       'category': input.category.key,
@@ -109,6 +85,7 @@ class ProjectRepository {
     required ProjectInput input,
   }) async {
     await _api.patch('/organizations/$orgId/projects/$projectId', {
+      if (input.leadIds.isNotEmpty) 'leadIds': input.leadIds.toSet().toList(),
       'name': input.name.trim(),
       'description': input.description.trim(),
       'category': input.category.key,

@@ -31,14 +31,14 @@ class GetLeadLead {
   final String status;
   final String priority;
   final String? assignedToUid;
-  final String? assignedToName;
+  final GetLeadLeadAssignedTo? assignedTo;
   final String description;
-  final String tagsJson;
+  final List<String> tags;
   final bool archived;
   final Timestamp? lastContactedAt;
-  final String createdBy;
+  final String? createdByUid;
   final Timestamp createdAt;
-  final String updatedBy;
+  final String? updatedByUid;
   final Timestamp updatedAt;
   GetLeadLead.fromJson(dynamic json):
   
@@ -54,14 +54,16 @@ class GetLeadLead {
   status = nativeFromJson<String>(json['status']),
   priority = nativeFromJson<String>(json['priority']),
   assignedToUid = json['assignedToUid'] == null ? null : nativeFromJson<String>(json['assignedToUid']),
-  assignedToName = json['assignedToName'] == null ? null : nativeFromJson<String>(json['assignedToName']),
+  assignedTo = json['assignedTo'] == null ? null : GetLeadLeadAssignedTo.fromJson(json['assignedTo']),
   description = nativeFromJson<String>(json['description']),
-  tagsJson = nativeFromJson<String>(json['tagsJson']),
+  tags = (json['tags'] as List<dynamic>)
+        .map((e) => nativeFromJson<String>(e))
+        .toList(),
   archived = nativeFromJson<bool>(json['archived']),
   lastContactedAt = json['lastContactedAt'] == null ? null : Timestamp.fromJson(json['lastContactedAt']),
-  createdBy = nativeFromJson<String>(json['createdBy']),
+  createdByUid = json['createdByUid'] == null ? null : nativeFromJson<String>(json['createdByUid']),
   createdAt = Timestamp.fromJson(json['createdAt']),
-  updatedBy = nativeFromJson<String>(json['updatedBy']),
+  updatedByUid = json['updatedByUid'] == null ? null : nativeFromJson<String>(json['updatedByUid']),
   updatedAt = Timestamp.fromJson(json['updatedAt']);
   @override
   bool operator ==(Object other) {
@@ -85,19 +87,19 @@ class GetLeadLead {
     status == otherTyped.status && 
     priority == otherTyped.priority && 
     assignedToUid == otherTyped.assignedToUid && 
-    assignedToName == otherTyped.assignedToName && 
+    assignedTo == otherTyped.assignedTo && 
     description == otherTyped.description && 
-    tagsJson == otherTyped.tagsJson && 
+    tags == otherTyped.tags && 
     archived == otherTyped.archived && 
     lastContactedAt == otherTyped.lastContactedAt && 
-    createdBy == otherTyped.createdBy && 
+    createdByUid == otherTyped.createdByUid && 
     createdAt == otherTyped.createdAt && 
-    updatedBy == otherTyped.updatedBy && 
+    updatedByUid == otherTyped.updatedByUid && 
     updatedAt == otherTyped.updatedAt;
     
   }
   @override
-  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, name.hashCode, companyName.hashCode, contactPerson.hashCode, email.hashCode, phone.hashCode, whatsapp.hashCode, source.hashCode, status.hashCode, priority.hashCode, assignedToUid.hashCode, assignedToName.hashCode, description.hashCode, tagsJson.hashCode, archived.hashCode, lastContactedAt.hashCode, createdBy.hashCode, createdAt.hashCode, updatedBy.hashCode, updatedAt.hashCode]);
+  int get hashCode => Object.hashAll([id.hashCode, organizationId.hashCode, name.hashCode, companyName.hashCode, contactPerson.hashCode, email.hashCode, phone.hashCode, whatsapp.hashCode, source.hashCode, status.hashCode, priority.hashCode, assignedToUid.hashCode, assignedTo.hashCode, description.hashCode, tags.hashCode, archived.hashCode, lastContactedAt.hashCode, createdByUid.hashCode, createdAt.hashCode, updatedByUid.hashCode, updatedAt.hashCode]);
   
 
   Map<String, dynamic> toJson() {
@@ -116,18 +118,22 @@ class GetLeadLead {
     if (assignedToUid != null) {
       json['assignedToUid'] = nativeToJson<String?>(assignedToUid);
     }
-    if (assignedToName != null) {
-      json['assignedToName'] = nativeToJson<String?>(assignedToName);
+    if (assignedTo != null) {
+      json['assignedTo'] = assignedTo!.toJson();
     }
     json['description'] = nativeToJson<String>(description);
-    json['tagsJson'] = nativeToJson<String>(tagsJson);
+    json['tags'] = tags.map((e) => nativeToJson<String>(e)).toList();
     json['archived'] = nativeToJson<bool>(archived);
     if (lastContactedAt != null) {
       json['lastContactedAt'] = lastContactedAt!.toJson();
     }
-    json['createdBy'] = nativeToJson<String>(createdBy);
+    if (createdByUid != null) {
+      json['createdByUid'] = nativeToJson<String?>(createdByUid);
+    }
     json['createdAt'] = createdAt.toJson();
-    json['updatedBy'] = nativeToJson<String>(updatedBy);
+    if (updatedByUid != null) {
+      json['updatedByUid'] = nativeToJson<String?>(updatedByUid);
+    }
     json['updatedAt'] = updatedAt.toJson();
     return json;
   }
@@ -145,15 +151,49 @@ class GetLeadLead {
     required this.status,
     required this.priority,
     this.assignedToUid,
-    this.assignedToName,
+    this.assignedTo,
     required this.description,
-    required this.tagsJson,
+    required this.tags,
     required this.archived,
     this.lastContactedAt,
-    required this.createdBy,
+    this.createdByUid,
     required this.createdAt,
-    required this.updatedBy,
+    this.updatedByUid,
     required this.updatedAt,
+  });
+}
+
+@immutable
+class GetLeadLeadAssignedTo {
+  final String name;
+  GetLeadLeadAssignedTo.fromJson(dynamic json):
+  
+  name = nativeFromJson<String>(json['name']);
+  @override
+  bool operator ==(Object other) {
+    if(identical(this, other)) {
+      return true;
+    }
+    if(other.runtimeType != runtimeType) {
+      return false;
+    }
+
+    final GetLeadLeadAssignedTo otherTyped = other as GetLeadLeadAssignedTo;
+    return name == otherTyped.name;
+    
+  }
+  @override
+  int get hashCode => name.hashCode;
+  
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic> json = {};
+    json['name'] = nativeToJson<String>(name);
+    return json;
+  }
+
+  GetLeadLeadAssignedTo({
+    required this.name,
   });
 }
 

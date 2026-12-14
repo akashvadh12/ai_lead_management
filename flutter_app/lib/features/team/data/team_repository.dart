@@ -15,7 +15,7 @@ class TeamRepository {
         name: asString(m['name']),
         email: asString(m['email']),
         role: OrgRole.fromKey(asString(m['role'])),
-        permissions: m['permissions'] is List ? asStringList(m['permissions']) : decodeStringList(m['permissionsJson'] as String?),
+        permissions: asStringList(m['permissions']),
         status: asString(m['status'], 'active'),
         invitedBy: asNullableString(m['invitedBy']),
         joinedAt: asDateTime(m['joinedAt']),

@@ -16,7 +16,6 @@ export const AI_PROVIDERS = {
     key: 'gemini',
     label: 'Google Gemini',
     defaultModel: 'gemini-3.8-flash',
-    defaultBaseUrl: '',
     keyHelpUrl: 'https://aistudio.google.com/apikey',
     fallbackModels: ['gemini-3.5-transcribe', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'],
     transcriptionModel: 'gemini-3.5-transcribe',
@@ -26,7 +25,6 @@ export const AI_PROVIDERS = {
 export interface AiSettingsState {
   provider: AiProviderKey;
   apiKeys: Partial<Record<AiProviderKey, string>>;
-  baseUrl: string;
   transcriptionModel: string;
   analysisModel: string;
 }
@@ -75,6 +73,51 @@ export interface ActionItem {
   dueDate?: string;
 }
 
+export interface MeetingGapItem {
+  id: string;
+  title: string;
+  detail: string;
+  severity: 'high' | 'medium' | 'low';
+  includeInPdf?: boolean;
+}
+
+export interface MeetingImprovementItem {
+  id: string;
+  title: string;
+  detail: string;
+  impact?: string;
+  includeInPdf?: boolean;
+}
+
+export interface MeetingFollowUpQuestion {
+  id: string;
+  question: string;
+  reason?: string;
+  category?: string;
+  answer?: string;
+  remarks?: string;
+  answeredBy?: 'team' | 'client';
+  answeredAt?: string;
+  includeInPdf?: boolean;
+}
+
+export interface MeetingInsightsPdfOptions {
+  includeGaps: boolean;
+  includeImprovements: boolean;
+  includeUnansweredQuestions: boolean;
+  includeAnsweredQa: boolean;
+}
+
+export interface MeetingInsightsData {
+  gaps: MeetingGapItem[];
+  improvements: MeetingImprovementItem[];
+  followUpQuestions: MeetingFollowUpQuestion[];
+  clientExtraRemarks?: string;
+  pdfOptions: MeetingInsightsPdfOptions;
+  qaShareToken?: string;
+  generatedAt?: string;
+}
+
 export interface MeetingAnalysisData {
   title: string;
   summary: string;
@@ -100,4 +143,7 @@ export interface MeetingAnalysisData {
   risks?: string[];
   dependencies?: string[];
   scopeChanges?: string[];
+  insights?: MeetingInsightsData;
+  /** Stable ids of the list items, aligned with each list (see lib/ai/item-ids.ts). */
+  itemIds?: Partial<Record<string, string[]>>;
 }

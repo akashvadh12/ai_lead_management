@@ -6,9 +6,12 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { EmptyState, PageHeading, Panel, StatCard, StatusDot, formatDate } from '@/components/briefly/ui';
+import { PageLoader } from '@/components/ui/page-loader';
+import { SlidingTabs } from '@/components/ui/sliding-tabs';
 import { useOrg } from '@/features/organizations/useOrg';
 import { brieflyApi } from '@/lib/briefly/api';
 import { planStats, type ProjectPlanRecord } from '@/lib/plans/types';
+import { notifySql, subscribeSql } from '@/lib/sqlSync';
 import { cn } from '@/lib/utils';
 
 type Notification = Awaited<ReturnType<typeof brieflyApi.notifications>>['items'][number];
@@ -17,26 +20,57 @@ export function PlansPage() {
   const { activeOrgId } = useOrg();
   const params = useSearchParams();
   const router = useRouter();
-  const [tab, setTab] = useState<'plans' | 'inbox'>(params.get('tab') === 'inbox' ? 'inbox' : 'plans');
+  const queryTab = params.get('tab');
+  const [tab, setTab] = useState<'plans' | 'inbox'>(queryTab === 'inbox' ? 'inbox' : 'plans');
   const [plans, setPlans] = useState<ProjectPlanRecord[]>([]);
   const [inbox, setInbox] = useState<Notification[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    if (!activeOrgId) return;
-    setLoading(true);
-    const [p, n] = await Promise.all([
-      brieflyApi.orgPlans(activeOrgId).catch(() => ({ items: [] as ProjectPlanRecord[] })),
-      brieflyApi.notifications(activeOrgId).catch(() => ({ items: [] as Notification[], unread: 0 })),
-    ]);
-    setPlans(p.items);
-    setInbox(n.items);
-    setLoading(false);
-  }, [activeOrgId]);
+  useEffect(() => {
+    setTab(queryTab === 'inbox' ? 'inbox' : 'plans');
+  }, [queryTab]);
+
+  function selectTab(next: 'plans' | 'inbox') {
+    setTab(next);
+    router.replace(next === 'inbox' ? '/plans?tab=inbox' : '/plans', { scroll: false });
+  }
+
+  const load = useCallback(
+    async (opts: { silent?: boolean } = {}) => {
+      if (!activeOrgId) {
+        setPlans([]);
+        setInbox([]);
+        setLoading(false);
+        return;
+      }
+      if (!opts.silent) {
+        setLoading(true);
+        setPlans([]);
+        setInbox([]);
+        setOpen(null);
+      }
+      const [p, n] = await Promise.all([
+        brieflyApi.orgPlans(activeOrgId).catch(() => null),
+        brieflyApi.notifications(activeOrgId).catch(() => null),
+      ]);
+      if (p) setPlans(p.items);
+      if (n) setInbox(n.items);
+      if (!opts.silent) setLoading(false);
+    },
+    [activeOrgId],
+  );
 
   useEffect(() => {
     void load();
+    const u1 = subscribeSql('plans', () => void load({ silent: true }));
+    const u2 = subscribeSql('notifications', () => void load({ silent: true }));
+    const u3 = subscribeSql('projects', () => void load({ silent: true }));
+    return () => {
+      u1();
+      u2();
+      u3();
+    };
   }, [load]);
 
   const latestByProject = useMemo(() => {
@@ -54,6 +88,7 @@ export function PlansPage() {
     if (!n.readAt && activeOrgId) {
       await brieflyApi.markRead(activeOrgId, n.id).catch(() => undefined);
       setInbox((xs) => xs.map((x) => (x.id === n.id ? { ...x, readAt: new Date().toISOString() } : x)));
+      notifySql('notifications');
     }
   }
 
@@ -68,23 +103,20 @@ export function PlansPage() {
         <StatCard highlight label="Unread in inbox" value={unread} icon={<Inbox className="h-4 w-4" />} />
       </div>
 
-      <div className="inline-flex rounded-full bg-[var(--bg-card)] p-1 text-[13px]">
-        {(['plans', 'inbox'] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => setTab(t)}
-            className={cn(
-              'cursor-pointer rounded-full px-5 py-2 capitalize',
-              tab === t ? 'bg-[#111111] text-white dark:bg-white dark:text-black' : 'text-[var(--text-muted)]',
-            )}
-          >
-            {t === 'inbox' ? `Inbox${unread ? ` (${unread})` : ''}` : 'Plans'}
-          </button>
-        ))}
-      </div>
+      <SlidingTabs
+        ariaLabel="Plans and inbox"
+        variant="pill"
+        value={tab}
+        onChange={selectTab}
+        items={[
+          { id: 'plans', label: 'Plans', badge: plans.length },
+          { id: 'inbox', label: 'Inbox', badge: unread > 0 ? unread : undefined },
+        ]}
+      />
 
-      {tab === 'plans' ? (
+      {loading && plans.length === 0 && inbox.length === 0 ? (
+        <PageLoader sublabel="Fetching delivery plans and inbox updates" />
+      ) : tab === 'plans' ? (
         <Panel className="overflow-x-auto">
           <table className="w-full text-left text-[13px]">
             <thead className="text-[12px] text-[var(--text-muted)]">
@@ -102,12 +134,15 @@ export function PlansPage() {
               {plans.map((p) => {
                 const s = planStats(p.plan);
                 return (
-                  <tr
-                    key={p.id}
-                    className="cursor-pointer hover:bg-[var(--bg-elevated)]/60"
-                    onClick={() => router.push(`/projects/${p.projectId}?tab=plans`)}
-                  >
-                    <td className="py-2.5 pr-3 font-medium">{p.title}</td>
+                  <tr key={p.id} className="hover:bg-[var(--bg-elevated)]/60">
+                    <td className="py-2.5 pr-3 font-medium">
+                      <Link
+                        href={`/projects/${p.projectId}?tab=plans&plan=${p.id}`}
+                        className="text-[var(--text-primary)] hover:text-[#2563eb] hover:underline"
+                      >
+                        {p.title}
+                      </Link>
+                    </td>
                     <td className="py-2.5 pr-3 text-[var(--text-muted)]">{p.projectName || '—'}</td>
                     <td className="py-2.5 pr-3">v{p.version}</td>
                     <td className="py-2.5 pr-3">{s.tasks}</td>
@@ -141,7 +176,11 @@ export function PlansPage() {
                   </span>
                   {n.projectId && (
                     <Link
-                      href={`/projects/${n.projectId}${n.entityType === 'plan' ? '?tab=plans' : `?session=${n.entityId}`}`}
+                      href={`/projects/${n.projectId}${
+                        n.entityType === 'plan'
+                          ? `?tab=plans&plan=${encodeURIComponent(n.entityId)}`
+                          : `?session=${encodeURIComponent(n.entityId)}`
+                      }`}
                       onClick={(e) => e.stopPropagation()}
                       className="rounded-full border border-[var(--border-strong)] px-3 py-1 text-[12px] hover:bg-[var(--bg-elevated)]"
                     >

@@ -4,24 +4,33 @@ import type { AuthContext } from '../auth/context.ts';
 import { requireOrgMembership, requireOrgPermission } from '../authorization/tenant.ts';
 import { gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
+import { dcUuidSchema } from '../http/validation.ts';
+import { deleteProjectArchive, syncProjectArchive } from '../storage/archive.ts';
 import { recordActivity } from './activity.service.ts';
+import { hydrateProjectDto, type RawProjectRow } from './hydration.ts';
 
-export const createProjectSchema = z.object({
-  leadId: z.string().uuid(),
-  name: z.string().trim().min(1).max(160),
-  description: z.string().trim().max(4000).optional().default(''),
-  category: z.string().trim().max(40).optional().default('other'),
-  status: z.string().trim().max(40).optional().default('discovery'),
-  objectives: z.string().trim().max(4000).optional().default(''),
-  scope: z.string().trim().max(4000).optional().default(''),
-  deliverables: z.string().trim().max(4000).optional().default(''),
-  budget: z.number().nonnegative().nullable().optional(),
-  currency: z.string().trim().max(10).optional().default('INR'),
-  timeline: z.string().trim().max(200).optional().default(''),
-  technologies: z.array(z.string().trim().max(60)).max(30).optional().default([]),
-});
+export const createProjectSchema = z
+  .object({
+    leadId: dcUuidSchema.optional(),
+    leadIds: z.array(dcUuidSchema).max(50).optional(),
+    name: z.string().trim().min(1).max(160),
+    description: z.string().trim().max(4000).optional().default(''),
+    category: z.string().trim().max(40).optional().default('other'),
+    status: z.string().trim().max(40).optional().default('discovery'),
+    objectives: z.string().trim().max(4000).optional().default(''),
+    scope: z.string().trim().max(4000).optional().default(''),
+    deliverables: z.string().trim().max(4000).optional().default(''),
+    budget: z.number().nonnegative().nullable().optional(),
+    currency: z.string().trim().max(10).optional().default('INR'),
+    timeline: z.string().trim().max(200).optional().default(''),
+    technologies: z.array(z.string().trim().max(60)).max(30).optional().default([]),
+  })
+  .refine((v) => Boolean(v.leadId) || (v.leadIds != null && v.leadIds.length > 0), {
+    message: 'At least one leadId is required.',
+  });
 
 export const updateProjectSchema = z.object({
+  leadIds: z.array(dcUuidSchema).min(1).max(50).optional(),
   name: z.string().trim().min(1).max(160).optional(),
   description: z.string().trim().max(4000).optional(),
   category: z.string().trim().max(40).optional(),
@@ -38,60 +47,52 @@ export const updateProjectSchema = z.object({
   overviewVersion: z.number().int().nonnegative().optional(),
 });
 
-interface SqlProject {
-  id: string;
-  organizationId: string;
-  leadId: string;
-  leadName: string;
-  name: string;
-  description: string;
-  category: string;
-  status: string;
-  objectives: string;
-  scope: string;
-  deliverables: string;
-  budget: number | null;
-  currency: string;
-  timeline: string;
-  technologiesJson: string;
-  assignedTeamJson: string;
-  overview: string;
-  overviewVersion: number;
-  createdBy: string;
-  createdAt: string;
-  updatedBy: string;
-  updatedAt: string;
-}
-
-function parseJsonArray<T>(raw: string | null | undefined): T[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
-  } catch {
-    return [];
+const PROJECT_SELECT = `
+  id
+  organizationId
+  leadId
+  lead {
+    id
+    name
   }
-}
+  name
+  description
+  category
+  status
+  objectives
+  scope
+  deliverables
+  budget
+  currency
+  timeline
+  technologies
+  overview
+  overviewVersion
+  createdByUid
+  createdAt
+  updatedByUid
+  updatedAt
+  projectMembers_on_project {
+    userUid
+    roleTag
+    assignedAt
+    user {
+      uid
+      name
+      email
+      photoUrl
+    }
+  }
+  projectLeads_on_project {
+    leadId
+    lead {
+      id
+      name
+    }
+  }
+`;
 
-function serializeProject(row: SqlProject) {
-  const rawTeam = parseJsonArray<unknown>(row.assignedTeamJson);
-  const assignedTeam = rawTeam
-    .map((entry) =>
-      typeof entry === 'string'
-        ? entry
-        : entry && typeof entry === 'object' && typeof (entry as { userId?: unknown }).userId === 'string'
-          ? (entry as { userId: string }).userId
-          : '',
-    )
-    .filter(Boolean);
-  return {
-    ...row,
-    technologies: parseJsonArray<string>(row.technologiesJson),
-    assignedTeam,
-  };
-}
-
-function isAssignedToProject(project: ReturnType<typeof serializeProject>, uid: string): boolean {
+function isAssignedToProject(project: ReturnType<typeof hydrateProjectDto>, uid: string): boolean {
   return project.createdBy === uid || project.assignedTeam.includes(uid);
 }
 
@@ -105,7 +106,7 @@ export async function listProjects(
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
   const offset = Math.max(opts.offset ?? 0, 0);
 
-  const res = await gqlRead<{ projects: SqlProject[] }>(
+  const res = await gqlRead<{ projects: RawProjectRow[] }>(
     `query ServerListProjects($orgId: UUID!, $limit: Int!, $offset: Int!) {
       projects(
         where: { organizationId: { eq: $orgId } }
@@ -113,18 +114,16 @@ export async function listProjects(
         limit: $limit
         offset: $offset
       ) {
-        id organizationId leadId leadName name description category status objectives
-        scope deliverables budget currency timeline technologiesJson assignedTeamJson
-        overview overviewVersion createdBy createdAt updatedBy updatedAt
+        ${PROJECT_SELECT}
       }
     }`,
     { orgId: organizationId, limit: limit + 1, offset },
   );
 
-  let rows = (res.projects ?? []).map(serializeProject);
+  let rows = (res.projects ?? []).map(hydrateProjectDto);
   const hasMore = rows.length > limit;
   if (hasMore) rows = rows.slice(0, limit);
-  if (opts.leadId) rows = rows.filter((p) => p.leadId === opts.leadId);
+  if (opts.leadId) rows = rows.filter((p) => p.leadId === opts.leadId || p.leadIds.includes(opts.leadId!));
   if (!canViewAll) rows = rows.filter((p) => isAssignedToProject(p, ctx.uid));
 
   return {
@@ -138,7 +137,7 @@ export async function getProjectDetail(ctx: AuthContext, organizationId: string,
   const canViewAll = member.permissions.includes('projects.view');
 
   const res = await gqlRead<{
-    project: SqlProject | null;
+    project: RawProjectRow | null;
     aiAnalyses: Array<{
       id: string;
       title: string;
@@ -148,22 +147,33 @@ export async function getProjectDetail(ctx: AuthContext, organizationId: string,
       provider: string;
       transcriptionModel: string | null;
       analysisModel: string;
-      transcriptJson: string;
-      analysisJson: string;
-      createdBy: string;
-      createdByName: string;
+      transcript: unknown;
+      analysis: unknown;
+      createdByUid: string | null;
+      createdBy: { name: string } | null;
       createdAt: string;
     }>;
   }>(
     `query ServerGetProject($id: UUID!) {
       project(id: $id) {
-        id organizationId leadId leadName name description category status objectives
-        scope deliverables budget currency timeline technologiesJson assignedTeamJson
-        overview overviewVersion createdBy createdAt updatedBy updatedAt
+        ${PROJECT_SELECT}
       }
       aiAnalyses(where: { projectId: { eq: $id } }, orderBy: [{ createdAt: DESC }]) {
-        id title sourceType sourceFileName language provider transcriptionModel
-        analysisModel transcriptJson analysisJson createdBy createdByName createdAt
+        id
+        title
+        sourceType
+        sourceFileName
+        language
+        provider
+        transcriptionModel
+        analysisModel
+        transcript
+        analysis
+        createdByUid
+        createdBy {
+          name
+        }
+        createdAt
       }
     }`,
     { id: projectId },
@@ -173,14 +183,28 @@ export async function getProjectDetail(ctx: AuthContext, organizationId: string,
     throw new ApiError(404, 'NOT_FOUND', 'Project not found.');
   }
 
-  const serialized = serializeProject(res.project);
+  const serialized = hydrateProjectDto(res.project);
   if (!canViewAll && !isAssignedToProject(serialized, ctx.uid)) {
     throw new ApiError(403, 'FORBIDDEN', 'You do not have access to this project.');
   }
 
   return {
     ...serialized,
-    analyses: res.aiAnalyses ?? [],
+    analyses: (res.aiAnalyses ?? []).map((a) => ({
+      id: a.id,
+      title: a.title,
+      sourceType: a.sourceType,
+      sourceFileName: a.sourceFileName,
+      language: a.language,
+      provider: a.provider,
+      transcriptionModel: a.transcriptionModel,
+      analysisModel: a.analysisModel,
+      transcript: a.transcript ?? null,
+      analysis: a.analysis ?? null,
+      createdBy: a.createdByUid ?? '',
+      createdByName: a.createdBy?.name ?? '',
+      createdAt: a.createdAt,
+    })),
   };
 }
 
@@ -191,19 +215,25 @@ export async function createProject(
 ) {
   await requireOrgPermission(ctx, organizationId, 'projects.create');
 
-  const leadRes = await gqlRead<{ lead: { id: string; organizationId: string; name: string } | null }>(
-    `query CheckLeadForProj($id: UUID!) { lead(id: $id) { id organizationId name } }`,
-    { id: input.leadId },
+  const uniqueLeadIds = Array.from(
+    new Set([...(input.leadIds ?? []), ...(input.leadId ? [input.leadId] : [])]),
   );
-  if (!leadRes.lead || leadRes.lead.organizationId !== organizationId) {
-    throw new ApiError(404, 'NOT_FOUND', 'Lead not found in this organization.');
+  const primaryLeadId = input.leadId ?? uniqueLeadIds[0]!;
+
+  for (const id of uniqueLeadIds) {
+    const leadRes = await gqlRead<{ lead: { id: string; organizationId: string; name: string } | null }>(
+      `query CheckLeadForProj($id: UUID!) { lead(id: $id) { id organizationId name } }`,
+      { id },
+    );
+    if (!leadRes.lead || leadRes.lead.organizationId !== organizationId) {
+      throw new ApiError(404, 'NOT_FOUND', 'Lead not found in this organization.');
+    }
   }
 
   const inserted = await gqlWrite<{ project_insert: { id: string } }>(
     `mutation ServerCreateProject(
       $orgId: UUID!
       $leadId: UUID!
-      $leadName: String!
       $name: String!
       $description: String!
       $category: String!
@@ -214,14 +244,13 @@ export async function createProject(
       $budget: Float
       $currency: String!
       $timeline: String!
-      $technologiesJson: String!
+      $technologies: [String!]!
       $actorUid: String!
     ) {
       project_insert(
         data: {
           organizationId: $orgId
           leadId: $leadId
-          leadName: $leadName
           name: $name
           description: $description
           category: $category
@@ -232,19 +261,17 @@ export async function createProject(
           budget: $budget
           currency: $currency
           timeline: $timeline
-          technologiesJson: $technologiesJson
-          assignedTeamJson: "[]"
+          technologies: $technologies
           overview: ""
           overviewVersion: 0
-          createdBy: $actorUid
-          updatedBy: $actorUid
+          createdByUid: $actorUid
+          updatedByUid: $actorUid
         }
       )
     }`,
     {
       orgId: organizationId,
-      leadId: input.leadId,
-      leadName: leadRes.lead.name,
+      leadId: primaryLeadId,
       name: input.name,
       description: input.description,
       category: input.category,
@@ -255,22 +282,32 @@ export async function createProject(
       budget: input.budget ?? null,
       currency: input.currency,
       timeline: input.timeline,
-      technologiesJson: JSON.stringify(input.technologies),
+      technologies: input.technologies,
       actorUid: ctx.uid,
     },
   );
 
   const projectId = inserted.project_insert.id;
+  await gqlWrite(
+    `mutation InsertProjLeads($rows: [ProjectLead_Data!]!) {
+      projectLead_insertMany(data: $rows)
+    }`,
+    {
+      rows: uniqueLeadIds.map((leadId) => ({ projectId, organizationId, leadId })),
+    },
+  );
+
   await recordActivity(organizationId, {
     action: 'project.created',
     entityType: 'project',
     entityId: projectId,
-    leadId: input.leadId,
+    leadId: primaryLeadId,
     projectId,
-    actorId: ctx.uid,
-    actorName: ctx.name,
+    actorUid: ctx.uid,
     summary: `${ctx.name} created project ${input.name}`,
   });
+
+  await syncProjectArchive(organizationId, projectId);
 
   return getProjectDetail(ctx, organizationId, projectId);
 }
@@ -286,7 +323,9 @@ export async function updateProject(
     throw new ApiError(403, 'FORBIDDEN', 'Missing projects.manage permission.');
   }
 
-  const currentRes = await gqlRead<{ project: SqlProject | null }>(
+  const currentRes = await gqlRead<{
+    project: { id: string; organizationId: string; leadId: string; name: string; status: string } | null;
+  }>(
     `query CheckProjectBeforeUpdate($id: UUID!) {
       project(id: $id) { id organizationId leadId name status }
     }`,
@@ -297,7 +336,21 @@ export async function updateProject(
     throw new ApiError(404, 'NOT_FOUND', 'Project not found.');
   }
 
-  const vars: Record<string, unknown> = { id: projectId, updatedBy: ctx.uid };
+  const vars: Record<string, unknown> = { id: projectId, updatedByUid: ctx.uid };
+  let uniqueLeadIds: string[] | undefined;
+  if (input.leadIds !== undefined) {
+    uniqueLeadIds = Array.from(new Set(input.leadIds));
+    for (const id of uniqueLeadIds) {
+      const leadRes = await gqlRead<{ lead: { id: string; organizationId: string } | null }>(
+        `query CheckLeadForProjUpdate($id: UUID!) { lead(id: $id) { id organizationId } }`,
+        { id },
+      );
+      if (!leadRes.lead || leadRes.lead.organizationId !== organizationId) {
+        throw new ApiError(404, 'NOT_FOUND', 'Lead not found in this organization.');
+      }
+    }
+    vars.leadId = uniqueLeadIds[0];
+  }
   if (input.name !== undefined) vars.name = input.name;
   if (input.description !== undefined) vars.description = input.description;
   if (input.category !== undefined) vars.category = input.category;
@@ -308,14 +361,14 @@ export async function updateProject(
   if (input.budget !== undefined) vars.budget = input.budget;
   if (input.currency !== undefined) vars.currency = input.currency;
   if (input.timeline !== undefined) vars.timeline = input.timeline;
-  if (input.technologies !== undefined) vars.technologiesJson = JSON.stringify(input.technologies);
-  if (input.assignedTeam !== undefined) vars.assignedTeamJson = JSON.stringify(input.assignedTeam);
+  if (input.technologies !== undefined) vars.technologies = input.technologies;
   if (input.overview !== undefined) vars.overview = input.overview;
   if (input.overviewVersion !== undefined) vars.overviewVersion = input.overviewVersion;
 
   await gqlWrite(
     `mutation ServerUpdateProject(
       $id: UUID!
+      $leadId: UUID
       $name: String
       $description: String
       $category: String
@@ -326,15 +379,15 @@ export async function updateProject(
       $budget: Float
       $currency: String
       $timeline: String
-      $technologiesJson: String
-      $assignedTeamJson: String
+      $technologies: [String!]
       $overview: String
       $overviewVersion: Int
-      $updatedBy: String!
+      $updatedByUid: String!
     ) {
       project_update(
         id: $id
         data: {
+          leadId: $leadId
           name: $name
           description: $description
           category: $category
@@ -345,11 +398,10 @@ export async function updateProject(
           budget: $budget
           currency: $currency
           timeline: $timeline
-          technologiesJson: $technologiesJson
-          assignedTeamJson: $assignedTeamJson
+          technologies: $technologies
           overview: $overview
           overviewVersion: $overviewVersion
-          updatedBy: $updatedBy
+          updatedByUid: $updatedByUid
           updatedAt_expr: "request.time"
         }
       )
@@ -357,26 +409,47 @@ export async function updateProject(
     vars,
   );
 
-  if (input.assignedTeam !== undefined) {
+  if (uniqueLeadIds !== undefined) {
     await gqlWrite(
-      `mutation ClearProjTeam($projectId: UUID!) {
-        projectMember_deleteMany(where: { projectId: { eq: $projectId } })
+      `mutation ReplaceProjLeadsTx(
+        $projectId: UUID!
+        $rows: [ProjectLead_Data!]!
+      ) @transaction {
+        projectLead_deleteMany(where: { projectId: { eq: $projectId } })
+        projectLead_insertMany(data: $rows)
       }`,
-      { projectId },
+      {
+        projectId,
+        rows: uniqueLeadIds.map((leadId) => ({ projectId, organizationId, leadId })),
+      },
     );
-    for (const userUid of input.assignedTeam) {
+  }
+
+  if (input.assignedTeam !== undefined) {
+    const uniqueTeam = Array.from(new Set(input.assignedTeam.filter(Boolean)));
+    if (uniqueTeam.length === 0) {
       await gqlWrite(
-        `mutation UpsertProjTeamMember($projectId: UUID!, $orgId: UUID!, $userUid: String!, $roleTag: String!) {
-          projectMember_upsert(
-            data: { projectId: $projectId, organizationId: $orgId, userUid: $userUid, roleTag: $roleTag }
-          )
+        `mutation ClearProjTeam($projectId: UUID!) {
+          projectMember_deleteMany(where: { projectId: { eq: $projectId } })
         }`,
-        {
-          projectId,
-          orgId: organizationId,
-          userUid,
-          roleTag: 'member',
-        },
+        { projectId },
+      );
+    } else {
+      const memberRows = uniqueTeam.map((userUid) => ({
+        projectId,
+        organizationId,
+        userUid,
+        roleTag: 'member',
+      }));
+      await gqlWrite(
+        `mutation ReplaceProjTeamTx(
+          $projectId: UUID!
+          $rows: [ProjectMember_Data!]!
+        ) @transaction {
+          projectMember_deleteMany(where: { projectId: { eq: $projectId } })
+          projectMember_insertMany(data: $rows)
+        }`,
+        { projectId, rows: memberRows },
       );
     }
   }
@@ -393,8 +466,7 @@ export async function updateProject(
     entityId: projectId,
     leadId: current.leadId,
     projectId,
-    actorId: ctx.uid,
-    actorName: ctx.name,
+    actorUid: ctx.uid,
     summary:
       input.status && input.status !== current.status
         ? `${ctx.name} moved project ${label} to ${input.status}`
@@ -402,6 +474,8 @@ export async function updateProject(
           ? `${ctx.name} updated the team of ${label}`
           : `${ctx.name} updated project ${label}`,
   });
+
+  await syncProjectArchive(organizationId, projectId);
 
   return getProjectDetail(ctx, organizationId, projectId);
 }
@@ -423,22 +497,23 @@ export async function deleteProjectCascade(
   }
 
   await gqlWrite(
-    `mutation ServerCascadeDeleteProject($projectId: UUID!) {
+    `mutation ServerCascadeDeleteProjectTx($projectId: UUID!) @transaction {
+      projectLead_deleteMany(where: { projectId: { eq: $projectId } })
       aiAnalysis_deleteMany(where: { projectId: { eq: $projectId } })
-      projectMember_deleteMany(where: { projectId: { eq: $projectId } })
       project_delete(id: $projectId)
     }`,
     { projectId },
   );
+
+  await deleteProjectArchive(organizationId, res.project);
 
   await recordActivity(organizationId, {
     action: 'project.deleted',
     entityType: 'project',
     entityId: projectId,
     leadId: res.project.leadId,
-    projectId,
-    actorId: ctx.uid,
-    actorName: ctx.name,
+    projectId: null,
+    actorUid: ctx.uid,
     summary: `${ctx.name} permanently deleted project "${res.project.name}"`,
   });
 
@@ -454,7 +529,7 @@ export async function deleteAiAnalysis(
   await requireOrgPermission(ctx, organizationId, 'projects.update');
   const res = await gqlRead<{
     project: { id: string; organizationId: string } | null;
-    aiAnalysis: { id: string; projectId: string; organizationId: string; title: string } | null;
+    aiAnalysis: { id: string; projectId: string | null; organizationId: string; title: string } | null;
   }>(
     `query CheckAnalysisDelete($projectId: UUID!, $analysisId: UUID!) {
       project(id: $projectId) { id organizationId }
@@ -485,8 +560,7 @@ export async function deleteAiAnalysis(
     entityType: 'analysis',
     entityId: analysisId,
     projectId,
-    actorId: ctx.uid,
-    actorName: ctx.name,
+    actorUid: ctx.uid,
     summary: `${ctx.name} deleted AI analysis "${res.aiAnalysis.title}"`,
   });
 

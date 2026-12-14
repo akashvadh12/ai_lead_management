@@ -10,6 +10,7 @@ import '../core/utils/firestore_utils.dart';
 import '../features/authentication/presentation/session_cubit.dart';
 import '../features/authentication/presentation/setup_required_screen.dart';
 import '../features/organizations/presentation/organization_cubit.dart';
+import '../shared/widgets/organization_scope.dart';
 import 'app_config.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
@@ -36,6 +37,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   OrganizationCubit? _organization;
   GoRouter? _router;
   StreamSubscription<SessionState>? _sessionSub;
+  StreamSubscription<OrganizationState>? _orgSub;
 
   @override
   void initState() {
@@ -51,7 +53,14 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       );
       _router = createRouter(session: _session!, organization: _organization!);
       _sessionSub = _session!.stream.listen((s) => _syncUserState(s, deps));
+      _orgSub = _organization!.stream.listen(
+        (org) => deps.realtimeSync?.syncTarget(uid: org.uid, activeOrgId: org.activeOrganizationId),
+      );
       _syncUserState(_session!.state, deps);
+      deps.realtimeSync?.syncTarget(
+        uid: _organization!.state.uid,
+        activeOrgId: _organization!.state.activeOrganizationId,
+      );
     }
   }
 
@@ -80,6 +89,8 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _sessionSub?.cancel();
+    _orgSub?.cancel();
+    unawaited(widget.dependencies?.realtimeSync?.dispose());
     _router?.disposeAll();
     _organization?.close();
     _session?.close();
@@ -102,6 +113,8 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                 theme: AppTheme.light(),
                 darkTheme: AppTheme.dark(),
                 themeMode: themeMode,
+                themeAnimationDuration: const Duration(milliseconds: 420),
+                themeAnimationCurve: Curves.easeInOutCubic,
                 builder: (context, child) =>
                     AppSystemBars(child: child ?? const SizedBox.shrink()),
                 home: SetupRequiredScreen(error: widget.status.error),
@@ -113,26 +126,30 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                   BlocProvider.value(value: _session!),
                   BlocProvider.value(value: _organization!),
                 ],
-                child: BlocBuilder<ThemeCubit, ThemeMode>(
-                  builder: (context, themeMode) => MaterialApp.router(
-                    title: AppConfig.appName,
-                    debugShowCheckedModeBanner: false,
-                    theme: AppTheme.light(),
-                    darkTheme: AppTheme.dark(),
-                    themeMode: themeMode,
-                    routerConfig: router,
-                    builder: (context, child) {
-                      final app = AppSystemBars(
-                        child: child ?? const SizedBox.shrink(),
-                      );
-                      if (!widget.status.usingEmulator) return app;
-                      return Banner(
-                        message: 'EMULATOR',
-                        location: BannerLocation.topEnd,
-                        color: Colors.deepOrange,
-                        child: app,
-                      );
-                    },
+                child: OrganizationScope(
+                  child: BlocBuilder<ThemeCubit, ThemeMode>(
+                    builder: (context, themeMode) => MaterialApp.router(
+                      title: AppConfig.appName,
+                      debugShowCheckedModeBanner: false,
+                      theme: AppTheme.light(),
+                      darkTheme: AppTheme.dark(),
+                      themeMode: themeMode,
+                      themeAnimationDuration: const Duration(milliseconds: 420),
+                      themeAnimationCurve: Curves.easeInOutCubic,
+                      routerConfig: router,
+                      builder: (context, child) {
+                        final app = AppSystemBars(
+                          child: child ?? const SizedBox.shrink(),
+                        );
+                        if (!widget.status.usingEmulator) return app;
+                        return Banner(
+                          message: 'EMULATOR',
+                          location: BannerLocation.topEnd,
+                          color: Colors.deepOrange,
+                          child: app,
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),

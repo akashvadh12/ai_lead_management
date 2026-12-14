@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../../shared/widgets/scroll_padding.dart';
 
 import '../../../app/app_config.dart';
@@ -30,7 +31,11 @@ class MemberDetailsScreen extends StatelessWidget {
             state: state,
             onRetry: context.read<MembersCubit>().retry,
             data: (_) => member == null
-                ? const EmptyState(icon: Icons.person_off_outlined, title: 'Member not found', message: 'They may have been removed.')
+                ? const EmptyState(
+                    icon: Icons.person_off_outlined,
+                    title: 'Member not found',
+                    message: 'They may have been removed.',
+                  )
                 : _MemberDetails(member: member),
           ),
         );
@@ -48,7 +53,10 @@ class _MemberDetails extends StatelessWidget {
     final orgState = context.watch<OrganizationCubit>().state;
     final me = orgState.permissions;
     final isMe = member.userId == orgState.uid;
-    final canManage = AppConfig.cloudFunctionsEnabled && !isMe && me.canManageMemberWithRole(member.role);
+    final canManage =
+        AppConfig.cloudFunctionsEnabled &&
+        !isMe &&
+        me.canManageMemberWithRole(member.role);
     final repo = context.read<TeamRepository>();
     final orgId = orgState.orgId;
     final theme = Theme.of(context);
@@ -68,13 +76,18 @@ class _MemberDetails extends StatelessWidget {
                     Text(member.displayName, style: theme.textTheme.titleLarge),
                     Text(member.email, style: theme.textTheme.bodyMedium),
                     const SizedBox(height: 6),
-                    Wrap(spacing: 8, children: [
-                      StatusChip(label: member.role.label),
-                      StatusChip(
-                        label: member.isActive ? 'Active' : 'Inactive',
-                        color: member.isActive ? AppPalette.green : theme.colorScheme.error,
-                      ),
-                    ]),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        StatusChip(label: member.role.label),
+                        StatusChip(
+                          label: member.isActive ? 'Active' : 'Inactive',
+                          color: member.isActive
+                              ? AppPalette.green
+                              : theme.colorScheme.error,
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -83,7 +96,11 @@ class _MemberDetails extends StatelessWidget {
           const SizedBox(height: 16),
           SectionCard(
             title: 'Details',
-            child: InfoRow(icon: Icons.event_outlined, label: 'Joined', value: Formatters.date(member.joinedAt)),
+            child: InfoRow(
+              icon: Icons.event_outlined,
+              label: 'Joined',
+              value: Formatters.date(member.joinedAt),
+            ),
           ),
           const SizedBox(height: 16),
           SectionCard(
@@ -93,7 +110,10 @@ class _MemberDetails extends StatelessWidget {
               runSpacing: 6,
               children: [
                 for (final p in member.permissions)
-                  Chip(label: Text(AppPermission.catalogue[p]?.label ?? p), visualDensity: VisualDensity.compact),
+                  Chip(
+                    label: Text(AppPermission.catalogue[p]?.label ?? p),
+                    visualDensity: VisualDensity.compact,
+                  ),
               ],
             ),
           ),
@@ -105,25 +125,39 @@ class _MemberDetails extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   DropdownButtonFormField<OrgRole>(
-                    initialValue: me.assignableRoles.contains(member.role) ? member.role : null,
+                    initialValue: me.assignableRoles.contains(member.role)
+                        ? member.role
+                        : null,
                     decoration: const InputDecoration(labelText: 'Role'),
-                    items: [for (final r in me.assignableRoles) DropdownMenuItem(value: r, child: Text(r.label))],
+                    items: [
+                      for (final r in me.assignableRoles)
+                        DropdownMenuItem(value: r, child: Text(r.label)),
+                    ],
                     onChanged: (role) async {
                       if (role == null || role == member.role) return;
                       await runGuarded(
                         context,
-                        () => repo.updateMemberRole(orgId: orgId, userId: member.userId, role: role),
+                        () => repo.updateMemberRole(
+                          orgId: orgId,
+                          userId: member.userId,
+                          role: role,
+                        ),
                         successMessage: 'Role changed to ${role.label}',
                       );
                     },
                   ),
                   const SizedBox(height: 12),
-                  BusyButton(
-                    outlined: true,
-                    icon: member.isActive ? Icons.block : Icons.check_circle_outline,
-                    label: member.isActive ? 'Deactivate member' : 'Activate member',
-                    onPressed: () async {
-                      if (member.isActive) {
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Member access'),
+                    subtitle: Text(
+                      member.isActive
+                          ? 'Active in this organization'
+                          : 'Inactive in this organization',
+                    ),
+                    value: member.isActive,
+                    onChanged: (active) async {
+                      if (!active) {
                         final ok = await confirmDialog(
                           context,
                           title: 'Deactivate ${member.displayName}?',
@@ -135,12 +169,17 @@ class _MemberDetails extends StatelessWidget {
                       }
                       await runGuarded(
                         context,
-                        () => repo.setMemberStatus(orgId: orgId, userId: member.userId, active: !member.isActive),
-                        successMessage: member.isActive ? 'Member deactivated' : 'Member activated',
+                        () => repo.setMemberStatus(
+                          orgId: orgId,
+                          userId: member.userId,
+                          active: active,
+                        ),
+                        successMessage: active
+                            ? 'Member activated'
+                            : 'Member deactivated',
                       );
                     },
                   ),
-                  const SizedBox(height: 12),
                   BusyButton(
                     outlined: true,
                     icon: Icons.person_remove_outlined,
@@ -149,7 +188,8 @@ class _MemberDetails extends StatelessWidget {
                       final ok = await confirmDialog(
                         context,
                         title: 'Remove ${member.displayName}?',
-                        message: 'They will lose access and be unassigned from leads and projects. '
+                        message:
+                            'They will lose access and be unassigned from leads and projects. '
                             'You can invite them again later.',
                         confirmLabel: 'Remove',
                         destructive: true,
@@ -157,7 +197,10 @@ class _MemberDetails extends StatelessWidget {
                       if (!ok || !context.mounted) return;
                       final removed = await runGuarded(
                         context,
-                        () => repo.removeMember(orgId: orgId, userId: member.userId),
+                        () => repo.removeMember(
+                          orgId: orgId,
+                          userId: member.userId,
+                        ),
                         successMessage: 'Member removed',
                       );
                       if (removed && context.mounted) context.pop();
@@ -170,7 +213,7 @@ class _MemberDetails extends StatelessWidget {
             Text(
               !AppConfig.cloudFunctionsEnabled
                   ? 'Changing roles or removing members needs Cloud Functions (Firebase Blaze plan), '
-                      'which are not enabled for this workspace yet.'
+                        'which are not enabled for this workspace yet.'
                   : member.role == OrgRole.owner
                   ? 'The organization owner cannot be changed or removed.'
                   : 'You can only manage members whose role is below yours.',

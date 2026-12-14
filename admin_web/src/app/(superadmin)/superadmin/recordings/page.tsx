@@ -1,5 +1,5 @@
-import { PlatformRecordingsPage } from '@/features/superadmin/PlatformRecordingsPage';
+import { redirect } from 'next/navigation';
 
-export default function SuperadminRecordingsRoute() {
-  return <PlatformRecordingsPage />;
+export default function LegacySuperadminRecordingsPage() {
+  redirect('/admin/recordings');
 }

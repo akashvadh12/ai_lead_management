@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/theme/app_tokens.dart';
 import '../../../app/app_stage.dart';
 import '../../../app/theme/neo.dart';
 import '../../../core/permissions/app_permissions.dart';
@@ -9,6 +10,7 @@ import '../../../core/state/view_state.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/phone_field.dart';
+import '../../../shared/widgets/remote_update_banner.dart';
 import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
@@ -58,7 +60,6 @@ class _LeadFormState extends State<_LeadForm> {
   late final LeadInput _initial = widget.lead == null ? const LeadInput(name: '') : LeadInput.fromLead(widget.lead!);
   late final _name = TextEditingController(text: _initial.name);
   late final _company = TextEditingController(text: _initial.companyName);
-  late final _contact = TextEditingController(text: _initial.contactPerson);
   late final _email = TextEditingController(text: _initial.email);
   late final _phone = TextEditingController();
   late final _whatsapp = TextEditingController();
@@ -70,12 +71,55 @@ class _LeadFormState extends State<_LeadForm> {
   late String? _assignedTo = _initial.assignedTo;
   String _phoneFull = '';
   String _whatsappFull = '';
+  bool _dirty = false;
+  bool _hasRemoteUpdate = false;
+  bool _suppressDirty = false;
 
   bool get _isEdit => widget.lead != null;
 
   @override
+  void didUpdateWidget(covariant _LeadForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.lead;
+    final prev = oldWidget.lead;
+    if (next == null || prev == null) return;
+    if (next == prev) return;
+    if (!_dirty) {
+      _applyLead(next);
+    } else {
+      setState(() => _hasRemoteUpdate = true);
+    }
+  }
+
+  void _applyLead(Lead lead) {
+    final nextInput = LeadInput.fromLead(lead);
+    _suppressDirty = true;
+    _name.text = nextInput.name;
+    _company.text = nextInput.companyName;
+    _email.text = nextInput.email;
+    _description.text = nextInput.description;
+    _tags.text = nextInput.tags.join(', ');
+    _phoneFull = nextInput.phone;
+    _whatsappFull = nextInput.whatsapp;
+    _suppressDirty = false;
+    setState(() {
+      _source = nextInput.source;
+      _status = nextInput.status;
+      _priority = nextInput.priority;
+      _assignedTo = nextInput.assignedTo;
+      _dirty = false;
+      _hasRemoteUpdate = false;
+    });
+  }
+
+  void _markDirty() {
+    if (_suppressDirty || _dirty) return;
+    setState(() => _dirty = true);
+  }
+
+  @override
   void dispose() {
-    for (final c in [_name, _company, _contact, _email, _phone, _whatsapp, _description, _tags]) {
+    for (final c in [_name, _company, _email, _phone, _whatsapp, _description, _tags]) {
       c.dispose();
     }
     super.dispose();
@@ -89,7 +133,7 @@ class _LeadFormState extends State<_LeadForm> {
     final input = LeadInput(
       name: _name.text,
       companyName: _company.text,
-      contactPerson: _contact.text,
+      contactPerson: _initial.contactPerson,
       email: _email.text,
       phone: _phoneFull.isNotEmpty ? _phoneFull : _phone.text,
       whatsapp: _whatsappFull.isNotEmpty ? _whatsappFull : _whatsapp.text,
@@ -124,15 +168,30 @@ class _LeadFormState extends State<_LeadForm> {
     final orgState = context.watch<OrganizationCubit>().state;
     final canAssign = orgState.permissions.can(AppPermission.leadsAssign);
     final members = context.watch<MembersCubit>().activeMembers;
-    const gap = SizedBox(height: 14);
+    const gap = SizedBox(height: 16);
     return Scaffold(
       appBar: AppBar(title: Text(_isEdit ? 'Edit lead' : 'New lead')),
+      bottomNavigationBar: AppBottomActionBar(
+        maxWidth: AppSizes.formMaxWidth,
+        child: AppButton.primary(label: _isEdit ? 'Save changes' : 'Create lead', icon: Icons.check_rounded, onPressed: _save),
+      ),
       body: Form(
         key: _formKey,
+        onChanged: _markDirty,
         child: ContentWidth(
+          maxWidth: AppSizes.formMaxWidth,
           child: ListView(
-            padding: scrollPadding(context, const EdgeInsets.all(16)),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: scrollPadding(context, AppSpacing.pagePadding),
             children: [
+              RemoteUpdateBanner(
+                visible: _isEdit && _hasRemoteUpdate,
+                message: 'This lead was updated on another device.',
+                onRefresh: () {
+                  final current = widget.lead;
+                  if (current != null) _applyLead(current);
+                },
+              ),
               NeoCard(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -143,21 +202,18 @@ class _LeadFormState extends State<_LeadForm> {
                     TextFormField(
                       controller: _name,
                       textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(labelText: 'Lead name *', helperText: 'e.g. ABC Hospital'),
+                      decoration: const InputDecoration(
+                        labelText: 'Lead name *',
+                        helperText: 'e.g. ABC Hospital',
+                        prefixIcon: Icon(Icons.person_outline, size: 20),
+                      ),
                       validator: (v) => Validators.required(v, field: 'Lead name') ?? Validators.maxLength(v, 200),
-                    ),
-                    gap,
-                    TextFormField(
-                      controller: _contact,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(labelText: 'Contact person', prefixIcon: Icon(Icons.person_outline)),
-                      validator: (v) => Validators.maxLength(v, 200),
                     ),
                     gap,
                     TextFormField(
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline)),
+                      decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline, size: 20)),
                       validator: (v) => Validators.email(v, optional: true),
                     ),
                     gap,
@@ -177,7 +233,7 @@ class _LeadFormState extends State<_LeadForm> {
                   TextFormField(
                     controller: _company,
                     textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(labelText: 'Company name', prefixIcon: Icon(Icons.apartment)),
+                    decoration: const InputDecoration(labelText: 'Company name', prefixIcon: Icon(Icons.apartment, size: 20)),
                     validator: (v) => Validators.maxLength(v, 200),
                   ),
                   gap,
@@ -243,8 +299,7 @@ class _LeadFormState extends State<_LeadForm> {
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
-              BusyButton(label: _isEdit ? 'Save changes' : 'Create lead', icon: Icons.check, onPressed: _save),
+              const SizedBox(height: 8),
             ],
           ),
         ),
@@ -269,7 +324,8 @@ class _MoreDetails extends StatelessWidget {
             leading: const Icon(Icons.tune_rounded),
             title: const Text('More details'),
             subtitle: const Text('Company, WhatsApp, source, status, tags…'),
-            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
             children: children,
           ),
         ),

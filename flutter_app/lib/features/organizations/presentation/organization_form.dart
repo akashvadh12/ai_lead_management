@@ -54,7 +54,7 @@ class OrganizationFormFields extends StatelessWidget {
           textCapitalization: TextCapitalization.words,
           decoration: const InputDecoration(
             labelText: 'Organization name *',
-            prefixIcon: Icon(Icons.apartment),
+            prefixIcon: Icon(Icons.apartment, size: 20),
           ),
           validator: (v) =>
               Validators.required(v, field: 'Organization name') ??
@@ -66,7 +66,7 @@ class OrganizationFormFields extends StatelessWidget {
           enabled: enabled,
           decoration: const InputDecoration(
             labelText: 'Industry',
-            prefixIcon: Icon(Icons.category_outlined),
+            prefixIcon: Icon(Icons.category_outlined, size: 20),
           ),
           validator: (v) => Validators.maxLength(v, 100),
         ),
@@ -77,7 +77,7 @@ class OrganizationFormFields extends StatelessWidget {
           keyboardType: TextInputType.url,
           decoration: const InputDecoration(
             labelText: 'Website',
-            prefixIcon: Icon(Icons.language),
+            prefixIcon: Icon(Icons.language, size: 20),
           ),
           validator: (v) => Validators.maxLength(v, 200),
         ),
@@ -88,7 +88,7 @@ class OrganizationFormFields extends StatelessWidget {
           keyboardType: TextInputType.phone,
           decoration: const InputDecoration(
             labelText: 'Phone',
-            prefixIcon: Icon(Icons.phone_outlined),
+            prefixIcon: Icon(Icons.phone_outlined, size: 20),
           ),
           validator: Validators.phone,
         ),
@@ -99,7 +99,7 @@ class OrganizationFormFields extends StatelessWidget {
           maxLines: 2,
           decoration: const InputDecoration(
             labelText: 'Address',
-            prefixIcon: Icon(Icons.place_outlined),
+            prefixIcon: Icon(Icons.place_outlined, size: 20),
           ),
           validator: (v) => Validators.maxLength(v, 300),
         ),

@@ -54,19 +54,15 @@ components:
         themeMode: { type: string, enum: [system, light, dark] }
         activeOrganizationId: { type: [string, 'null'] }
         aiProvider: { type: string }
-        aiBaseUrl: { type: string }
         aiTranscriptionModel: { type: string }
         aiAnalysisModel: { type: string }
-        aiSpeechModel: { type: string }
     AiSettingsMasked:
       type: object
-      required: [provider, baseUrl, transcriptionModel, analysisModel, speechModel, keys]
+      required: [provider, transcriptionModel, analysisModel, keys]
       properties:
         provider: { type: string, enum: [gemini] }
-        baseUrl: { type: string }
         transcriptionModel: { type: string }
         analysisModel: { type: string }
-        speechModel: { type: string }
         keys:
           type: object
           additionalProperties:

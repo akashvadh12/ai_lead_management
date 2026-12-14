@@ -16,7 +16,7 @@ class OrganizationRepository {
   Organization _orgFromMap(Map<String, dynamic> o) {
     final rawRoleMap = o['rolePermissions'] is Map
         ? Map<String, dynamic>.from(o['rolePermissions'] as Map)
-        : decodeJsonMap(o['rolePermissionsJson'] as String?);
+        : const <String, dynamic>{};
     final rolePerms = <String, List<String>>{};
     rawRoleMap.forEach((key, value) {
       rolePerms[key] = asStringList(value);

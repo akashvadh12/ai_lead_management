@@ -28,6 +28,8 @@ class ApiClient {
         _tokenProvider = tokenProvider,
         _http = httpClient ?? http.Client();
 
+  String get baseUrl => _baseUrl;
+
   final String _baseUrl;
   final IdTokenProvider _tokenProvider;
   final http.Client _http;

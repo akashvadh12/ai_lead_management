@@ -2,6 +2,7 @@
 
 import { getApps, initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
+import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 import { AppConfig } from './config';
 
 const firebaseConfig = {
@@ -19,9 +20,20 @@ const firebaseConfig = {
 
 export const firebaseApp = getApps().length ? getApps()[0]! : initializeApp(firebaseConfig);
 export const auth = getAuth(firebaseApp);
+export const firestore = getFirestore(firebaseApp);
 
-if (typeof window !== 'undefined' && AppConfig.useEmulator && !(auth as unknown as { emulatorConfig?: unknown }).emulatorConfig) {
-  connectAuthEmulator(auth, `http://${AppConfig.emulatorHost}:${AppConfig.emulatorPorts.auth}`, {
-    disableWarnings: true,
-  });
+if (typeof window !== 'undefined' && AppConfig.useEmulator) {
+  if (!(auth as unknown as { emulatorConfig?: unknown }).emulatorConfig) {
+    connectAuthEmulator(auth, `http://${AppConfig.emulatorHost}:${AppConfig.emulatorPorts.auth}`, {
+      disableWarnings: true,
+    });
+  }
+  const fsInternal = firestore as unknown as { _settings?: { host?: string } };
+  if (!fsInternal._settings?.host?.includes(String(AppConfig.emulatorPorts.firestore))) {
+    try {
+      connectFirestoreEmulator(firestore, AppConfig.emulatorHost, AppConfig.emulatorPorts.firestore);
+    } catch {
+      // Emulator already connected during Fast Refresh.
+    }
+  }
 }

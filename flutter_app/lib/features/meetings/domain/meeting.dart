@@ -17,8 +17,12 @@ enum MeetingStatus {
   final String key;
   final String label;
 
-  static MeetingStatus fromKey(String? key) =>
-      values.firstWhere((s) => s.key == key, orElse: () => MeetingStatus.failed);
+  static MeetingStatus fromKey(String? key) => switch ((key ?? '').trim().toLowerCase()) {
+        'recorded' || 'uploaded' => MeetingStatus.recorded,
+        'processing' || 'transcribing' || 'analyzing' || 'queued' => MeetingStatus.processing,
+        'completed' || 'transcribed' || 'ready' => MeetingStatus.completed,
+        _ => MeetingStatus.failed,
+      };
 }
 
 enum MeetingSource {
@@ -81,6 +85,8 @@ class Meeting extends Equatable {
     this.errorMessage = '',
     this.transcript,
     this.transcripts = const {},
+    this.pendingLanguages = const [],
+    this.translationErrors = const {},
     this.analysis,
     this.transcriptionModel,
     this.analysisModel,
@@ -101,6 +107,21 @@ class Meeting extends Equatable {
       for (final l in transcriptLanguages)
         if (stored[l.key] is Map) l: Transcript.fromMap(readMap(stored[l.key])),
     };
+    final rawPending = m['pendingLanguages'];
+    final pendingLanguages = rawPending is List
+        ? rawPending
+            .whereType<String>()
+            .map(MeetingLanguage.fromKey)
+            .where((l) => l != MeetingLanguage.auto && !transcripts.containsKey(l))
+            .toSet()
+            .toList()
+        : const <MeetingLanguage>[];
+    final rawErrors = readMap(m['translationErrors']);
+    final translationErrors = <MeetingLanguage, String>{
+      for (final entry in rawErrors.entries)
+        if (entry.value is String && (entry.value as String).trim().isNotEmpty)
+          MeetingLanguage.fromKey(entry.key): (entry.value as String).trim(),
+    };
     return Meeting(
       id: id,
       organizationId: readString(m['organizationId']),
@@ -120,6 +141,8 @@ class Meeting extends Equatable {
       errorMessage: readString(m['errorMessage']),
       transcript: transcript,
       transcripts: transcripts,
+      pendingLanguages: pendingLanguages,
+      translationErrors: translationErrors,
       analysis: analysis,
       transcriptionModel: readOptString(m['transcriptionModel']),
       analysisModel: readOptString(m['analysisModel']),
@@ -150,6 +173,8 @@ class Meeting extends Equatable {
 
   /// One transcript per language the recording was transcribed in.
   final Map<MeetingLanguage, Transcript> transcripts;
+  final List<MeetingLanguage> pendingLanguages;
+  final Map<MeetingLanguage, String> translationErrors;
   final MeetingAnalysis? analysis;
   final String? transcriptionModel;
   final String? analysisModel;
@@ -188,6 +213,8 @@ class Meeting extends Equatable {
         errorMessage,
         transcript,
         transcripts,
+        pendingLanguages,
+        translationErrors,
         analysis,
         audioStoragePath,
         audioFileName,

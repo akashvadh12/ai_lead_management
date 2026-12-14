@@ -1,16 +1,16 @@
 # Basic Usage
 
 ```dart
-DefaultConnector.instance.UpsertMyProfile(upsertMyProfileVariables).execute();
+DefaultConnector.instance.AdminUpsertUserProfile(adminUpsertUserProfileVariables).execute();
 DefaultConnector.instance.UpdateMyPreferences(updateMyPreferencesVariables).execute();
-DefaultConnector.instance.UpdateOrganizationProfile(updateOrganizationProfileVariables).execute();
-DefaultConnector.instance.CreateLead(createLeadVariables).execute();
-DefaultConnector.instance.UpdateLead(updateLeadVariables).execute();
-DefaultConnector.instance.AddLeadNote(addLeadNoteVariables).execute();
-DefaultConnector.instance.DeleteLeadNote(deleteLeadNoteVariables).execute();
-DefaultConnector.instance.CreateProject(createProjectVariables).execute();
-DefaultConnector.instance.UpdateProject(updateProjectVariables).execute();
-DefaultConnector.instance.CreateAiAnalysis(createAiAnalysisVariables).execute();
+DefaultConnector.instance.AdminUpsertUserSecretKey(adminUpsertUserSecretKeyVariables).execute();
+DefaultConnector.instance.AdminDeleteUserSecretKey(adminDeleteUserSecretKeyVariables).execute();
+DefaultConnector.instance.AdminSetPlatformAdmin(adminSetPlatformAdminVariables).execute();
+DefaultConnector.instance.AdminCreateOrganization(adminCreateOrganizationVariables).execute();
+DefaultConnector.instance.AdminUpsertMember(adminUpsertMemberVariables).execute();
+DefaultConnector.instance.AdminDeleteMember(adminDeleteMemberVariables).execute();
+DefaultConnector.instance.AdminUpsertRolePermission(adminUpsertRolePermissionVariables).execute();
+DefaultConnector.instance.AdminUpsertMemberPermission(adminUpsertMemberPermissionVariables).execute();
 
 ```
 
@@ -23,8 +23,8 @@ Optional fields can be discovered based on classes that have `Optional` object t
 This is an example of a mutation with an optional field:
 
 ```dart
-await DefaultConnector.instance.AdminListMeetingsPage({ ... })
-.organizationId(...)
+await DefaultConnector.instance.AdminInsertActivityLog({ ... })
+.entityId(...)
 .execute();
 ```
 
