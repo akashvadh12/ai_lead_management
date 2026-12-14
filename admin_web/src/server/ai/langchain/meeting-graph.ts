@@ -18,7 +18,7 @@ import type { MeetingAnalysisData, TranscriptData } from '../../../lib/ai/types.
 import type { AudioPreFlightDecision } from '../gemini/decisions-core.ts';
 import { resolveLanguagePlan } from '../../services/meeting-pipeline.ts';
 import { invokeLangChainJson } from './model-runner.ts';
-import { generateMeetingInsights } from './insights-generator.ts';
+import { generateMeetingInsights, MAX_TRANSCRIPT_CHARS } from './insights-generator.ts';
 import { startAiTrace, type AiTraceHandle } from './langfuse.ts';
 import { advanceStage, completeStageRun, failStageRun } from './stage-tracker.ts';
 
@@ -109,7 +109,7 @@ async function defaultVerifyAnalysis(
   priorIssues: string[],
 ): Promise<{ analysis: MeetingAnalysisData; confidence: number; issuesFound: string[] }> {
   if (!keys.length) return { analysis: draft, confidence: 85, issuesFound: [] };
-  const transcriptExcerpt = (transcript.fullText || '').trim().slice(0, 18_000);
+  const transcriptExcerpt = (transcript.fullText || '').trim().slice(0, MAX_TRANSCRIPT_CHARS);
   if (!transcriptExcerpt) return { analysis: draft, confidence: 85, issuesFound: [] };
 
   const priorNote =

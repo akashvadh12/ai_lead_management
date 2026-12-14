@@ -100,7 +100,7 @@ interface QaShareRecord {
 
 const qaLinkPath = (token: string) => `qa-links/${token}.json`;
 
-async function loadLatestAnalysisRow(meetingId: string): Promise<LatestAnalysisRow | null> {
+export async function loadLatestAnalysisRow(meetingId: string): Promise<LatestAnalysisRow | null> {
   const res = await gqlRead<{ aiAnalyses: LatestAnalysisRow[] }>(
     `query ServerLatestMeetingAnalysis($meetingId: UUID!) {
       aiAnalyses(where: { meetingId: { eq: $meetingId } }, orderBy: [{ createdAt: DESC }], limit: 1) {
@@ -117,7 +117,7 @@ async function loadLatestAnalysisRow(meetingId: string): Promise<LatestAnalysisR
   return res.aiAnalyses?.[0] ?? null;
 }
 
-async function saveAnalysisJson(analysisId: string, analysis: Record<string, unknown>): Promise<void> {
+export async function saveAnalysisJson(analysisId: string, analysis: Record<string, unknown>): Promise<void> {
   await gqlWrite(
     `mutation ServerUpdateAiAnalysisJson($id: UUID!, $analysis: Any!) {
       aiAnalysis_update(id: $id, data: { analysis: $analysis })

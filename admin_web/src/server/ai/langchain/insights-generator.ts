@@ -12,6 +12,9 @@ import type {
 } from '../../../lib/ai/types.ts';
 import { invokeLangChainJson } from './model-runner.ts';
 
+/** About 7 hours of speech: the whole meeting, with a guard against runaway input. */
+export const MAX_TRANSCRIPT_CHARS = 400_000;
+
 export const DEFAULT_INSIGHTS_PDF_OPTIONS: MeetingInsightsPdfOptions = {
   includeGaps: true,
   includeImprovements: true,
@@ -130,7 +133,7 @@ export async function generateMeetingInsights(opts: {
   keys: string[];
   model?: string;
 }): Promise<MeetingInsightsData> {
-  const transcriptText = (opts.transcript.fullText || '').trim().slice(0, 18_000);
+  const transcriptText = (opts.transcript.fullText || '').trim().slice(0, MAX_TRANSCRIPT_CHARS);
   if (!opts.keys.length || !transcriptText) {
     return normalizeMeetingInsights({});
   }
