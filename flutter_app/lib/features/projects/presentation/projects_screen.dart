@@ -11,6 +11,7 @@ import '../../organizations/presentation/organization_cubit.dart';
 import '../data/project_repository.dart';
 import '../domain/project.dart';
 import 'project_cubits.dart';
+import '../../../shared/widgets/motion.dart';
 import 'widgets/project_card.dart';
 
 class ProjectsScreen extends StatelessWidget {
@@ -140,6 +141,7 @@ class _ProjectsViewState extends State<_ProjectsView> {
               Expanded(
                 child: ViewStateView<List<Project>>(
                   state: state.page,
+                  loading: const SkeletonList(),
                   onRetry: cubit.retry,
                   data: (allProjects) {
                     final projects = allProjects.where((proj) => _matches(proj, _query)).toList();
@@ -175,10 +177,13 @@ class _ProjectsViewState extends State<_ProjectsView> {
                             return AppButton.secondary(onPressed: cubit.loadMore, icon: Icons.expand_more_rounded, label: 'Load more');
                           }
                           final project = projects[i];
-                          final card = ProjectCard(
-                            project: project,
-                            onEdit: canUpdate ? () => context.push(AppRoutes.editProject(project.leadId, project.id)) : null,
-                            onDelete: canDelete ? () => _confirmDeleteProject(context, project) : null,
+                          final card = StaggerIn(
+                            index: i,
+                            child: ProjectCard(
+                              project: project,
+                              onEdit: canUpdate ? () => context.push(AppRoutes.editProject(project.leadId, project.id)) : null,
+                              onDelete: canDelete ? () => _confirmDeleteProject(context, project) : null,
+                            ),
                           );
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 8),

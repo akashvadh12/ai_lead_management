@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/state/view_state.dart';
 import 'common.dart';
+import 'motion.dart';
 
 class LoadingView extends StatelessWidget {
   const LoadingView({super.key, this.message});
@@ -10,21 +11,21 @@ class LoadingView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.6)),
-          if (message != null) ...[
-            const SizedBox(height: 16),
-            Text(
-              message!,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-            ),
-          ],
+    final column = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.6)),
+        if (message != null) ...[
+          const SizedBox(height: 16),
+          Text(
+            message!,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
         ],
-      ),
+      ],
     );
+    // Fades in so quick loads don't flash a spinner.
+    return FadeIn(child: Center(child: column));
   }
 }
 
@@ -115,17 +116,20 @@ class ErrorView extends StatelessWidget {
 
 /// Renders loading / error / data states of a [ViewState] consistently.
 class ViewStateView<T> extends StatelessWidget {
-  const ViewStateView({super.key, required this.state, required this.data, this.onRetry, this.loadingMessage});
+  const ViewStateView({super.key, required this.state, required this.data, this.onRetry, this.loadingMessage, this.loading});
 
   final ViewState<T> state;
   final Widget Function(T data) data;
   final VoidCallback? onRetry;
   final String? loadingMessage;
 
+  /// Replaces the default spinner (e.g. a [SkeletonList] for list screens).
+  final Widget? loading;
+
   @override
   Widget build(BuildContext context) {
     return switch (state) {
-      ViewLoading<T>() => LoadingView(message: loadingMessage),
+      ViewLoading<T>() => loading ?? LoadingView(message: loadingMessage),
       ViewData<T>(data: final value) => data(value),
       ViewFailure<T>(:final error) => ErrorView(error: error, onRetry: onRetry),
     };

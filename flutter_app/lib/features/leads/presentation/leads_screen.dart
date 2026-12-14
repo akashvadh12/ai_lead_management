@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/motion.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../shared/widgets/scroll_padding.dart';
@@ -114,6 +115,7 @@ class _LeadsViewState extends State<_LeadsView> {
             child: BlocBuilder<LeadListCubit, LeadListState>(
               builder: (context, state) => ViewStateView<List<Lead>>(
                 state: state.visible,
+                loading: const SkeletonList(),
                 onRetry: context.read<LeadListCubit>().retry,
                 data: (leads) {
                   if (leads.isEmpty) {
@@ -155,10 +157,13 @@ class _LeadsViewState extends State<_LeadsView> {
                           );
                         }
                         final lead = leads[i];
-                        final card = LeadCard(
-                          lead: lead,
-                          onEdit: canUpdate ? () => context.push(AppRoutes.editLead(lead.id)) : null,
-                          onDelete: canDelete ? () => _confirmDeleteLead(context, lead) : null,
+                        final card = StaggerIn(
+                          index: i,
+                          child: LeadCard(
+                            lead: lead,
+                            onEdit: canUpdate ? () => context.push(AppRoutes.editLead(lead.id)) : null,
+                            onDelete: canDelete ? () => _confirmDeleteLead(context, lead) : null,
+                          ),
                         );
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 8),
