@@ -23,6 +23,8 @@ export type EmbedEvent =
   | { type: 'close'; revision: number | null }
   | { type: 'export'; docId: string; orgId: string; revision: number; title: string }
   | { type: 'navigate'; docId: string }
+  /** A new read-only share link: the app copies it and offers its share sheet (WebView clipboards are unreliable). */
+  | { type: 'share'; url: string; title: string }
   | { type: 'auth-required' }
   | { type: 'error'; message: string };
 
@@ -84,6 +86,27 @@ export function postEmbedEvent(win: WindowLike, event: EmbedEvent, parentOrigin?
     // ignore
   }
   return sent;
+}
+
+interface ClipboardWindow extends WindowLike {
+  navigator?: { clipboard?: { writeText: (text: string) => Promise<void> } };
+}
+
+/**
+ * Copies a share link: handed to the host app when it listens through its native channel
+ * (Flutter / InAppWebView, where the browser clipboard is often blocked), otherwise written with
+ * the browser clipboard. Resolves true when the link was handed over or copied. Never throws.
+ */
+export async function shareOrCopyLink(win: ClipboardWindow, url: string, title: string): Promise<boolean> {
+  if ((win.BrieflyEditor?.postMessage || win.flutter_inappwebview?.callHandler) && postEmbedEvent(win, { type: 'share', url, title }) > 0) return true;
+  const clipboard = win.navigator?.clipboard;
+  if (!clipboard) return false;
+  try {
+    await clipboard.writeText(url);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Parses a message from the editor (host side / tests). */

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { apiDelete, apiGet, apiPost } from '@/lib/api/client';
+import { shareOrCopyLink } from '@/lib/pdfdoc/editor/embed';
 import { cn } from '@/lib/utils';
 
 export type ApprovalStatus = 'not_required' | 'draft' | 'pending_approval' | 'approved';
@@ -152,12 +153,8 @@ export function ShareDialog({
       const res = await apiPost<{ link: ShareLinkView; url: string }>(`${base(target.orgId, target.docId)}/share-links`, { expiresInDays: expiry === 'never' ? null : Number(expiry) });
       setCreated({ id: res.link.id, url: res.url });
       setCopied(false);
-      try {
-        await navigator.clipboard.writeText(res.url);
-        setCopied(true);
-      } catch {
-        // Clipboard blocked: the URL stays visible to copy by hand.
-      }
+      // In the mobile app the link goes to the app (clipboard + share sheet); if copying is blocked the URL stays visible.
+      setCopied(await shareOrCopyLink(window as never, res.url, title));
       refresh();
     } catch (err) {
       fail(err);
@@ -257,7 +254,7 @@ export function ShareDialog({
                       size="sm"
                       variant="outline"
                       onClick={() => {
-                        void navigator.clipboard.writeText(created.url).then(() => setCopied(true));
+                        void shareOrCopyLink(window as never, created.url, title).then(setCopied);
                       }}
                     >
                       {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />} {copied ? 'Copied' : 'Copy'}

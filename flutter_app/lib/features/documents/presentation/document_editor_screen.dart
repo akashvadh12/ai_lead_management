@@ -1,7 +1,10 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../../shared/pdf/pdf_viewer_screen.dart';
 import '../data/document_repository.dart';
@@ -82,10 +85,26 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
             if (err.isForMainFrame == true && mounted) setState(() => _error = err.description);
           },
         ));
+      // Android WebViews ignore <input type="file"> unless the app picks the file (Insert / Replace image, logo).
+      final platform = c.platform;
+      if (platform is AndroidWebViewController) await platform.setOnShowFileSelector(_pickFiles);
       await c.loadRequest(url);
       if (mounted) setState(() => _controller = c);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
+    }
+  }
+
+  /// Picks files for the editor's file inputs; returns file URIs (empty = cancelled).
+  Future<List<String>> _pickFiles(FileSelectorParams params) async {
+    try {
+      final images = params.acceptTypes.isNotEmpty && params.acceptTypes.every((t) => t.trim().isEmpty || t.trim().startsWith('image/') || t.trim().startsWith('.'));
+      final file = await FilePicker.pickFile(type: images ? FileType.image : FileType.any);
+      final path = file?.path;
+      return path == null ? const [] : [Uri.file(path).toString()];
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not pick the file: $e')));
+      return const [];
     }
   }
 
@@ -102,6 +121,12 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
       case 'export':
         final docId = e.docId;
         if (docId != null) _export(docId);
+      case 'share':
+        final url = e.url;
+        if (url != null && url.isNotEmpty) {
+          Clipboard.setData(ClipboardData(text: url));
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Share link copied.')));
+        }
       case 'auth-required':
         setState(() => _error = 'Your sign-in expired.');
       case 'error':
