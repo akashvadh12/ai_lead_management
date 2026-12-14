@@ -159,6 +159,7 @@ class MeetingAnalysis extends Equatable {
     this.actionItems = const [],
     this.pendingQuestions = const [],
     this.insights,
+    this.clientAsks,
     this.risks = const [],
     this.dependencies = const [],
     this.scopeChanges = const [],
@@ -185,6 +186,7 @@ class MeetingAnalysis extends Equatable {
         actionItems: readMapList(m['actionItems']).map(ActionItem.fromMap).where((a) => a.task.isNotEmpty).toList(),
         pendingQuestions: readStringList(m['pendingQuestions']),
         insights: m['insights'] is Map ? Map<String, dynamic>.from(m['insights'] as Map) : null,
+        clientAsks: m['clientAsks'] is Map ? Map<String, dynamic>.from(m['clientAsks'] as Map) : null,
         risks: readStringList(m['risks']),
         dependencies: readStringList(m['dependencies']),
         scopeChanges: readStringList(m['scopeChanges']),
@@ -207,6 +209,9 @@ class MeetingAnalysis extends Equatable {
   final List<ActionItem> actionItems;
   final List<String> pendingQuestions;
   final Map<String, dynamic>? insights;
+
+  /// Per-ask cards written by the server.
+  final Map<String, dynamic>? clientAsks;
   final List<String> risks;
   final List<String> dependencies;
   final List<String> scopeChanges;
@@ -231,6 +236,7 @@ class MeetingAnalysis extends Equatable {
         'actionItems': [for (final a in actionItems) a.toMap()],
         'pendingQuestions': pendingQuestions,
         if (insights != null) 'insights': insights,
+        if (clientAsks != null) 'clientAsks': clientAsks,
         'risks': risks,
         'dependencies': dependencies,
         'scopeChanges': scopeChanges,
@@ -240,6 +246,6 @@ class MeetingAnalysis extends Equatable {
   List<Object?> get props => [
         title, summary, keyPoints, sentiment, projectOverview, clientObjectives, requirements, designPreferences,
         technologyStack, integrations, budget, timeline, deliverables, decisions, actionItems, pendingQuestions,
-        risks, dependencies, scopeChanges,
+        risks, dependencies, scopeChanges, clientAsks,
       ];
 }

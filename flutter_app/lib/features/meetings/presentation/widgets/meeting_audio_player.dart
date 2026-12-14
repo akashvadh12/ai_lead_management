@@ -22,6 +22,7 @@ class MeetingAudioPlayer extends StatefulWidget {
     this.audioStoragePath,
     this.audioFileName,
     this.durationSeconds = 0,
+    this.startAt,
   });
   final String orgId;
   final String meetingId;
@@ -29,6 +30,9 @@ class MeetingAudioPlayer extends StatefulWidget {
   final String? audioStoragePath;
   final String? audioFileName;
   final int durationSeconds;
+
+  /// When set, playback starts from here as soon as the audio is ready.
+  final Duration? startAt;
 
   @override
   State<MeetingAudioPlayer> createState() => _MeetingAudioPlayerState();
@@ -89,6 +93,11 @@ class _MeetingAudioPlayerState extends State<MeetingAudioPlayer> {
         ..add(_player.onCompletion.listen((_) {
           if (mounted) _elapsed.value = Duration.zero;
         }));
+      final startAt = widget.startAt;
+      if (startAt != null) {
+        await _player.seekTo(startAt.inMilliseconds);
+        await _player.startPlayer();
+      }
     } catch (_) {
       _failed = true;
     }
