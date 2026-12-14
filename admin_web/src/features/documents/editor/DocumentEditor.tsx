@@ -16,6 +16,7 @@ import {
   History,
   ImagePlus,
   LayoutTemplate,
+  ListTree,
   Loader2,
   Minus,
   PanelLeft,
@@ -67,6 +68,7 @@ import { EditorCanvas } from './EditorCanvas';
 import { HistoryPanel } from './HistoryPanel';
 import { Inspector } from './Inspector';
 import { PagesPanel } from './PagesPanel';
+import { StructurePanel } from './StructurePanel';
 import { EMPTY_FORMAT, readFormatState, type FormatState } from './format';
 import { TextFormatBar } from './TextFormatBar';
 import { useDocumentEditor } from './useDocumentEditor';
@@ -175,6 +177,7 @@ export function DocumentEditor({
   const [showMarkers, setShowMarkers] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [structureOpen, setStructureOpen] = useState(false);
   const [shapeMenu, setShapeMenu] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [format, setFormat] = useState<FormatState>(EMPTY_FORMAT);
@@ -710,10 +713,23 @@ export function DocumentEditor({
   const actionsJsx = (
     <>
       <ToolBtn
+        label={structureOpen ? 'Close sections' : 'Sections: switch on or off and reorder'}
+        onClick={() => {
+          setStructureOpen((open) => !open);
+          setAssistantOpen(false);
+          setHistoryOpen(false);
+          if (compact) setDrawer('panel');
+        }}
+        active={structureOpen}
+      >
+        <ListTree className="h-4 w-4" /> <span className="hidden sm:inline">Sections</span>
+      </ToolBtn>
+      <ToolBtn
         label={assistantOpen ? 'Close PDF assistant' : 'Open PDF assistant'}
         onClick={() => {
           setAssistantOpen((open) => !open);
           setHistoryOpen(false);
+          setStructureOpen(false);
           if (compact) setDrawer('panel');
         }}
         active={assistantOpen}
@@ -764,6 +780,7 @@ export function DocumentEditor({
         onClick={() => {
           setHistoryOpen((v) => !v);
           setAssistantOpen(false);
+          setStructureOpen(false);
           if (compact) setDrawer('panel');
         }}
         active={historyOpen}
@@ -820,7 +837,7 @@ export function DocumentEditor({
           {toolsJsx}
           <span className="mx-1 h-6 w-px shrink-0 bg-[var(--border-subtle)]" />
           {actionsJsx}
-          <ToolBtn label="Properties" onClick={() => { setAssistantOpen(false); setHistoryOpen(false); setDrawer((d) => (d === 'panel' ? null : 'panel')); }} active={drawer === 'panel' && !assistantOpen}>
+          <ToolBtn label="Properties" onClick={() => { setAssistantOpen(false); setHistoryOpen(false); setStructureOpen(false); setDrawer((d) => (d === 'panel' ? null : 'panel')); }} active={drawer === 'panel' && !assistantOpen && !structureOpen}>
             <SlidersHorizontal className="h-4 w-4" />
           </ToolBtn>
         </div>
@@ -967,7 +984,18 @@ export function DocumentEditor({
           aria-hidden={compact && drawer !== 'panel' ? true : undefined}
           data-testid="editor-side-panel"
         >
-          {assistantOpen ? (
+          {structureOpen ? (
+            <StructurePanel
+              doc={doc}
+              dispatch={dispatch}
+              readOnly={readOnly}
+              touch={coarse}
+              onClose={() => {
+                setStructureOpen(false);
+                if (compact) setDrawer(null);
+              }}
+            />
+          ) : assistantOpen ? (
             <DocumentAssistantPanel
               doc={doc}
               orgId={sharingTarget?.orgId ?? embedded?.orgId}

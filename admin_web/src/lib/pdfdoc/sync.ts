@@ -111,7 +111,7 @@ export function isSectionEdited(group: ReadonlyArray<Placed>): boolean {
 }
 
 function hasGroup(doc: PageDoc, key: string): boolean {
-  return doc.pages.some((p) => p.elements.some((el) => el.group === key || (el.type === 'text' && el.ai?.key === key)));
+  return key in (doc.hiddenSections ?? {}) || doc.pages.some((p) => p.elements.some((el) => el.group === key || (el.type === 'text' && el.ai?.key === key)));
 }
 
 export function measure(el: TextElement, ctx: { measurer: TextMeasurer }): number {

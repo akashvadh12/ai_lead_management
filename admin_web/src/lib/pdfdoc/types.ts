@@ -224,6 +224,14 @@ export const pageDocSchema = z.object({
   pages: z.array(pageSchema).min(1),
   /** AI section keys the user deleted; AI sync never brings them back. */
   deletedKeys: z.array(z.string().max(200)).max(2000).optional(),
+  /**
+   * Sections switched off in the "Sections" panel: kept out of the pages (so they are not printed and
+   * the rest closes up) with their elements (y relative to the section start) and the section they
+   * follow, so switching them on again puts them back. AI sync leaves them alone.
+   */
+  hiddenSections: z
+    .record(z.string().max(200), z.object({ after: z.string().max(200).nullable(), elements: z.array(pageElementSchema).max(500) }))
+    .optional(),
   meta: z
     .object({
       createdAt: z.string().optional(),
