@@ -167,6 +167,10 @@ class _PlanBody extends StatelessWidget {
         ]),
         const SizedBox(height: 12),
         if (plan.summary.isNotEmpty) Text(plan.summary),
+        if (plan.timelineNotes.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(plan.timelineNotes, style: theme.textTheme.bodySmall),
+        ],
         if (plan.objectives.isNotEmpty) ...[
           const SizedBox(height: 16),
           SectionCard(
@@ -174,6 +178,26 @@ class _PlanBody extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [for (final o in plan.objectives) Text('• $o')],
+            ),
+          ),
+        ],
+        if (plan.inScope.isNotEmpty || plan.outOfScope.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          SectionCard(
+            title: 'Scope',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (plan.inScope.isNotEmpty) ...[
+                  Text('In scope', style: theme.textTheme.labelLarge),
+                  for (final x in plan.inScope) Text('• $x'),
+                ],
+                if (plan.outOfScope.isNotEmpty) ...[
+                  if (plan.inScope.isNotEmpty) const SizedBox(height: 8),
+                  Text('Out of scope', style: theme.textTheme.labelLarge),
+                  for (final x in plan.outOfScope) Text('• $x'),
+                ],
+              ],
             ),
           ),
         ],
@@ -198,16 +222,61 @@ class _PlanBody extends StatelessWidget {
                     contentPadding: EdgeInsets.zero,
                     dense: true,
                     leading: Icon(Icons.flag, size: 18, color: _priority(context, t.priority)),
-                    title: Text(t.title),
-                    subtitle: Text([
-                      if (t.owner.isNotEmpty) t.owner,
-                      if (t.estimateHours != null) '${t.estimateHours}h',
-                      if (t.dueDate.isNotEmpty) 'due ${t.dueDate}',
-                      t.status.replaceAll('_', ' '),
-                    ].join(' · ')),
+                    title: Text(t.id.isEmpty ? t.title : '${t.id} · ${t.title}'),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (t.description.isNotEmpty) Text(t.description),
+                        Text([
+                          if (t.owner.isNotEmpty) t.owner,
+                          if (t.estimateHours != null) '${t.estimateHours}h',
+                          if (t.dueDate.isNotEmpty) 'due ${t.dueDate}',
+                          t.status.replaceAll('_', ' '),
+                          if (t.dependsOn.isNotEmpty) 'depends on ${t.dependsOn.join(', ')}',
+                        ].join(' · ')),
+                      ],
+                    ),
                   ),
-                if (phase.milestones.isNotEmpty)
-                  Wrap(spacing: 6, runSpacing: 6, children: [for (final m in phase.milestones) Chip(label: Text('◆ $m'))]),
+                for (final m in phase.milestoneItems)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('◆ ${[m.title, if (m.dueDate.isNotEmpty) m.dueDate].join(' · ')}',
+                            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                        if (m.description.isNotEmpty) Text(m.description, style: theme.textTheme.bodySmall),
+                      ],
+                    ),
+                  ),
+                if (phase.deliverables.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text('Deliverables', style: theme.textTheme.labelLarge),
+                  for (final d in phase.deliverables) Text('• $d'),
+                ],
+              ],
+            ),
+          ),
+        ],
+        if (plan.deliverables.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          SectionCard(
+            title: 'Deliverables',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final d in plan.deliverables)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text([d.title, if (d.dueDate.isNotEmpty) d.dueDate].join(' · '),
+                            style: const TextStyle(fontWeight: FontWeight.w600)),
+                        if (d.description.isNotEmpty) Text(d.description, style: theme.textTheme.bodySmall),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
@@ -225,12 +294,39 @@ class _PlanBody extends StatelessWidget {
                     dense: true,
                     leading: Icon(Icons.warning_amber_rounded, color: _priority(context, r.impact)),
                     title: Text(r.risk),
-                    subtitle: r.mitigation.isEmpty ? null : Text('Mitigation: ${r.mitigation}'),
+                    subtitle: r.likelihood.isEmpty && r.mitigation.isEmpty && r.owner.isEmpty
+                        ? null
+                        : Text([
+                            if (r.likelihood.isNotEmpty) 'Likelihood: ${r.likelihood}',
+                            if (r.mitigation.isNotEmpty) 'Mitigation: ${r.mitigation}',
+                            if (r.owner.isNotEmpty) 'Owner: ${r.owner}',
+                          ].join(' · ')),
                   ),
               ],
             ),
           ),
         ],
+        for (final (title, items) in [
+          (
+            'Team',
+            [
+              for (final t in plan.team)
+                [t.role, if (t.name.isNotEmpty) t.name, if (t.allocation.isNotEmpty) t.allocation].join(' — '),
+            ],
+          ),
+          ('Dependencies', plan.dependencies),
+          ('Assumptions', plan.assumptions),
+        ])
+          if (items.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            SectionCard(
+              title: title,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [for (final x in items) Text('• $x')],
+              ),
+            ),
+          ],
         if (plan.openQuestions.isNotEmpty) ...[
           const SizedBox(height: 12),
           SectionCard(
@@ -238,6 +334,16 @@ class _PlanBody extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [for (final q in plan.openQuestions) Text('• $q')],
+            ),
+          ),
+        ],
+        if (plan.nextSteps.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          SectionCard(
+            title: 'Next steps',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [for (final x in plan.nextSteps) Text('• $x')],
             ),
           ),
         ],

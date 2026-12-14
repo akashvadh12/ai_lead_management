@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeProjectPlan, parseEstimateHours } from './normalize.ts';
-import { GEMINI_PLAN_SCHEMA, buildPlanUserPrompt } from './prompt.ts';
+import { GEMINI_PLAN_SCHEMA, PLAN_SYSTEM_PROMPT, MAX_TRANSCRIPT_CHARS, buildPlanUserPrompt, buildTranscriptBlock } from './prompt.ts';
 import { renderAnalysisText, renderPlanHtml, renderPlanText } from './render.ts';
 import { planStats } from './types.ts';
 
@@ -103,4 +103,74 @@ test('renderers escape HTML and include tasks', () => {
   assert.match(text, /T1\.1/);
   const a = renderAnalysisText({ title: 'Kickoff', summary: 'Sum', actionItems: [{ task: 'Send quote', owner: 'Ravi' }] });
   assert.match(a, /Send quote — Ravi/);
+});
+
+const detailedOutput = {
+  ...aiOutput,
+  scope: { inScope: ['Patient booking app for Android and iOS', 'Admin panel for clinic staff'], outOfScope: ['Insurance billing (deferred by client)'] },
+  dependencies: ['Client provides doctor schedules before Design starts'],
+  nextSteps: ['Confirm the payment provider', 'Share brand assets'],
+};
+
+test('normalizeProjectPlan keeps the detailed scope, dependencies and next steps', () => {
+  const plan = normalizeProjectPlan(detailedOutput);
+  assert.deepEqual(plan.scope?.inScope, ['Patient booking app for Android and iOS', 'Admin panel for clinic staff']);
+  assert.deepEqual(plan.scope?.outOfScope, ['Insurance billing (deferred by client)']);
+  assert.deepEqual(plan.dependencies, ['Client provides doctor schedules before Design starts']);
+  assert.deepEqual(plan.nextSteps, ['Confirm the payment provider', 'Share brand assets']);
+  const again = normalizeProjectPlan(JSON.parse(JSON.stringify(plan)));
+  assert.deepEqual(again.scope, plan.scope, 'normalising a stored plan keeps the new fields');
+});
+
+test('normalizeProjectPlan leaves older short plans without the new fields', () => {
+  const plan = normalizeProjectPlan(aiOutput);
+  assert.equal('scope' in plan, false);
+  assert.equal('dependencies' in plan, false);
+  assert.equal('nextSteps' in plan, false);
+  const text = renderPlanText(plan);
+  assert.doesNotMatch(text, /In scope|Dependencies:|Next steps/);
+  assert.doesNotMatch(renderPlanHtml(plan), /In scope|Dependencies<|Next steps/);
+});
+
+test('plan renderers include the detailed sections', () => {
+  const plan = normalizeProjectPlan({
+    ...detailedOutput,
+    phases: [{ name: 'Discovery', milestones: [{ title: 'Sign-off', description: 'Client approves scope' }], tasks: [{ id: 'T1.1', title: 'Workshops', description: 'Run two workshops.', dependsOn: ['T0.1'] }] }],
+  });
+  const text = renderPlanText(plan);
+  for (const s of ['In scope:', 'Out of scope:', 'Dependencies:', 'Next steps:', 'Client approves scope', 'depends on T0.1', 'Run two workshops.']) {
+    assert.ok(text.includes(s), `text missing ${s}`);
+  }
+  const html = renderPlanHtml(plan);
+  for (const s of ['In scope', 'Out of scope', 'Dependencies', 'Next steps', 'Depends on: T0.1', 'Run two workshops.']) {
+    assert.ok(html.includes(s), `html missing ${s}`);
+  }
+});
+
+test('plan prompt includes meeting transcripts with a shared budget', () => {
+  const prompt = buildPlanUserPrompt({
+    project: { name: 'Hospital App' },
+    analyses: [{ title: 'Kickoff', analysis: { summary: 'Needs booking' } }],
+    transcripts: [{ title: 'Kickoff', transcript: '[00:01] Client: Patients must book by department and doctor.' }],
+    startDate: '2026-12-14',
+  });
+  assert.match(prompt, /MEETING TRANSCRIPTS/);
+  assert.match(prompt, /book by department and doctor/);
+  const long = buildTranscriptBlock([
+    { title: 'Short', transcript: 'a'.repeat(1000) },
+    { title: 'Long 1', transcript: 'b'.repeat(200_000) },
+    { title: 'Long 2', transcript: 'c'.repeat(200_000) },
+  ]);
+  assert.ok(long.includes('a'.repeat(1000)), 'short transcript kept whole');
+  assert.equal((long.match(/transcript truncated/g) ?? []).length, 2);
+  assert.ok(long.length < MAX_TRANSCRIPT_CHARS + 2000);
+  assert.equal(buildTranscriptBlock([]), '');
+  assert.equal(buildTranscriptBlock(undefined), '');
+});
+
+test('plan prompt and schema ask for a detailed plan', () => {
+  assert.match(PLAN_SYSTEM_PROMPT, /DETAILED/);
+  assert.match(PLAN_SYSTEM_PROMPT, /nextSteps/);
+  const props = (GEMINI_PLAN_SCHEMA as { properties: Record<string, unknown> }).properties;
+  for (const key of ['scope', 'dependencies', 'nextSteps']) assert.ok(key in props, key);
 });

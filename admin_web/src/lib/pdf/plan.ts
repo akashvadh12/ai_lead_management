@@ -27,6 +27,18 @@ export function buildPlanPdfSections(plan: ProjectPlanData, labels: PdfLabels, t
     { id: 'objectives', title: labels.objectives, text: bullets((plan.objectives ?? []).map((o, i) => tr(`obj.${i}`, o))) },
   ];
 
+  const scope = plan.scope;
+  if (scope && (scope.inScope?.length || scope.outOfScope?.length)) {
+    const lines: string[] = [];
+    if (scope.inScope?.length) {
+      lines.push(`${labels.inScope}:`, bullets(scope.inScope.map((x, i) => tr(`scope.in.${i}`, x))));
+    }
+    if (scope.outOfScope?.length) {
+      lines.push(`${labels.outOfScope}:`, bullets(scope.outOfScope.map((x, i) => tr(`scope.out.${i}`, x))));
+    }
+    sections.push({ id: 'scope', title: labels.scope, text: lines.join('\n') });
+  }
+
   (plan.phases ?? []).forEach((phase, pi) => {
     const lines: string[] = [];
     if (phase.description?.trim()) lines.push(tr(`ph.${pi}.d`, phase.description.trim()));
@@ -39,7 +51,8 @@ export function buildPlanPdfSections(plan: ProjectPlanData, labels: PdfLabels, t
     if (phase.milestones?.length) {
       lines.push(`${labels.milestones}:`);
       phase.milestones.forEach((m, mi) => {
-        lines.push(`• ${tr(`ph.${pi}.m.${mi}`, m.title)}${m.dueDate ? ` (${m.dueDate})` : ''}`);
+        const md = m.description?.trim() ? ` — ${tr(`ph.${pi}.m.${mi}.d`, m.description.trim())}` : '';
+        lines.push(`• ${tr(`ph.${pi}.m.${mi}`, m.title)}${m.dueDate ? ` (${m.dueDate})` : ''}${md}`);
       });
     }
     if (phase.tasks?.length) {
@@ -51,6 +64,7 @@ export function buildPlanPdfSections(plan: ProjectPlanData, labels: PdfLabels, t
           t.estimateHours != null ? `${t.estimateHours} ${labels.hours}` : '',
           t.priority ? `${enumLabel(t.priority, labels)} ${labels.priority}` : '',
           t.status ? enumLabel(t.status, labels) : '',
+          t.dependsOn?.length ? `${labels.dependencies}: ${t.dependsOn.join(', ')}` : '',
         ].filter(Boolean);
         const desc = t.description?.trim() ? ` — ${tr(`ph.${pi}.t.${ti}.d`, t.description.trim())}` : '';
         lines.push(`• ${t.id ? `${t.id} ` : ''}${tr(`ph.${pi}.t.${ti}`, t.title)}${desc}${meta.length ? ` [${meta.join(' · ')}]` : ''}`);
@@ -99,12 +113,19 @@ export function buildPlanPdfSections(plan: ProjectPlanData, labels: PdfLabels, t
             r.likelihood ? `${labels.likelihood}: ${enumLabel(r.likelihood, labels)}` : '',
           ].filter(Boolean);
           const mit = r.mitigation?.trim() ? ` — ${labels.mitigation}: ${tr(`risk.${i}.m`, r.mitigation.trim())}` : '';
-          return `${tr(`risk.${i}.r`, r.risk)}${meta.length ? ` [${meta.join(' · ')}]` : ''}${mit}`;
+          const own = r.owner?.trim() ? ` (${labels.owner}: ${r.owner.trim()})` : '';
+          return `${tr(`risk.${i}.r`, r.risk)}${meta.length ? ` [${meta.join(' · ')}]` : ''}${mit}${own}`;
         }),
       ),
     },
+    {
+      id: 'dependencies',
+      title: labels.dependencies,
+      text: bullets((plan.dependencies ?? []).map((x, i) => tr(`dep.${i}`, x))),
+    },
     { id: 'assumptions', title: labels.assumptions, text: bullets((plan.assumptions ?? []).map((x, i) => tr(`as.${i}`, x))) },
     { id: 'questions', title: labels.openQuestions, text: bullets((plan.openQuestions ?? []).map((x, i) => tr(`oq.${i}`, x))) },
+    { id: 'nextSteps', title: labels.nextSteps, text: bullets((plan.nextSteps ?? []).map((x, i) => tr(`ns.${i}`, x))) },
   );
   return sections.filter((s) => s.text.trim());
 }

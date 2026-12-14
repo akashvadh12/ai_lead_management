@@ -174,6 +174,23 @@ export function PlanView({
         </div>
       )}
 
+      {(data.scope?.inScope?.length || data.scope?.outOfScope?.length) ? (
+        <div className="grid gap-4 md:grid-cols-2">
+          {!!data.scope?.inScope?.length && (
+            <div>
+              <div className="mb-2 text-[12px] font-semibold text-[var(--text-muted)] uppercase">In scope</div>
+              <ul className="space-y-1 text-[13px]">{data.scope.inScope.map((x, i) => <li key={i}>• {x}</li>)}</ul>
+            </div>
+          )}
+          {!!data.scope?.outOfScope?.length && (
+            <div>
+              <div className="mb-2 text-[12px] font-semibold text-[var(--text-muted)] uppercase">Out of scope</div>
+              <ul className="space-y-1 text-[13px]">{data.scope.outOfScope.map((x, i) => <li key={i}>• {x}</li>)}</ul>
+            </div>
+          )}
+        </div>
+      ) : null}
+
       {data.phases.map((p, i) => (
         <div key={p.name + i} className="rounded-[20px] border border-[var(--border-subtle)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -205,6 +222,9 @@ export function PlanView({
                       <td className="py-2 pr-3">
                         <div className="font-medium">{t.title}</div>
                         {t.description && <div className="text-[12px] text-[var(--text-muted)]">{t.description}</div>}
+                        {!!t.dependsOn?.length && (
+                          <div className="text-[11px] text-[var(--text-muted)]">Depends on: {t.dependsOn.join(', ')}</div>
+                        )}
                       </td>
                       <td className="py-2 pr-3 text-[var(--text-muted)]">{t.owner || '—'}</td>
                       <td className="py-2 pr-3">{t.estimateHours ? `${t.estimateHours}h` : '—'}</td>
@@ -268,6 +288,12 @@ export function PlanView({
               ))}
             </div>
           )}
+          {!!data.dependencies?.length && (
+            <div>
+              <div className="mb-1 text-[12px] font-semibold text-[var(--text-muted)] uppercase">Dependencies</div>
+              <ul className="list-disc pl-4">{data.dependencies.map((x, i) => <li key={i}>{x}</li>)}</ul>
+            </div>
+          )}
           {data.assumptions.length > 0 && (
             <div>
               <div className="mb-1 text-[12px] font-semibold text-[var(--text-muted)] uppercase">Assumptions</div>
@@ -278,6 +304,12 @@ export function PlanView({
             <div>
               <div className="mb-1 text-[12px] font-semibold text-[var(--text-muted)] uppercase">Open questions</div>
               <ul className="list-disc pl-4">{data.openQuestions.map((x, i) => <li key={i}>{x}</li>)}</ul>
+            </div>
+          )}
+          {!!data.nextSteps?.length && (
+            <div>
+              <div className="mb-1 text-[12px] font-semibold text-[var(--text-muted)] uppercase">Next steps</div>
+              <ul className="list-disc pl-4">{data.nextSteps.map((x, i) => <li key={i}>{x}</li>)}</ul>
             </div>
           )}
         </div>

@@ -57,6 +57,9 @@ class PdfLabels {
     required this.endDate,
     required this.duration,
     required this.weeks,
+    required this.scope,
+    required this.inScope,
+    required this.outOfScope,
     required this.high,
     required this.medium,
     required this.low,
@@ -79,6 +82,7 @@ class PdfLabels {
   final String deadline, budget, none, version;
   final String plan, phases, tasks, milestones, assumptions, team, task, owner, dueDate, hours, status;
   final String impact, likelihood, mitigation, startDate, endDate, duration, weeks;
+  final String scope, inScope, outOfScope;
   final String high, medium, low, todo, inProgress, done, blocked, draft, finalLabel, sent;
   final String languageEnglish, languageHindi, languageHinglish;
 
@@ -167,6 +171,9 @@ class PdfLabels {
     endDate: 'End',
     duration: 'Duration',
     weeks: 'weeks',
+    scope: 'Scope',
+    inScope: 'In scope',
+    outOfScope: 'Out of scope',
     high: 'High',
     medium: 'Medium',
     low: 'Low',
@@ -233,6 +240,9 @@ class PdfLabels {
     endDate: 'समाप्ति',
     duration: 'अवधि',
     weeks: 'सप्ताह',
+    scope: 'दायरा',
+    inScope: 'दायरे में',
+    outOfScope: 'दायरे से बाहर',
     high: 'उच्च',
     medium: 'मध्यम',
     low: 'निम्न',
@@ -299,6 +309,9 @@ class PdfLabels {
     endDate: 'Samapti',
     duration: 'Avadhi',
     weeks: 'hafte',
+    scope: 'Scope',
+    inScope: 'Scope mein',
+    outOfScope: 'Scope se bahar',
     high: 'Zyada',
     medium: 'Madhyam',
     low: 'Kam',

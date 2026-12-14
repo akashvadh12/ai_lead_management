@@ -56,6 +56,11 @@ export interface PlanTimeline {
   notes?: string;
 }
 
+export interface PlanScope {
+  inScope: string[];
+  outOfScope: string[];
+}
+
 export interface PlanTeamRole {
   role: string;
   name?: string;
@@ -66,6 +71,8 @@ export interface ProjectPlanData {
   title: string;
   summary: string;
   objectives: string[];
+  /** Features and work included / explicitly excluded. Missing on plans generated before Dec 2026. */
+  scope?: PlanScope;
   phases: PlanPhase[];
   deliverables: PlanDeliverable[];
   timeline: PlanTimeline;
@@ -73,6 +80,10 @@ export interface ProjectPlanData {
   team: PlanTeamRole[];
   assumptions: string[];
   openQuestions: string[];
+  /** Cross-task, client-input or third-party dependencies. Missing on older plans. */
+  dependencies?: string[];
+  /** Immediate next actions after the plan. Missing on older plans. */
+  nextSteps?: string[];
   /** Language the free text is written in. Missing means English. */
   language?: 'en' | 'hi' | 'hinglish';
 }
