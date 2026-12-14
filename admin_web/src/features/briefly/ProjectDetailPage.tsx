@@ -500,7 +500,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           {project && (
             <EditPdfButton
               orgId={activeOrgId}
-              label="Edit project PDF"
+              label="Project PDF"
+              scope={{ kind: 'project', id: project.id }}
               disabled={analysed === 0}
               disabledReason="Analyse at least one session first"
               open={(audience, language) => openProjectPdfDocument({ orgId: activeOrgId, project, sessions, audience, language })}

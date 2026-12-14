@@ -20,8 +20,12 @@ import 'meeting_export.dart';
 /// written in the chosen language: headings and labels from a fixed table, the
 /// summary and insights translated by the server.
 class MeetingExportScreen extends StatefulWidget {
-  const MeetingExportScreen({super.key, required this.meeting});
+  const MeetingExportScreen({super.key, required this.meeting, this.initialVersion = ExportVersion.client, this.initialLanguage});
   final Meeting meeting;
+
+  /// Version selected when the screen opens (the PDF chooser's "Full PDF" opens the team version, which has every section).
+  final ExportVersion initialVersion;
+  final MeetingLanguage? initialLanguage;
 
   @override
   State<MeetingExportScreen> createState() => _MeetingExportScreenState();
@@ -29,8 +33,9 @@ class MeetingExportScreen extends StatefulWidget {
 
 class _MeetingExportScreenState extends State<MeetingExportScreen> {
   late final List<MeetingLanguage> _languages = exportLanguages(widget.meeting);
-  MeetingLanguage _language = MeetingLanguage.english;
-  ExportVersion _version = ExportVersion.client;
+  late MeetingLanguage _language =
+      widget.initialLanguage != null && _languages.contains(widget.initialLanguage) ? widget.initialLanguage! : MeetingLanguage.english;
+  late ExportVersion _version = widget.initialVersion;
   List<ExportSection> _sections = [];
   final _controllers = <String, TextEditingController>{};
   PdfTranslator? _translator;

@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckCircle2, Flag, Loader2, Printer, Send } from 'lucide-react';
+import { CheckCircle2, Flag, Send } from 'lucide-react';
 import { useState } from 'react';
 
 import { StatusDot, formatDate } from '@/components/briefly/ui';
@@ -44,10 +44,10 @@ export function PlanView({
   const [pdfBusy, setPdfBusy] = useState(false);
   const s = planStats(data);
 
-  async function exportPdf() {
+  async function exportPdf(language: DocLanguage) {
     setPdfBusy(true);
     try {
-      await printPlanPdf({ language: pdfLang, plan, projectName });
+      await printPlanPdf({ language, plan, projectName });
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not prepare the PDF.', 'error');
     } finally {
@@ -86,11 +86,10 @@ export function PlanView({
               </option>
             ))}
           </Select>
-          <Button size="sm" variant="outline" onClick={() => void exportPdf()} disabled={pdfBusy} title="Print or save PDF in the selected language">
-            {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} PDF
-          </Button>
           <EditPdfButton
             orgId={plan.organizationId}
+            full={{ run: exportPdf, busy: pdfBusy }}
+            scope={{ kind: 'plan', id: plan.id }}
             defaultLanguage={pdfLang}
             open={(audience, language) => openPlanPdfDocument({ orgId: plan.organizationId, plan, projectName, audience, language })}
           />
