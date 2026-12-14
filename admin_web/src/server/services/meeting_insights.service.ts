@@ -219,7 +219,9 @@ export async function generateMeetingInsightsForMeeting(
     qaShareToken: prev.qaShareToken,
   });
 
-  await saveAnalysisJson(row.id, { ...row.analysis, insights });
+  // Re-read: client ask cards may have been saved while the AI was working.
+  const latest = await loadLatestAnalysisRow(meetingId);
+  await saveAnalysisJson(row.id, { ...(latest?.id === row.id ? latest.analysis : row.analysis), insights });
   void publishRealtimeSignal({
     organizationId,
     channels: ['meetings', 'analyses'],

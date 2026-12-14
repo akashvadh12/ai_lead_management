@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -82,9 +82,12 @@ export function MeetingInsightsPanel({
   const [newQuestion, setNewQuestion] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  // A background refresh must not throw away edits that are not saved yet.
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   useEffect(() => {
+    if (dirtyRef.current) return;
     setData(hydrateInsights(analysis?.insights));
-    setDirty(false);
   }, [analysis?.insights]);
 
   if (!analysis) return null;

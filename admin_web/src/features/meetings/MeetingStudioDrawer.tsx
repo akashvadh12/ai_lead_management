@@ -646,6 +646,7 @@ export function MeetingStudioDrawer({
                   <AnalysisDetailSections analysis={analysis} />
 
                   <MeetingInsightsPanel
+                    key={activeMeeting.id}
                     orgId={activeMeeting.organizationId}
                     meetingId={activeMeeting.id}
                     analysis={analysis}
