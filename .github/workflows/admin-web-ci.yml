@@ -1,0 +1,32 @@
+name: admin_web CI
+
+# Vercel Git integration builds + deploys main. This gates it with checks.
+on:
+  push:
+    branches: [main]
+    paths: ['admin_web/**', '.github/workflows/admin-web-ci.yml']
+  pull_request:
+    branches: [main]
+    paths: ['admin_web/**', '.github/workflows/admin-web-ci.yml']
+
+concurrency:
+  group: admin-web-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin_web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: admin_web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
