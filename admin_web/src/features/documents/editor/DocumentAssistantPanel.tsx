@@ -1,20 +1,24 @@
 'use client';
 
-import { Bot, Check, FileText, LoaderCircle, MessageCircle, Sparkles, X } from 'lucide-react';
+import { Bot, Check, FileText, LoaderCircle, MessageCircle, Sparkles, Undo2, Wand2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { PromptInput } from '@/components/ui/ai-chat-input';
 import StreamingText from '@/components/ui/streaming-text';
 import { apiRequest } from '@/lib/api/client';
+import type { AiEditResult, AiOp } from '@/lib/pdfdoc/ai-edit';
 import { newId, type EditorAction } from '@/lib/pdfdoc/editor/state';
 import type { SaveSnapshot } from '@/lib/pdfdoc/editor/autosave';
 import type { PageDoc, TextBlock } from '@/lib/pdfdoc/types';
 import { cn } from '@/lib/utils';
 
 type Proposal = { elementId: string; replacement: string; rationale: string };
-type Turn = { id: string; role: 'user' | 'assistant'; text: string; edits?: Proposal[]; followUps?: string[] };
+type Turn = { id: string; role: 'user' | 'assistant'; text: string; edits?: Proposal[]; followUps?: string[]; result?: Pick<AiEditResult, 'applied' | 'skipped' | 'changed'> };
+type Mode = 'edit' | 'ask';
+
+const EDIT_STARTERS = ['Make this document more concise', 'Translate everything to Hindi', 'Make the headings dark green and bigger', 'Add a pricing table on a new last page'];
 
 export function DocumentAssistantPanel({
-  doc, orgId, docId, save, readOnly, dispatch, onClose,
+  doc, orgId, docId, save, readOnly, dispatch, selection, pageNumber, onApplyAi, canUndo, onClose,
 }: {
   doc: PageDoc;
   orgId?: string;
@@ -22,8 +26,14 @@ export function DocumentAssistantPanel({
   save: SaveSnapshot;
   readOnly: boolean;
   dispatch: (action: EditorAction) => void;
+  selection: string[];
+  pageNumber: number;
+  /** Applies AI edit operations to the open document as one undo step. */
+  onApplyAi: (ops: AiOp[]) => Promise<AiEditResult>;
+  canUndo: boolean;
   onClose: () => void;
 }) {
+  const [mode, setMode] = useState<Mode>('edit');
   const [turns, setTurns] = useState<Turn[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +47,28 @@ export function DocumentAssistantPanel({
   )));
   const savedAfterApply = Boolean(pendingMemory && appliedTextStillPresent && save.status === 'saved' && save.revision > pendingMemory.baseRevision);
 
+  /** Edit mode: the AI plans operations, the editor applies them at once (Undo reverts the whole command). */
+  const sendEdit = async (message: string) => {
+    if (!orgId) {
+      setError('Choose an organisation to use the PDF assistant.');
+      return;
+    }
+    setError(null);
+    setTurns((current) => [...current, { id: newId('chat'), role: 'user', text: message }]);
+    setSending(true);
+    try {
+      const { data } = await apiRequest<{ summary: string; ops: AiOp[] }>(`${base}/assistant/edit`, { method: 'POST', json: { message, selection, page: pageNumber } });
+      const result = data.ops.length ? await onApplyAi(data.ops) : { applied: [], skipped: [], changed: false };
+      setTurns((current) => [...current, { id: newId('chat'), role: 'assistant', text: data.summary, result }]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The assistant could not edit the PDF.');
+    } finally {
+      setSending(false);
+    }
+  };
+
   const sendMessage = async (message: string) => {
+    if (mode === 'edit') return sendEdit(message);
     if (!orgId) {
       setError('Choose an organisation to use the PDF assistant.');
       return;
@@ -113,7 +144,12 @@ export function DocumentAssistantPanel({
         <span className="flex size-7 items-center justify-center rounded-lg bg-[#2563eb]/10 text-[#2563eb]"><Sparkles className="size-4" /></span>
         <div className="min-w-0 flex-1">
           <h2 className="text-[13px] font-semibold">PDF assistant</h2>
-          <p className="text-[10px] text-[var(--text-muted)]">Project context · edits need your approval</p>
+          <p className="text-[10px] text-[var(--text-muted)]">{mode === 'edit' ? 'Tell me what to change · one tap to undo' : 'Project context · edits need your approval'}</p>
+        </div>
+        <div role="tablist" aria-label="Assistant mode" className="flex rounded-lg bg-[var(--bg-elevated)] p-0.5 text-[10px] font-medium">
+          {(['edit', 'ask'] as const).map((m) => (
+            <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={cn('rounded-md px-2 py-1 capitalize', mode === m ? 'bg-[var(--bg-card)] text-[#2563eb] shadow-sm' : 'text-[var(--text-muted)]')}>{m}</button>
+          ))}
         </div>
         <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]" aria-label="Close assistant"><X className="size-4" /></button>
       </header>
@@ -123,9 +159,9 @@ export function DocumentAssistantPanel({
           <div className="pt-5">
             <div className="mb-3 flex size-9 items-center justify-center rounded-xl bg-[#2563eb]/10 text-[#2563eb]"><Bot className="size-5" /></div>
             <h3 className="text-[13px] font-semibold">What would you like to change?</h3>
-            <p className="mt-1 text-[11px] leading-5 text-[var(--text-muted)]">I can review this PDF and suggest focused text edits. You stay in control: apply each edit, let it save, then choose whether to add it to project memory.</p>
+            <p className="mt-1 text-[11px] leading-5 text-[var(--text-muted)]">{mode === 'edit' ? 'Describe a change in your own words: text, layout, colors, tables, pages. I apply it right away; Undo reverts it. Locked elements are never touched.' : 'I can review this PDF and suggest focused text edits. You stay in control: apply each edit, let it save, then choose whether to add it to project memory.'}</p>
             <div className="mt-4 space-y-2">
-              {['Make the summary more concise', 'Improve the tone for a client', 'Check this document for unclear wording'].map((prompt) => (
+              {(mode === 'edit' ? EDIT_STARTERS : ['Make the summary more concise', 'Improve the tone for a client', 'Check this document for unclear wording']).map((prompt) => (
                 <button key={prompt} type="button" disabled={readOnly || sending || Boolean(pendingMemory)} onClick={() => void sendMessage(prompt)} className="flex w-full items-center gap-2 rounded-xl border border-[var(--border-subtle)] p-2.5 text-left text-[11px] transition hover:bg-[var(--bg-elevated)] disabled:opacity-50"><MessageCircle className="size-3.5 shrink-0 text-[#2563eb]" />{prompt}</button>
               ))}
             </div>
@@ -138,6 +174,15 @@ export function DocumentAssistantPanel({
                 <div className={cn('text-[12px] leading-[1.65]', turn.role === 'user' ? 'rounded-xl bg-[var(--bg-elevated)] px-3 py-2 text-[var(--text-primary)]' : 'text-[var(--text-primary)]')}>
                   {turn.role === 'assistant' ? <StreamingText text={turn.text} /> : turn.text}
                 </div>
+                {turn.result && (
+                  <div className="mt-2 rounded-xl border border-[#2563eb]/20 bg-[#2563eb]/[0.035] p-2.5">
+                    <div className="flex items-center gap-1.5 text-[10px] font-medium text-[#2563eb]"><Wand2 className="size-3" /> {turn.result.changed ? `${turn.result.applied.length} change${turn.result.applied.length === 1 ? '' : 's'} applied` : 'Nothing changed'}</div>
+                    {turn.result.skipped.length > 0 && <p className="mt-1 text-[10px] leading-4 text-[var(--text-muted)]">Skipped: {turn.result.skipped.join('; ')}</p>}
+                    {turn.result.changed && turn.id === turns[turns.length - 1]?.id && (
+                      <button type="button" disabled={!canUndo} onClick={() => dispatch({ type: 'undo' })} className="mt-2 inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 text-[10px] font-medium hover:bg-[var(--bg-elevated)] disabled:opacity-40"><Undo2 className="size-3" /> Undo</button>
+                    )}
+                  </div>
+                )}
                 {turn.edits?.map((edit) => {
                   const current = doc.pages.flatMap((page) => page.elements).find((element) => element.id === edit.elementId);
                   const locked = !current || current.type !== 'text' || current.locked;
@@ -156,7 +201,7 @@ export function DocumentAssistantPanel({
                 {!!turn.followUps?.length && turn.followUps.map((followUp) => <button key={followUp} type="button" disabled={sending || readOnly || Boolean(pendingMemory)} onClick={() => void sendMessage(followUp)} className="mr-1 mt-2 rounded-full border border-[var(--border-subtle)] px-2 py-1 text-left text-[10px] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] disabled:opacity-50">{followUp}</button>)}
               </article>
             ))}
-            {sending && <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]"><LoaderCircle className="size-3.5 animate-spin" /> Checking document and project context…</div>}
+            {sending && <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]"><LoaderCircle className="size-3.5 animate-spin" /> {mode === 'edit' ? 'Editing your PDF…' : 'Checking document and project context…'}</div>}
           </div>
         )}
 
@@ -173,8 +218,8 @@ export function DocumentAssistantPanel({
         {error && <p role="alert" className="mt-3 rounded-lg bg-red-500/10 p-2 text-[11px] text-red-700 dark:text-red-300">{error}</p>}
       </div>
       <footer className="shrink-0 border-t border-[var(--border-subtle)] p-2.5">
-        {readOnly ? <p className="px-1 py-2 text-center text-[11px] text-[var(--text-muted)]">View only · editing is disabled</p> : <PromptInput onSubmit={sendMessage} disabled={sending || !orgId || Boolean(pendingMemory)} />}
-        <p className="mt-1.5 text-center text-[9px] leading-4 text-[var(--text-muted)]">Assistant suggestions can be wrong. Review before applying.</p>
+        {readOnly ? <p className="px-1 py-2 text-center text-[11px] text-[var(--text-muted)]">View only · editing is disabled</p> : <PromptInput onSubmit={sendMessage} disabled={sending || !orgId || (mode === 'ask' && Boolean(pendingMemory))} />}
+        <p className="mt-1.5 text-center text-[9px] leading-4 text-[var(--text-muted)]">AI can make mistakes. Check the result; Undo is always available.</p>
       </footer>
     </section>
   );

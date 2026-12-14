@@ -26,8 +26,8 @@ class EditPdfButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IconButton(
-        tooltip: onFull != null ? 'PDF' : (canEdit ? 'Edit PDF' : 'Saved PDF'),
-        icon: Icon(onFull != null ? Icons.picture_as_pdf_outlined : Icons.edit_document),
+        tooltip: onFull != null ? 'PDF / Edit PDF' : (canEdit ? 'Edit PDF' : 'Saved PDF'),
+        icon: const Icon(Icons.edit_document),
         onPressed: orgId.isEmpty && onFull == null
             ? null
             : () => showEditPdfSheet(context, orgId: orgId, scope: scope, canEdit: canEdit, canView: canView, onFull: onFull),

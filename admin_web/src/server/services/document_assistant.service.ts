@@ -13,6 +13,7 @@ import { ApiError } from '../http/errors.ts';
 import { startAiTrace } from '../ai/langchain/langfuse.ts';
 import { invokeLangChainJson } from '../ai/langchain/model-runner.ts';
 import { resolveServerAiConfigForUser } from './ai.service.ts';
+import { aiOpSchema, describeDocForAi } from '../../lib/pdfdoc/ai-edit.ts';
 import { documentStoreKind, getDocument } from './pdf_document.service.ts';
 
 const chatInputSchema = z.object({ message: z.string().trim().min(1).max(4000) });
@@ -239,6 +240,57 @@ export async function saveDocumentEditToMemory(ctx: AuthContext, orgId: string, 
     };
     await writeMemory(orgId, projectId, ctx.uid, next);
     return { saved: true, summary: next.summary, entries: next.entries.slice(-6) };
+  } finally {
+    await trace.flush();
+  }
+}
+
+const editInputSchema = z.object({
+  message: z.string().trim().min(1).max(4000),
+  /** Element ids the user has selected and the page they are looking at (1-based), for "this" / "here". */
+  selection: z.array(z.string().max(120)).max(50).optional(),
+  page: z.number().int().min(1).max(200).optional(),
+});
+const EditPlanSchema = z.object({
+  summary: z.string().min(1).max(600),
+  ops: z.array(aiOpSchema).max(60),
+});
+
+const EDIT_SYSTEM = `You edit a PDF document for the user. Turn their command into a list of operations; the editor applies them and the user can undo.
+Rules:
+- Use ONLY element ids and page numbers that appear in the DOCUMENT. Never touch LOCKED elements.
+- Coordinates and sizes are millimetres from the page top-left. Pages are A4 (210x297). Keep content inside the margins and avoid overlapping elements.
+- set_text replaces ALL text of one text element: send the full new text (one block per line; "# " heading, "- " bullet, "1. " numbered). Keep facts, names, numbers and dates unless told to change them. Write in the document language unless told otherwise.
+- Prefer the smallest set of ops. To change a whole document (translate, shorten, change tone), emit one set_text per affected text element; leave tables as set_table only when their text must change.
+- Colours must be #RRGGBB. Page numbers in ops are 1-based and refer to the document AFTER the earlier ops ran (add_page after: page=N inserts a page after page N, then new content goes on page N+1).
+- New content goes in add_text / add_table / add_shape with explicit x, y, w. Put new sections below existing content on the same page or on a new page.
+- If the command is unclear or impossible, return no ops and explain in summary.
+- summary: one or two plain sentences saying what you changed.`;
+
+/** Turns a plain-language command into editor operations (nothing is saved here; the editor applies them as one undo step). */
+export async function planDocumentEdit(ctx: AuthContext, orgId: string, documentId: string, raw: unknown) {
+  await requireOrgPermission(ctx, orgId, 'documents.edit');
+  const { message, selection, page } = editInputSchema.parse(raw);
+  const record = await getDocument(ctx, orgId, documentId);
+  const projectId = await resolveProjectId(orgId, record);
+  const memory = projectId ? await loadMemory(orgId, projectId) : EMPTY_MEMORY;
+  const projectContext = await loadProjectContext(orgId, projectId);
+  const cfg = await resolveServerAiConfigForUser(ctx.uid);
+  const trace = startAiTrace({ name: 'pdf.document.ai_edit', entityId: projectId ?? documentId, pipeline: 'document_chat', metadata: { orgId, documentId, projectId } });
+  try {
+    const { data } = await invokeLangChainJson({
+      keys: cfg.geminiKeys ?? [],
+      model: cfg.analysisModel,
+      temperature: 0.2,
+      maxOutputTokens: 8192,
+      trace,
+      traceName: 'pdf.assistant.edit_plan',
+      system: EDIT_SYSTEM,
+      prompt: `COMMAND:\n${message}\n\nUSER IS LOOKING AT: page ${page ?? 1}${selection?.length ? `; selected elements: ${selection.join(', ')}` : ''}\n\n${describeDocForAi(record.doc)}\n\nPROJECT CONTEXT:\n${projectContext}\n\nPROJECT MEMORY:\n${memory.summary || 'None.'}`,
+      schema: EditPlanSchema,
+    });
+    trace.score({ name: 'ai_edit_op_count', value: data.ops.length });
+    return data;
   } finally {
     await trace.flush();
   }
