@@ -104,8 +104,9 @@ function launch(state: PlanJobState): Promise<PlanJobState> {
           system: PLAN_SYSTEM_PROMPT,
           prompt: buildSectionPrompt(id, basePrompt, partial),
           responseSchema: sectionSchema(id),
-          thinkingLevel: 'low',
-          maxOutputTokens: Math.min(65_536, Math.round(32_768 * factor)),
+          // Detailed sections (described phases and tasks) need more reasoning and output room than before.
+          thinkingLevel: 'medium',
+          maxOutputTokens: Math.min(65_536, Math.round(49_152 * factor)),
           attemptTimeoutMs: SECTION_TIMEOUT_MS,
         });
         return { data: res.data, model: res.model };

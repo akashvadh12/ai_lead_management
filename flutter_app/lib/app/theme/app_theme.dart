@@ -1,13 +1,16 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
+import 'app_page_transitions.dart';
 import 'app_palette.dart';
 import 'app_tokens.dart';
 
 /// Material 3 light and dark themes for the app.
 ///
-/// Uses the original brand colours from [AppPalette] (violet primary, magenta
-/// accent, lavender tints, gold highlights) with the new structure: a fixed
-/// type scale, 50dp buttons, outlined inputs and 1px hairline card borders.
+/// Colours, type and component styling follow the web app's design tokens
+/// (admin_web/src/app/globals.css and components/ui): warm neutral surfaces,
+/// ink primary buttons, blue accent for links / focus / progress, Fraunces
+/// type, 12px buttons and inputs, 16px bordered cards with no shadow.
 /// All components share the radius scale in [AppRadius].
 class AppTheme {
   const AppTheme._();
@@ -19,73 +22,77 @@ class AppTheme {
   static ThemeData light() => _build(_lightScheme());
   static ThemeData dark() => _build(_darkScheme());
 
+  /// Light scheme from the web :root tokens. primary is the web "brand" ink
+  /// (#0B0F19, filled buttons, selected states); secondary is the web accent
+  /// blue (#2563EB, links, focus rings, progress).
   static ColorScheme _lightScheme() {
     final base = ColorScheme.fromSeed(seedColor: AppPalette.brand);
     return base.copyWith(
-      primary: AppPalette.brand,
-      onPrimary: Colors.white,
-      primaryContainer: const Color(0xFFEEE6FD), // #CAAFE5 tint
-      onPrimaryContainer: const Color(0xFF2A0F6B),
-      secondary: AppPalette.accent,
+      primary: const Color(0xFF0B0F19), // --brand
+      onPrimary: const Color(0xFFF5F3EF), // --bg-card
+      primaryContainer: AppPalette.lavender, // --lavender
+      onPrimaryContainer: AppPalette.accent, // badge brand text #1D4ED8
+      secondary: AppPalette.brand, // --accent
       onSecondary: Colors.white,
-      secondaryContainer: const Color(0xFFF9E3F5),
-      onSecondaryContainer: const Color(0xFF5E0F52),
-      tertiary: const Color(0xFF8A6420), // gold, darkened for text
+      secondaryContainer: const Color(0xFFEFF6FF), // badge brand bg
+      onSecondaryContainer: AppPalette.accent,
+      tertiary: const Color(0xFFB45309), // --gold, darkened for text
       onTertiary: Colors.white,
-      tertiaryContainer: const Color(0xFFF7ECD6),
-      onTertiaryContainer: const Color(0xFF5C4313),
-      error: AppPalette.red,
+      tertiaryContainer: const Color(0xFFF7ECD6), // badge warning bg
+      onTertiaryContainer: const Color(0xFF705014),
+      error: AppPalette.coral, // --coral
       onError: Colors.white,
-      errorContainer: const Color(0xFFFDE3E8),
-      onErrorContainer: const Color(0xFF6E1228),
-      surface: AppPalette.background,
-      onSurface: const Color(0xFF0B0F19),
-      onSurfaceVariant: AppPalette.mutedText,
-      surfaceContainerLowest: Colors.white,
-      surfaceContainerLow: Colors.white,
-      surfaceContainer: const Color(0xFFF4F1FA),
-      surfaceContainerHigh: const Color(0xFFECE8F6),
-      surfaceContainerHighest: const Color(0xFFE4DFF1),
-      outline: AppPalette.muted,
-      outlineVariant: const Color(0xFFE7E4EF),
-      inverseSurface: const Color(0xFF241A3A),
-      onInverseSurface: const Color(0xFFF4F0FB),
-      inversePrimary: AppPalette.lavender,
+      errorContainer: const Color(0xFFFDE3E8), // badge danger bg
+      onErrorContainer: const Color(0xFF8D142F),
+      surface: const Color(0xFFF5F3EF), // --bg-surface
+      onSurface: const Color(0xFF0B0F19), // --text-primary
+      onSurfaceVariant: AppPalette.mutedText, // --text-muted
+      surfaceContainerLowest: const Color(0xFFF5F3EF),
+      surfaceContainerLow: const Color(0xFFF5F3EF), // --bg-card
+      surfaceContainer: const Color(0xFFE9E6DF), // --bg-elevated
+      surfaceContainerHigh: const Color(0xFFDFDCD5), // --bg-muted
+      surfaceContainerHighest: const Color(0xFFD6D2CA),
+      outline: const Color(0xFFC8C3B9), // --border-strong
+      outlineVariant: const Color(0xFFDFDCD5), // --border-subtle
+      inverseSurface: const Color(0xFF0B0F19),
+      onInverseSurface: const Color(0xFFF5F3EF),
+      inversePrimary: const Color(0xFF93C5FD),
       surfaceTint: Colors.transparent,
     );
   }
 
+  /// Dark scheme from the web .dark tokens.
   static ColorScheme _darkScheme() {
     final base = ColorScheme.fromSeed(seedColor: AppPalette.brand, brightness: Brightness.dark);
     return base.copyWith(
-      primary: AppPalette.lavender,
-      onPrimary: const Color(0xFF2A0F6B),
-      primaryContainer: AppPalette.brand,
-      onPrimaryContainer: const Color(0xFFF1EAFE),
-      secondary: const Color(0xFFF0A0E3), // magenta lifted for dark
-      onSecondary: const Color(0xFF4D0F43),
-      secondaryContainer: const Color(0xFF5E1A52),
-      onSecondaryContainer: const Color(0xFFFBE1F6),
-      tertiary: AppPalette.gold,
+      primary: const Color(0xFFF9FAFB), // --brand
+      onPrimary: const Color(0xFF18181C), // --bg-card
+      primaryContainer: const Color(0xFF1E3A8A), // --lavender
+      onPrimaryContainer: const Color(0xFFBFDBFE), // badge brand text
+      secondary: AppPalette.blue, // --accent
+      onSecondary: Colors.white,
+      secondaryContainer: const Color(0xFF172554), // badge brand bg
+      onSecondaryContainer: const Color(0xFFBFDBFE),
+      tertiary: const Color(0xFFFBBF24), // --gold
       onTertiary: const Color(0xFF3B2A08),
-      tertiaryContainer: const Color(0xFF4A3814),
-      onTertiaryContainer: const Color(0xFFF6E3BC),
-      error: const Color(0xFFF58A9E),
-      onError: const Color(0xFF4D0B1B),
-      errorContainer: const Color(0xFF5A1A2B),
-      onErrorContainer: const Color(0xFFFDD9E2),
-      surface: AppPalette.night,
-      onSurface: const Color(0xFFF9FAFB),
-      onSurfaceVariant: AppPalette.mutedTextDark,
-      surfaceContainerLowest: const Color(0xFF0A0712),
-      surfaceContainerLow: const Color(0xFF181226),
-      surfaceContainer: const Color(0xFF1E1730),
-      surfaceContainerHigh: const Color(0xFF261E3B),
-      surfaceContainerHighest: const Color(0xFF2F2646),
-      outline: const Color(0xFF6A5F8C),
-      outlineVariant: const Color(0xFF2E2547),
-      inverseSurface: const Color(0xFFEEEAF7),
-      onInverseSurface: const Color(0xFF181226),
+      tertiaryContainer: const Color(0xFF3D2E12), // badge warning bg
+      onTertiaryContainer: const Color(0xFFF0CD83),
+      error: const Color(0xFFF87171), // --coral
+      onError: const Color(0xFF450A0A),
+      errorContainer: const Color(0xFF4F1625), // badge danger bg
+      onErrorContainer: const Color(0xFFF89DAD),
+      surface: const Color(0xFF18181C), // --bg-surface
+      onSurface: const Color(0xFFF9FAFB), // --text-primary
+      onSurfaceVariant: AppPalette.mutedTextDark, // --text-muted
+      surfaceContainerLowest: AppPalette.night,
+      surfaceContainerLow: const Color(0xFF18181C), // --bg-card
+      surfaceContainer: const Color(0xFF222228), // --bg-elevated
+      surfaceContainerHigh: const Color(0xFF2C2C33), // --bg-muted
+      surfaceContainerHighest: const Color(0xFF36363E),
+      outline: const Color(0xFF41414A), // --border-strong
+      outlineVariant: const Color(0xFF2C2C33), // --border-subtle
+      inverseSurface: const Color(0xFFF9FAFB),
+      onInverseSurface: const Color(0xFF18181C),
       inversePrimary: AppPalette.brand,
       surfaceTint: Colors.transparent,
     );
@@ -146,14 +153,22 @@ class AppTheme {
     final text = _text(baseText, scheme);
     const sm = AppRadius.smAll;
     const md = AppRadius.mdAll;
-    const lg = AppRadius.lgAll;
-    // One colour for the page, the app bar and the system bars.
-    final page = isDark ? scheme.surface : const Color(0xFFEDEDF5);
-    final card = isDark ? scheme.surfaceContainerLow : Colors.white;
-    final inputFill = isDark ? scheme.surfaceContainer : Colors.white;
+    // One colour for the page, the app bar and the system bars (web --bg-ground).
+    final page = isDark ? AppPalette.night : AppPalette.background;
+    final card = scheme.surfaceContainerLow; // web --bg-card
+    final inputFill = card; // web inputs sit on --bg-card
     const buttonSize = Size(64, AppSizes.buttonHeight);
     const buttonPadding = EdgeInsets.symmetric(horizontal: 20);
-    final buttonText = text.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w600);
+    // Web buttons: text-sm font-medium.
+    final buttonText = text.labelLarge?.copyWith(
+      fontSize: 14.5,
+      fontWeight: FontWeight.w500,
+      fontVariations: const <FontVariation>[
+        FontVariation.weight(500),
+        FontVariation.opticalSize(14.5),
+        FontVariation('SOFT', 20),
+      ],
+    );
 
     OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
       borderRadius: sm,
@@ -172,6 +187,17 @@ class AppTheme {
       splashFactory: InkRipple.splashFactory,
       visualDensity: VisualDensity.standard,
       materialTapTargetSize: MaterialTapTargetSize.padded,
+      // Short fade + slide on Android; native swipe-back transition on iOS / macOS.
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: <TargetPlatform, PageTransitionsBuilder>{
+          TargetPlatform.android: AppPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: AppPageTransitionsBuilder(),
+          TargetPlatform.linux: AppPageTransitionsBuilder(),
+          TargetPlatform.windows: AppPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        },
+      ),
       dividerTheme: DividerThemeData(color: scheme.outlineVariant, thickness: 1, space: 1),
       appBarTheme: AppBarTheme(
         centerTitle: false,
@@ -207,7 +233,7 @@ class AppTheme {
         border: border(scheme.outline),
         enabledBorder: border(scheme.outline),
         disabledBorder: border(scheme.outlineVariant),
-        focusedBorder: border(scheme.primary, 1.6),
+        focusedBorder: border(scheme.secondary, 1.6),
         errorBorder: border(scheme.error),
         focusedErrorBorder: border(scheme.error, 1.6),
         labelStyle: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
@@ -216,7 +242,7 @@ class AppTheme {
             color: s.contains(WidgetState.error)
                 ? scheme.error
                 : s.contains(WidgetState.focused)
-                ? scheme.primary
+                ? scheme.secondary
                 : scheme.onSurfaceVariant,
             fontWeight: FontWeight.w500,
           ),
@@ -230,9 +256,9 @@ class AppTheme {
         alignLabelWithHint: true,
       ),
       textSelectionTheme: TextSelectionThemeData(
-        cursorColor: scheme.primary,
-        selectionHandleColor: scheme.primary,
-        selectionColor: scheme.primary.withValues(alpha: 0.25),
+        cursorColor: scheme.secondary,
+        selectionHandleColor: scheme.secondary,
+        selectionColor: scheme.secondary.withValues(alpha: 0.25),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -272,7 +298,7 @@ class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: scheme.primary,
+          foregroundColor: scheme.secondary, // web links: --accent
           minimumSize: const Size(48, 44),
           padding: const EdgeInsets.symmetric(horizontal: 12),
           shape: const RoundedRectangleBorder(borderRadius: sm),
@@ -303,7 +329,7 @@ class AppTheme {
         side: BorderSide(color: scheme.outline),
         labelStyle: text.labelMedium?.copyWith(color: scheme.onSurface),
         secondaryLabelStyle: text.labelMedium?.copyWith(color: scheme.onPrimaryContainer),
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(AppRadius.xs + 2))),
+        shape: const StadiumBorder(), // web pills / badges are rounded-full
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         showCheckmark: false,
       ),
@@ -363,7 +389,7 @@ class AppTheme {
         backgroundColor: card,
         surfaceTintColor: Colors.transparent,
         elevation: 4,
-        shape: const RoundedRectangleBorder(borderRadius: lg),
+        shape: RoundedRectangleBorder(borderRadius: md, side: BorderSide(color: scheme.outlineVariant)), // web modal
         titleTextStyle: text.titleLarge,
         contentTextStyle: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
         actionsPadding: const EdgeInsets.fromLTRB(AppSpacing.xl, 0, AppSpacing.xl, AppSpacing.md),
@@ -423,14 +449,15 @@ class AppTheme {
         ),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: scheme.primary,
+        color: scheme.secondary,
         linearTrackColor: scheme.surfaceContainerHighest,
         circularTrackColor: Colors.transparent,
         linearMinHeight: 6,
       ),
       switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? scheme.onPrimary : null),
-        trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? scheme.primary : null),
+        // Web switch: emerald-500 track when on, white thumb.
+        thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : null),
+        trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? const Color(0xFF10B981) : null),
         trackOutlineColor: WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.selected) ? Colors.transparent : scheme.outline,
         ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../shared/widgets/motion.dart';
 import 'app_theme.dart';
 
 /// Flat card helpers. The app used soft neumorphism; the classic product look
@@ -12,7 +13,7 @@ class Neo {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     if (isDark) return const [];
     return [
-      BoxShadow(color: const Color(0xFF1B1428).withValues(alpha: 0.04), offset: const Offset(0, 1), blurRadius: 2),
+      BoxShadow(color: const Color(0xFF0B0F19).withValues(alpha: 0.04), offset: const Offset(0, 1), blurRadius: 2),
     ];
   }
 
@@ -34,7 +35,7 @@ class Neo {
 }
 
 /// Bordered surface for list cards / section panels.
-class NeoCard extends StatelessWidget {
+class NeoCard extends StatefulWidget {
   const NeoCard({
     super.key,
     required this.child,
@@ -53,21 +54,35 @@ class NeoCard extends StatelessWidget {
   final Color? color;
 
   @override
+  State<NeoCard> createState() => _NeoCardState();
+}
+
+class _NeoCardState extends State<NeoCard> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
-    final radius = borderRadius ?? BorderRadius.circular(AppTheme.radiusMd);
+    final radius = widget.borderRadius ?? BorderRadius.circular(AppTheme.radiusMd);
     final scheme = Theme.of(context).colorScheme;
+    final padding = widget.padding;
     return Padding(
-      padding: margin,
-      child: DecoratedBox(
-        decoration: Neo.decoration(context, borderRadius: radius, color: color ?? scheme.surfaceContainerLow),
-        child: Material(
-          type: MaterialType.transparency,
-          borderRadius: radius,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
+      padding: widget.margin,
+      child: PressScale(
+        pressed: _pressed,
+        scale: 0.985,
+        child: DecoratedBox(
+          decoration: Neo.decoration(context, borderRadius: radius, color: widget.color ?? scheme.surfaceContainerLow),
+          child: Material(
+            type: MaterialType.transparency,
             borderRadius: radius,
-            child: padding == null ? child : Padding(padding: padding!, child: child),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: widget.onTap,
+              // Highlight fires after the tap-down delay, so scrolling a list never flashes the press.
+              onHighlightChanged: widget.onTap == null ? null : (v) => setState(() => _pressed = v),
+              borderRadius: radius,
+              child: padding == null ? widget.child : Padding(padding: padding, child: widget.child),
+            ),
           ),
         ),
       ),

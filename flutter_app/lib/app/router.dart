@@ -105,7 +105,8 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
         builder: (_, _) => const MeetingsScreen(),
       ),
       StatefulShellRoute.indexedStack(
-        builder: (context, state, shell) => HomeShell(shell: shell),
+        // No page transition: the shell (and its bottom bar) must appear exactly as built.
+        pageBuilder: (context, state, shell) => NoTransitionPage<void>(child: HomeShell(shell: shell)),
         branches: [
           StatefulShellBranch(routes: [
             GoRoute(path: AppRoutes.home, builder: (_, _) => const DashboardScreen()),

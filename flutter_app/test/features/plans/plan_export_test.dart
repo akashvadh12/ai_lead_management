@@ -110,4 +110,64 @@ void main() {
     expect(name, startsWith('अस्पताल'));
     expect(name, endsWith('_v2_Hindi.pdf'));
   });
+
+  test('detailed plan fields are parsed and exported; old plans keep working', () {
+    final plan = detailedPlan();
+    expect(plan.inScope, ['Booking by department and doctor']);
+    expect(plan.outOfScope, ['Insurance billing']);
+    expect(plan.dependencies, ['Client shares doctor schedules']);
+    expect(plan.nextSteps, ['Confirm the payment provider']);
+    expect(plan.phases.first.tasks.first.dependsOn, ['T1.0']);
+
+    final text = buildPlanExportSections(plan, MeetingLanguage.english).map((s) => '${s.title}\n${s.text}').join('\n');
+    for (final s in [
+      'Scope',
+      'In scope:',
+      'Booking by department and doctor',
+      'Out of scope:',
+      'Client approves scope',
+      'Dependencies: T1.0',
+      'Client shares doctor schedules',
+      'Confirm the payment provider',
+      '(Owner: Asha)',
+    ]) {
+      expect(text, contains(s), reason: 'missing $s');
+    }
+
+    final old = buildPlanExportSections(_plan(), MeetingLanguage.english).map((s) => s.id).toList();
+    expect(old, isNot(contains('scope')));
+    expect(old, isNot(contains('dependencies')));
+    expect(old, isNot(contains('nextSteps')));
+  });
 }
+
+ProjectPlan detailedPlan() => ProjectPlan.fromMap({
+  'id': 'p2',
+  'projectId': 'pr1',
+  'version': 3,
+  'title': 'Hospital App plan',
+  'status': 'draft',
+  'plan': {
+    'summary': 'Build a booking app.',
+    'scope': {
+      'inScope': ['Booking by department and doctor'],
+      'outOfScope': ['Insurance billing'],
+    },
+    'phases': [
+      {
+        'name': 'Discovery',
+        'milestones': [
+          {'title': 'Sign-off', 'dueDate': '2026-12-20', 'description': 'Client approves scope'},
+        ],
+        'tasks': [
+          {'id': 'T1.1', 'title': 'Workshop', 'dependsOn': ['T1.0']},
+        ],
+      },
+    ],
+    'risks': [
+      {'risk': 'Late content', 'impact': 'high', 'mitigation': 'Start early', 'owner': 'Asha'},
+    ],
+    'dependencies': ['Client shares doctor schedules'],
+    'nextSteps': ['Confirm the payment provider'],
+  },
+});

@@ -88,6 +88,9 @@ export interface PdfLabels {
   weeks: string;
   totalTasks: string;
   estimate: string;
+  scope: string;
+  inScope: string;
+  outOfScope: string;
   // Enum values
   high: string;
   medium: string;
@@ -167,6 +170,9 @@ const en: PdfLabels = {
   weeks: 'weeks',
   totalTasks: 'Tasks',
   estimate: 'Estimate',
+  scope: 'Scope',
+  inScope: 'In scope',
+  outOfScope: 'Out of scope',
   high: 'High',
   medium: 'Medium',
   low: 'Low',
@@ -244,6 +250,9 @@ const hi: PdfLabels = {
   weeks: 'सप्ताह',
   totalTasks: 'कार्य',
   estimate: 'अनुमान',
+  scope: 'दायरा',
+  inScope: 'दायरे में',
+  outOfScope: 'दायरे से बाहर',
   high: 'उच्च',
   medium: 'मध्यम',
   low: 'निम्न',
@@ -321,6 +330,9 @@ const hinglish: PdfLabels = {
   weeks: 'hafte',
   totalTasks: 'Kaam',
   estimate: 'Anumaan',
+  scope: 'Scope',
+  inScope: 'Scope mein',
+  outOfScope: 'Scope se bahar',
   high: 'Zyada',
   medium: 'Madhyam',
   low: 'Kam',

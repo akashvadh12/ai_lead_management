@@ -9,7 +9,11 @@ import { ApiError } from '../http/errors.ts';
 import { publishRealtimeSignal, scheduleRealtimeSignal } from '../realtime/signals.ts';
 import { getMeetingDetail } from './meeting.service.ts';
 import { analyzeMeeting, transcribeMeeting } from './meeting_ai.service.ts';
-import { waitForChunkedJob } from './meeting_chunked.service.ts';
+import { hasActiveChunkedJob, waitForChunkedJob } from './meeting_chunked.service.ts';
+import { autoProcessKey, isJobInFlight, planEnqueue } from './meeting-auto-process.ts';
+
+const JOB_FIELDS = `id organizationId meetingId idempotencyKey status attempts errorMessage triggeredByUid
+        startedAt completedAt createdAt updatedAt`;
 
 export const enqueueMeetingProcessSchema = z.object({
   idempotencyKey: z.string().trim().min(8).max(120).optional(),
@@ -54,19 +58,20 @@ async function runInProcessMeetingJob(opts: {
   organizationId: string;
   meetingId: string;
   hasAudio: boolean;
+  attempt: number;
   language?: 'auto' | 'en' | 'hi' | 'hinglish';
   languages?: Array<'en' | 'hi' | 'hinglish'>;
   analyze: boolean;
 }): Promise<void> {
   try {
     await gqlWrite(
-      `mutation ServerJobMarkProcessing($jobId: UUID!, $startedAt: Timestamp!) {
+      `mutation ServerJobMarkProcessing($jobId: UUID!, $attempts: Int!, $startedAt: Timestamp!) {
         meetingProcessingJob_update(
           id: $jobId
-          data: { status: "processing", attempts: 1, errorMessage: "", startedAt: $startedAt, updatedAt_expr: "request.time" }
+          data: { status: "processing", attempts: $attempts, errorMessage: "", startedAt: $startedAt, updatedAt_expr: "request.time" }
         )
       }`,
-      { jobId: opts.jobId, startedAt: new Date().toISOString() },
+      { jobId: opts.jobId, attempts: opts.attempt, startedAt: new Date().toISOString() },
     );
 
     if (opts.hasAudio) {
@@ -105,6 +110,14 @@ async function runInProcessMeetingJob(opts: {
       }`,
       { jobId: opts.jobId, msg },
     ).catch(() => undefined);
+    // Never leave the meeting showing "Queued" / "Processing" after the run died: the UIs then
+    // offer the manual Process / Transcribe button as the retry.
+    await gqlWrite(
+      `mutation ServerJobMarkMeetingFailed($id: UUID!, $msg: String!) {
+        meeting_update(id: $id, data: { status: "failed", errorMessage: $msg, updatedAt_expr: "request.time" })
+      }`,
+      { id: opts.meetingId, msg },
+    ).catch(() => undefined);
     await publishRealtimeSignal({
       organizationId: opts.organizationId,
       channels: ['meetings', 'dashboard'],
@@ -130,24 +143,66 @@ export async function enqueueMeetingProcessing(
 
   const langSuffix = `${input.language ?? 'auto'}-${(input.languages ?? ['en', 'hi', 'hinglish']).join(',')}`;
   const key = input.idempotencyKey || `${meetingId}-${meeting.updatedAt}-${langSuffix}`;
-  const existing = await gqlRead<{ meetingProcessingJobs: SqlJob[] }>(
-    `query ServerFindJobByKey($meetingId: UUID!, $key: String!) {
-      meetingProcessingJobs(where: { meetingId: { eq: $meetingId }, idempotencyKey: { eq: $key } }, limit: 1) {
-        id organizationId meetingId idempotencyKey status attempts errorMessage triggeredByUid
-        startedAt completedAt createdAt updatedAt
-      }
-    }`,
-    { meetingId, key },
-  );
+  const findByKey = async () =>
+    (
+      await gqlRead<{ meetingProcessingJobs: SqlJob[] }>(
+        `query ServerFindJobByKey($meetingId: UUID!, $key: String!) {
+          meetingProcessingJobs(where: { meetingId: { eq: $meetingId }, idempotencyKey: { eq: $key } }, limit: 1) {
+            ${JOB_FIELDS}
+          }
+        }`,
+        { meetingId, key },
+      )
+    ).meetingProcessingJobs?.[0] ?? null;
+  const [byKey, recent, chunkedActive] = await Promise.all([
+    findByKey(),
+    listRecentMeetingJobs(meetingId),
+    hasActiveChunkedJob(organizationId, meetingId),
+  ]);
 
-  if (existing.meetingProcessingJobs?.[0]) {
-    return {
-      job: serializeJob(existing.meetingProcessingJobs[0]),
-      deduplicated: true,
-    };
+  // One run per meeting at a time: a second upload event, a double click, or the manual
+  // button pressed while the automatic run is going all land on the job that is in flight.
+  const plan = planEnqueue({ byKey, recent, chunkedActive });
+  if (plan.action === 'reuse') return { job: serializeJob(plan.job), deduplicated: true };
+  if (plan.action === 'busy') {
+    throw new ApiError(409, 'CONFLICT', 'This meeting is already being processed in the background.');
   }
 
-  const created = await gqlWrite<{ meetingProcessingJob_insert: { id: string } }>(
+  let jobId: string;
+  let attempt = 1;
+  if (plan.action === 'retry') {
+    // Failed (or died) earlier with this key: run it again on the same job row.
+    jobId = plan.job.id;
+    attempt = (plan.job.attempts ?? 0) + 1;
+    await gqlWrite(
+      `mutation ServerJobRequeue($jobId: UUID!, $triggeredByUid: String!) {
+        meetingProcessingJob_update(
+          id: $jobId
+          data: { status: "queued", errorMessage: "", triggeredByUid: $triggeredByUid, updatedAt_expr: "request.time" }
+        )
+      }`,
+      { jobId, triggeredByUid: ctx.uid },
+    );
+  } else {
+    try {
+      jobId = (await insertJob()).meetingProcessingJob_insert.id;
+    } catch (err) {
+      // Lost a race with an identical request (unique idempotency key): use its job.
+      const raced = await findByKey().catch(() => null);
+      if (raced) return { job: serializeJob(raced), deduplicated: true };
+      throw err;
+    }
+  }
+
+  await gqlWrite(
+    `mutation ServerJobMarkMeetingQueued($id: UUID!) {
+      meeting_update(id: $id, data: { status: "queued", errorMessage: "", updatedAt_expr: "request.time" })
+    }`,
+    { id: meetingId },
+  ).catch(() => undefined);
+
+  async function insertJob() {
+    return gqlWrite<{ meetingProcessingJob_insert: { id: string } }>(
     `mutation ServerInsertJob(
       $orgId: UUID!
       $meetingId: UUID!
@@ -173,8 +228,8 @@ export async function enqueueMeetingProcessing(
       triggeredByUid: ctx.uid,
     },
   );
+  }
 
-  const jobId = created.meetingProcessingJob_insert.id;
   const shouldUseCloudTasks =
     process.env.CLOUD_TASKS_ENABLED === 'true' ||
     (process.env.NODE_ENV === 'production' && process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR !== 'true');
@@ -207,6 +262,7 @@ export async function enqueueMeetingProcessing(
         organizationId,
         meetingId,
         hasAudio: Boolean(meeting.audioStoragePath),
+        attempt,
         language: input.language,
         languages: input.languages,
         analyze: input.analyze,
@@ -248,4 +304,53 @@ export async function getMeetingJobStatus(
     throw new ApiError(404, 'NOT_FOUND', 'Processing job not found.');
   }
   return serializeJob(job);
+}
+
+async function listRecentMeetingJobs(meetingId: string): Promise<SqlJob[]> {
+  const res = await gqlRead<{ meetingProcessingJobs: SqlJob[] }>(
+    `query ServerRecentMeetingJobs($meetingId: UUID!) {
+      meetingProcessingJobs(where: { meetingId: { eq: $meetingId } }, orderBy: [{ createdAt: DESC }], limit: 5) {
+        ${JOB_FIELDS}
+      }
+    }`,
+    { meetingId },
+  );
+  return res.meetingProcessingJobs ?? [];
+}
+
+/**
+ * Guard for the direct /transcribe and /analyze routes: refuses to start a second run while a
+ * queued job or a long-meeting run is already processing this meeting.
+ */
+export async function assertMeetingNotProcessing(organizationId: string, meetingId: string): Promise<void> {
+  const [recent, chunkedActive] = await Promise.all([
+    listRecentMeetingJobs(meetingId),
+    hasActiveChunkedJob(organizationId, meetingId),
+  ]);
+  if (chunkedActive || recent.some((j) => j.organizationId === organizationId && isJobInFlight(j))) {
+    throw new ApiError(409, 'CONFLICT', 'This meeting is already being processed in the background.');
+  }
+}
+
+/**
+ * Called when a recording upload is confirmed (the meeting is over): queues transcription and
+ * analysis on the server right away, so nobody has to press "Process" or keep the app open.
+ * Idempotent per uploaded file. Never throws: the upload itself already succeeded, and the
+ * manual button stays available as the retry.
+ */
+export async function autoProcessAfterUpload(
+  ctx: AuthContext,
+  organizationId: string,
+  meetingId: string,
+  storagePath: string,
+): Promise<{ job: ReturnType<typeof serializeJob>; deduplicated: boolean } | null> {
+  try {
+    return await enqueueMeetingProcessing(ctx, organizationId, meetingId, {
+      idempotencyKey: autoProcessKey(meetingId, storagePath),
+      analyze: true,
+    });
+  } catch (err) {
+    console.warn('[meetings] auto-process after upload was not started', meetingId, err instanceof Error ? err.message : err);
+    return null;
+  }
 }

@@ -17,22 +17,27 @@ export function renderPlanText(plan: ProjectPlanData, opts: { projectName?: stri
   }
   if (plan.summary) out.push('', plan.summary);
   if (plan.objectives.length) out.push('', 'Objectives:', ...plan.objectives.map((o) => `- ${o}`));
+  if (plan.scope?.inScope?.length) out.push('', 'In scope:', ...plan.scope.inScope.map((o) => `- ${o}`));
+  if (plan.scope?.outOfScope?.length) out.push('', 'Out of scope:', ...plan.scope.outOfScope.map((o) => `- ${o}`));
   plan.phases.forEach((phase, i) => {
     out.push('', `Phase ${i + 1}: ${phase.name}${phase.startDate ? ` (${phase.startDate} → ${phase.endDate ?? '?'})` : ''}`);
     if (phase.description) out.push(phase.description);
-    phase.milestones.forEach((m) => out.push(`  ◆ ${m.title}${m.dueDate ? ` — ${m.dueDate}` : ''}`));
-    phase.tasks.forEach((t) =>
+    phase.milestones.forEach((m) => out.push(`  ◆ ${m.title}${m.dueDate ? ` — ${m.dueDate}` : ''}${m.description ? ` — ${m.description}` : ''}`));
+    phase.tasks.forEach((t) => {
       out.push(
-        `  • [${t.id}] ${t.title}${t.owner ? ` — ${t.owner}` : ''}${t.estimateHours ? `, ${t.estimateHours}h` : ''}${t.dueDate ? `, due ${t.dueDate}` : ''}`,
-      ),
-    );
+        `  • [${t.id}] ${t.title}${t.owner ? ` — ${t.owner}` : ''}${t.estimateHours ? `, ${t.estimateHours}h` : ''}${t.dueDate ? `, due ${t.dueDate}` : ''}${t.dependsOn?.length ? `, depends on ${t.dependsOn.join(', ')}` : ''}`,
+      );
+      if (t.description) out.push(`      ${t.description}`);
+    });
     if (phase.deliverables.length) out.push(`  Deliverables: ${phase.deliverables.join('; ')}`);
   });
   if (plan.risks.length) {
     out.push('', 'Risks:');
     plan.risks.forEach((r) => out.push(`- [${r.impact}] ${r.risk}${r.mitigation ? ` → ${r.mitigation}` : ''}`));
   }
+  if (plan.dependencies?.length) out.push('', 'Dependencies:', ...plan.dependencies.map((d) => `- ${d}`));
   if (plan.openQuestions.length) out.push('', 'Open questions:', ...plan.openQuestions.map((q) => `- ${q}`));
+  if (plan.nextSteps?.length) out.push('', 'Next steps:', ...plan.nextSteps.map((q) => `- ${q}`));
   return out.join('\n');
 }
 
@@ -48,7 +53,7 @@ export function renderPlanHtml(plan: ProjectPlanData, opts: { projectName?: stri
     ${phase.milestones.length ? `<p style="margin:0 0 8px">${phase.milestones.map((m) => `◆ <b>${esc(m.title)}</b>${m.dueDate ? ` (${esc(m.dueDate)})` : ''}`).join('<br/>')}</p>` : ''}
     <table style="width:100%;border-collapse:collapse">
       <tr style="background:#f3f4f6"><th style="${td};text-align:left">Task</th><th style="${td};text-align:left">Owner</th><th style="${td};text-align:right">Est.</th><th style="${td};text-align:left">Due</th></tr>
-      ${phase.tasks.map((t) => `<tr><td style="${td}">${esc(t.id)} · ${esc(t.title)}</td><td style="${td}">${esc(t.owner ?? '—')}</td><td style="${td};text-align:right">${t.estimateHours ?? '—'}h</td><td style="${td}">${esc(t.dueDate ?? '—')}</td></tr>`).join('')}
+      ${phase.tasks.map((t) => `<tr><td style="${td}">${esc(t.id)} · ${esc(t.title)}${t.description ? `<div style="color:#6b7280;font-size:12px">${esc(t.description)}</div>` : ''}${t.dependsOn?.length ? `<div style="color:#6b7280;font-size:12px">Depends on: ${esc(t.dependsOn.join(', '))}</div>` : ''}</td><td style="${td}">${esc(t.owner ?? '—')}</td><td style="${td};text-align:right">${t.estimateHours ?? '—'}h</td><td style="${td}">${esc(t.dueDate ?? '—')}</td></tr>`).join('')}
     </table>`,
     )
     .join('');
@@ -60,9 +65,16 @@ export function renderPlanHtml(plan: ProjectPlanData, opts: { projectName?: stri
     ${opts.message ? `<p style="background:#f3f4f6;border-radius:12px;padding:12px 14px">${esc(opts.message)}${opts.senderName ? `<br/><span style="color:#6b7280">— ${esc(opts.senderName)}</span>` : ''}</p>` : ''}
     <p style="color:#374151">${st.phases} phases · ${st.tasks} tasks · ~${st.estimateHours}h estimated · ${st.risks} risks</p>
     ${plan.summary ? `<p>${esc(plan.summary)}</p>` : ''}
+    ${
+      plan.scope?.inScope?.length || plan.scope?.outOfScope?.length
+        ? `${plan.scope?.inScope?.length ? `<h3 style="margin:24px 0 6px">In scope</h3><ul>${plan.scope.inScope.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${plan.scope?.outOfScope?.length ? `<h3 style="margin:24px 0 6px">Out of scope</h3><ul>${plan.scope.outOfScope.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}`
+        : ''
+    }
     ${phases}
     ${plan.risks.length ? `<h3 style="margin:24px 0 6px">Risks</h3><ul>${plan.risks.map((r) => `<li><b>[${esc(r.impact)}]</b> ${esc(r.risk)}${r.mitigation ? ` — <i>${esc(r.mitigation)}</i>` : ''}</li>`).join('')}</ul>` : ''}
+    ${plan.dependencies?.length ? `<h3 style="margin:24px 0 6px">Dependencies</h3><ul>${plan.dependencies.map((q) => `<li>${esc(q)}</li>`).join("")}</ul>` : ""}
     ${plan.openQuestions.length ? `<h3 style="margin:24px 0 6px">Open questions</h3><ul>${plan.openQuestions.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : ''}
+    ${plan.nextSteps?.length ? `<h3 style="margin:24px 0 6px">Next steps</h3><ul>${plan.nextSteps.map((q) => `<li>${esc(q)}</li>`).join("")}</ul>` : ""}
   </div></body></html>`;
 }
 

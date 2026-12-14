@@ -43,6 +43,21 @@ List<ExportSection> buildPlanExportSections(ProjectPlan plan, MeetingLanguage la
     ),
   ];
 
+  if (plan.inScope.isNotEmpty || plan.outOfScope.isNotEmpty) {
+    final lines = <String>[];
+    if (plan.inScope.isNotEmpty) {
+      lines
+        ..add('${labels.inScope}:')
+        ..add(_bullets([for (final (i, x) in plan.inScope.indexed) tr('scope.in.$i', x)]));
+    }
+    if (plan.outOfScope.isNotEmpty) {
+      lines
+        ..add('${labels.outOfScope}:')
+        ..add(_bullets([for (final (i, x) in plan.outOfScope.indexed) tr('scope.out.$i', x)]));
+    }
+    sections.add(ExportSection(id: 'scope', title: labels.scope, text: lines.join('\n')));
+  }
+
   for (final (pi, phase) in plan.phases.indexed) {
     final lines = <String>[];
     if (phase.description.trim().isNotEmpty) lines.add(tr('ph.$pi.d', phase.description.trim()));
@@ -55,7 +70,8 @@ List<ExportSection> buildPlanExportSections(ProjectPlan plan, MeetingLanguage la
     if (phase.milestoneItems.isNotEmpty) {
       lines.add('${labels.milestones}:');
       for (final (mi, m) in phase.milestoneItems.indexed) {
-        lines.add('• ${tr('ph.$pi.m.$mi', m.title)}${m.dueDate.isEmpty ? '' : ' (${m.dueDate})'}');
+        final md = m.description.trim().isEmpty ? '' : ' — ${tr('ph.$pi.m.$mi.d', m.description.trim())}';
+        lines.add('• ${tr('ph.$pi.m.$mi', m.title)}${m.dueDate.isEmpty ? '' : ' (${m.dueDate})'}$md');
       }
     }
     if (phase.tasks.isNotEmpty) {
@@ -67,6 +83,7 @@ List<ExportSection> buildPlanExportSections(ProjectPlan plan, MeetingLanguage la
           if (t.estimateHours != null) '${t.estimateHours} ${labels.hours}',
           if (t.priority.isNotEmpty) '${labels.enumValue(t.priority)} ${labels.priority}',
           if (t.status.isNotEmpty) labels.enumValue(t.status),
+          if (t.dependsOn.isNotEmpty) '${labels.dependencies}: ${t.dependsOn.join(', ')}',
         ];
         final desc = t.description.trim().isEmpty ? '' : ' — ${tr('ph.$pi.t.$ti.d', t.description.trim())}';
         lines.add(
@@ -115,9 +132,15 @@ List<ExportSection> buildPlanExportSections(ProjectPlan plan, MeetingLanguage la
             final mit = r.mitigation.trim().isEmpty
                 ? ''
                 : ' — ${labels.mitigation}: ${tr('risk.$i.m', r.mitigation.trim())}';
-            return '${tr('risk.$i.r', r.risk)}${meta.isEmpty ? '' : ' [${meta.join(' · ')}]'}$mit';
+            final own = r.owner.trim().isEmpty ? '' : ' (${labels.owner}: ${r.owner.trim()})';
+            return '${tr('risk.$i.r', r.risk)}${meta.isEmpty ? '' : ' [${meta.join(' · ')}]'}$mit$own';
           }(),
       ]),
+    ),
+    ExportSection(
+      id: 'dependencies',
+      title: labels.dependencies,
+      text: _bullets([for (final (i, x) in plan.dependencies.indexed) tr('dep.$i', x)]),
     ),
     ExportSection(
       id: 'assumptions',
@@ -128,6 +151,11 @@ List<ExportSection> buildPlanExportSections(ProjectPlan plan, MeetingLanguage la
       id: 'questions',
       title: labels.openQuestions,
       text: _bullets([for (final (i, x) in plan.openQuestions.indexed) tr('oq.$i', x)]),
+    ),
+    ExportSection(
+      id: 'nextSteps',
+      title: labels.nextSteps,
+      text: _bullets([for (final (i, x) in plan.nextSteps.indexed) tr('ns.$i', x)]),
     ),
   ]);
   return [

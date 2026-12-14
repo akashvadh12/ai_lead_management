@@ -111,8 +111,13 @@ class _MeetingViewState extends State<_MeetingView> {
     super.dispose();
   }
 
+  /// Server work this screen should refresh for: extra languages, or the
+  /// automatic background run that starts once the recording is uploaded.
+  bool get _hasBackgroundWork =>
+      m.pendingLanguages.isNotEmpty || (m.status == MeetingStatus.processing && !m.isStale());
+
   void _syncBackgroundPolling() {
-    if (m.pendingLanguages.isEmpty || SqlSyncBus.instance.isRealtimeConnected) {
+    if (!_hasBackgroundWork || SqlSyncBus.instance.isRealtimeConnected) {
       _bgPollTimer?.cancel();
       _bgPollTimer = null;
       _bgPollAttempts = 0;
@@ -122,9 +127,9 @@ class _MeetingViewState extends State<_MeetingView> {
     _bgPollAttempts = 0;
     _bgPollTimer = Timer.periodic(const Duration(seconds: 8), (timer) {
       if (!mounted ||
-          m.pendingLanguages.isEmpty ||
+          !_hasBackgroundWork ||
           SqlSyncBus.instance.isRealtimeConnected ||
-          ++_bgPollAttempts > 24) {
+          ++_bgPollAttempts > 150) {
         timer.cancel();
         _bgPollTimer = null;
         return;
