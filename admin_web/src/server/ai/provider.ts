@@ -357,8 +357,8 @@ export async function generateProjectPlanServer(opts: {
       system: PLAN_SYSTEM_PROMPT,
       prompt: buildPlanUserPrompt(opts.input),
       responseSchema: GEMINI_PLAN_SCHEMA,
-      thinkingLevel: opts.thinkingLevel ?? 'low',
-      maxOutputTokens: opts.maxOutputTokens ?? 16384,
+      thinkingLevel: opts.thinkingLevel ?? 'medium',
+      maxOutputTokens: opts.maxOutputTokens ?? 32768,
     });
   } finally {
     await usage.flush();

@@ -22,7 +22,9 @@ const PlanReviewPatchSchema = z.object({
       z.object({
         risk: z.string(),
         impact: z.enum(['high', 'medium', 'low']),
+        likelihood: z.enum(['high', 'medium', 'low']).optional(),
         mitigation: z.string(),
+        owner: z.string().optional(),
       }),
     )
     .optional()
@@ -58,8 +60,10 @@ async function defaultVerifyPlan(
     temperature: 0.15,
     system:
       'You are a principal solutions architect fact-checking a generated project plan against the project brief and meeting notes. ' +
-      'Tighten the title, executive summary, objectives, and risks so they are 100% consistent with the source context, ' +
-      'remove generic filler, and preserve the original language.',
+      'Check the title, executive summary, objectives, and risks so they are 100% consistent with the source context, ' +
+      'remove claims the sources do not support and generic filler, and preserve the original language. ' +
+      'Keep the level of detail: do not shorten a detailed summary or drop supported objectives or risks; ' +
+      'keep each risk\'s likelihood and owner when present.',
     prompt:
       `SOURCE CONTEXT:\n${contextSummary.slice(0, 14_000)}\n\n` +
       `DRAFT PLAN EXCERPT:\n${JSON.stringify(
@@ -80,7 +84,17 @@ async function defaultVerifyPlan(
     title: patch.title || plan.title,
     summary: patch.summary || plan.summary,
     objectives: patch.objectives?.length ? patch.objectives : plan.objectives,
-    risks: patch.risks?.length ? patch.risks : plan.risks,
+    risks: patch.risks?.length
+      ? patch.risks.map((r) => {
+          // Keep likelihood / owner from the drafted risk when the review omits them.
+          const before = plan.risks.find((x) => x.risk.trim().toLowerCase() === r.risk.trim().toLowerCase());
+          return {
+            ...r,
+            ...(!r.likelihood && before?.likelihood ? { likelihood: before.likelihood } : {}),
+            ...(!r.owner && before?.owner ? { owner: before.owner } : {}),
+          };
+        })
+      : plan.risks,
   };
 }
 

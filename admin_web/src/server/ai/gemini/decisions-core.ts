@@ -254,8 +254,8 @@ export async function decidePlanTierCore(opts: {
 }): Promise<PlanTierDecision> {
   const fallback: PlanTierDecision = {
     scope: 'standard',
-    thinkingLevel: 'low',
-    maxOutputTokens: 16384,
+    thinkingLevel: 'medium',
+    maxOutputTokens: 32768,
     useFastModel: false,
     usedDecisionModel: false,
   };
@@ -283,12 +283,13 @@ export async function decidePlanTierCore(opts: {
 
   const scope = readChoice(res.answers.plan_scope, ['compact', 'standard', 'comprehensive']) ?? 'standard';
   if (scope === 'compact') {
-    return { scope, thinkingLevel: 'minimal', maxOutputTokens: 8192, useFastModel: true, usedDecisionModel: true };
-  }
-  if (scope === 'comprehensive') {
+    // Detailed plans need room even for small projects (the compact tier used to cap at 8192 tokens on the fast model).
     return { scope, thinkingLevel: 'medium', maxOutputTokens: 32768, useFastModel: false, usedDecisionModel: true };
   }
-  return { scope, thinkingLevel: 'low', maxOutputTokens: 16384, useFastModel: false, usedDecisionModel: true };
+  if (scope === 'comprehensive') {
+    return { scope, thinkingLevel: 'medium', maxOutputTokens: 65536, useFastModel: false, usedDecisionModel: true };
+  }
+  return { scope, thinkingLevel: 'medium', maxOutputTokens: 32768, useFastModel: false, usedDecisionModel: true };
 }
 
 export async function decideOverviewRefreshCore(opts: {

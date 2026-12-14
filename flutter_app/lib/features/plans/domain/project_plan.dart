@@ -15,6 +15,7 @@ class PlanTask extends Equatable {
     this.dueDate = '',
     this.priority = 'medium',
     this.status = 'todo',
+    this.dependsOn = const [],
   });
 
   factory PlanTask.fromMap(Map<String, dynamic> m) => PlanTask(
@@ -26,6 +27,7 @@ class PlanTask extends Equatable {
         dueDate: asString(m['dueDate']),
         priority: asString(m['priority'], 'medium'),
         status: asString(m['status'], 'todo'),
+        dependsOn: asStringList(m['dependsOn']),
       );
 
   final String id;
@@ -36,19 +38,24 @@ class PlanTask extends Equatable {
   final String dueDate;
   final String priority;
   final String status;
+  final List<String> dependsOn;
 
   @override
-  List<Object?> get props => [id, title, description, owner, estimateHours, dueDate, priority, status];
+  List<Object?> get props => [id, title, description, owner, estimateHours, dueDate, priority, status, dependsOn];
 }
 
 class PlanMilestone extends Equatable {
-  const PlanMilestone({required this.title, this.dueDate = ''});
-  factory PlanMilestone.fromMap(Map<String, dynamic> m) =>
-      PlanMilestone(title: asString(m['title']), dueDate: asString(m['dueDate']));
+  const PlanMilestone({required this.title, this.dueDate = '', this.description = ''});
+  factory PlanMilestone.fromMap(Map<String, dynamic> m) => PlanMilestone(
+        title: asString(m['title']),
+        dueDate: asString(m['dueDate']),
+        description: asString(m['description']),
+      );
   final String title;
   final String dueDate;
+  final String description;
   @override
-  List<Object?> get props => [title, dueDate];
+  List<Object?> get props => [title, dueDate, description];
 }
 
 class PlanDeliverable extends Equatable {
@@ -118,20 +125,22 @@ class PlanPhase extends Equatable {
 }
 
 class PlanRisk extends Equatable {
-  const PlanRisk({required this.risk, this.impact = 'medium', this.likelihood = '', this.mitigation = ''});
+  const PlanRisk({required this.risk, this.impact = 'medium', this.likelihood = '', this.mitigation = '', this.owner = ''});
   factory PlanRisk.fromMap(Map<String, dynamic> m) =>
       PlanRisk(
         risk: asString(m['risk']),
         impact: asString(m['impact'], 'medium'),
         likelihood: asString(m['likelihood']),
         mitigation: asString(m['mitigation']),
+        owner: asString(m['owner']),
       );
   final String risk;
   final String impact;
   final String likelihood;
   final String mitigation;
+  final String owner;
   @override
-  List<Object?> get props => [risk, impact, mitigation];
+  List<Object?> get props => [risk, impact, mitigation, owner];
 }
 
 String _language(Object? v) {
@@ -150,10 +159,14 @@ class ProjectPlan extends Equatable {
     required this.status,
     this.projectName = '',
     this.objectives = const [],
+    this.inScope = const [],
+    this.outOfScope = const [],
     this.phases = const [],
     this.risks = const [],
     this.assumptions = const [],
     this.openQuestions = const [],
+    this.dependencies = const [],
+    this.nextSteps = const [],
     this.startDate = '',
     this.endDate = '',
     this.totalWeeks,
@@ -171,6 +184,7 @@ class ProjectPlan extends Equatable {
     final plan = m['plan'] is Map ? Map<String, dynamic>.from(m['plan'] as Map) : const <String, dynamic>{};
     final timeline =
         plan['timeline'] is Map ? Map<String, dynamic>.from(plan['timeline'] as Map) : const <String, dynamic>{};
+    final scope = plan['scope'] is Map ? Map<String, dynamic>.from(plan['scope'] as Map) : const <String, dynamic>{};
     return ProjectPlan(
       id: asString(m['id']),
       projectId: asString(m['projectId']),
@@ -180,10 +194,14 @@ class ProjectPlan extends Equatable {
       summary: asString(m['summary'], asString(plan['summary'])),
       status: asString(m['status'], 'draft'),
       objectives: asStringList(plan['objectives']),
+      inScope: asStringList(scope['inScope']),
+      outOfScope: asStringList(scope['outOfScope']),
       phases: _maps(plan['phases']).map(PlanPhase.fromMap).toList(),
       risks: _maps(plan['risks']).map(PlanRisk.fromMap).toList(),
       assumptions: asStringList(plan['assumptions']),
       openQuestions: asStringList(plan['openQuestions']),
+      dependencies: asStringList(plan['dependencies']),
+      nextSteps: asStringList(plan['nextSteps']),
       startDate: asString(timeline['startDate']),
       endDate: asString(timeline['endDate']),
       totalWeeks: asNum(timeline['totalDurationWeeks']),
@@ -206,10 +224,18 @@ class ProjectPlan extends Equatable {
   final String summary;
   final String status;
   final List<String> objectives;
+
+  /// Scope lists; empty on plans generated before the detailed-plan update.
+  final List<String> inScope;
+  final List<String> outOfScope;
   final List<PlanPhase> phases;
   final List<PlanRisk> risks;
   final List<String> assumptions;
   final List<String> openQuestions;
+
+  /// Dependencies and next steps; empty on older plans.
+  final List<String> dependencies;
+  final List<String> nextSteps;
   final String startDate;
   final String endDate;
   final num? totalWeeks;

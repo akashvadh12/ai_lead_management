@@ -93,9 +93,9 @@ test('decidePlanTierCore picks compact vs comprehensive token budgets and thinki
   });
   assert.deepEqual(compact, {
     scope: 'compact',
-    thinkingLevel: 'minimal',
-    maxOutputTokens: 8192,
-    useFastModel: true,
+    thinkingLevel: 'medium',
+    maxOutputTokens: 32768,
+    useFastModel: false,
     usedDecisionModel: true,
   });
 
@@ -113,7 +113,7 @@ test('decidePlanTierCore picks compact vs comprehensive token budgets and thinki
   assert.deepEqual(dense, {
     scope: 'comprehensive',
     thinkingLevel: 'medium',
-    maxOutputTokens: 32768,
+    maxOutputTokens: 65536,
     useFastModel: false,
     usedDecisionModel: true,
   });

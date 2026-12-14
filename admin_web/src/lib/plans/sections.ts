@@ -1,6 +1,7 @@
 /**
  * Progressive plan generation: pure helpers. A plan is written in four
- * sections (overview, phases, timeline + deliverables, risks + team), each its
+ * sections (overview + scope, phases, timeline + deliverables, risks + team +
+ * dependencies + next steps), each its
  * own small Gemini call. Merging the sections gives exactly the existing
  * ProjectPlanData shape (via normalizeProjectPlan).
  */
@@ -22,10 +23,10 @@ export const PLAN_SECTIONS: PlanSectionDef[] = [
   {
     id: 'overview',
     label: 'Overview',
-    keys: ['title', 'summary', 'objectives'],
+    keys: ['title', 'summary', 'objectives', 'scope'],
     needs: [],
     instruction:
-      'Write ONLY the plan overview: "title", a 3-6 sentence "summary" and the client "objectives". Do not write phases, risks or dates.',
+      'Write ONLY the plan overview: "title", a thorough "summary" of 2-4 paragraphs (client situation and goals, what will be built, delivery approach, expected outcome), every distinct client "objective" as a full sentence, and "scope" ({inScope: every feature, module, integration, platform and deliverable asked for or agreed, each with a short explanation; outOfScope: items explicitly excluded or deferred}). Use the specifics from the transcripts and analyses. Do not write phases, risks or dates.',
   },
   {
     id: 'phases',
@@ -33,7 +34,7 @@ export const PLAN_SECTIONS: PlanSectionDef[] = [
     keys: ['phases'],
     needs: [],
     instruction:
-      'Write ONLY the "phases" (3-7 sequential phases, covering every feature/module from the analyses) with milestones, concrete tasks (ids T1.1, T1.2 ... per phase, owner, estimateHours, dueDate, priority, status "todo") and deliverables. Schedule dates forward from the plan start date.',
+      'Write ONLY the "phases": 3-7 sequential phases covering every feature, module and deliverable from the meetings. Give each phase a description of 2-4 sentences (goal, what happens, how it ends), milestones with a description of what is delivered or signed off, and concrete tasks that together cover every confirmed requirement. Each task has an id (T1.1, T1.2 ... per phase), a description of 1-3 sentences (what is done and the expected result), owner, estimateHours, dueDate, priority, status "todo" and dependsOn (ids of prerequisite tasks) where there is a real dependency. Include the phase deliverables. Schedule dates forward from the plan start date.',
   },
   {
     id: 'timeline',
@@ -41,15 +42,15 @@ export const PLAN_SECTIONS: PlanSectionDef[] = [
     keys: ['timeline', 'deliverables'],
     needs: ['phases'],
     instruction:
-      'Write ONLY the overall "timeline" (startDate, endDate, totalDurationWeeks, notes) and the top-level "deliverables" list, consistent with the phases already written.',
+      'Write ONLY the overall "timeline" (startDate, endDate, totalDurationWeeks, and notes explaining the sequencing, any client deadlines and buffers) and the top-level "deliverables" list (each with a description of its contents and acceptance, dueDate and phase), consistent with the phases already written.',
   },
   {
     id: 'risks',
     label: 'Risks & team',
-    keys: ['risks', 'team', 'assumptions', 'openQuestions'],
+    keys: ['risks', 'team', 'assumptions', 'openQuestions', 'dependencies', 'nextSteps'],
     needs: ['phases'],
     instruction:
-      'Write ONLY "risks" (impact, likelihood, mitigation), the "team" roles needed, "assumptions" and "openQuestions", consistent with the phases already written.',
+      'Write ONLY "risks" (each with impact, likelihood, a concrete mitigation and owner when known), the "team" roles needed with what each is responsible for, "assumptions" (including every estimate or scheduling judgement not stated in the meetings), "openQuestions", "dependencies" (between tasks or phases, inputs needed from the client such as content, access or approvals, and third-party dependencies) and "nextSteps" (concrete immediate actions for the team and the client after this plan), consistent with the phases already written.',
   },
 ];
 
@@ -100,6 +101,6 @@ export function sectionHasContent(id: PlanSectionId, raw: unknown): boolean {
     case 'timeline':
       return !!r.timeline || (Array.isArray(r.deliverables) && r.deliverables.length > 0);
     case 'risks':
-      return ['risks', 'team', 'assumptions', 'openQuestions'].some((k) => Array.isArray(r[k]) && (r[k] as unknown[]).length > 0);
+      return ['risks', 'team', 'assumptions', 'openQuestions', 'dependencies', 'nextSteps'].some((k) => Array.isArray(r[k]) && (r[k] as unknown[]).length > 0);
   }
 }

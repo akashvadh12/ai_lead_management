@@ -20,6 +20,30 @@ import { deliverToRecipients, resolveProjectRecipients } from './delivery.servic
 import { getProjectDetail } from './project.service.ts';
 import { progressivePlanEnabled, startPlanJob } from './plan_progressive.service.ts';
 
+/** Plain text of a meeting's primary transcript row (fullText, or its segments when fullText is missing). */
+export function primaryTranscriptText(
+  rows: Array<{ isPrimary: boolean; transcript: unknown }> | null | undefined,
+): string {
+  const list = rows ?? [];
+  const row = list.find((r) => r.isPrimary) ?? list[0];
+  const t = row?.transcript;
+  if (!t) return '';
+  if (typeof t === 'string') return t.trim();
+  if (typeof t !== 'object') return '';
+  const o = t as { fullText?: unknown; segments?: unknown };
+  if (typeof o.fullText === 'string' && o.fullText.trim()) return o.fullText.trim();
+  if (Array.isArray(o.segments)) {
+    return o.segments
+      .map((seg) => {
+        const x = (seg && typeof seg === 'object' ? seg : {}) as { start?: unknown; speaker?: unknown; text?: unknown };
+        return typeof x.text === 'string' ? `[${String(x.start ?? '')}] ${String(x.speaker ?? 'Speaker')}: ${x.text}` : '';
+      })
+      .filter(Boolean)
+      .join('\n');
+  }
+  return '';
+}
+
 function schedulePlanArchiveSync(task: () => Promise<void>) {
   try {
     after(task);
@@ -290,6 +314,7 @@ export async function generateProjectPlan(
         title: string;
         createdAt: string;
         aiAnalyses_on_meeting: Array<{ id: string; analysis: unknown }>;
+        meetingTranscripts_on_meeting?: Array<{ isPrimary: boolean; transcript: unknown }> | null;
       }>;
     }>(
       `query ServerPlanMeetings($orgId: UUID!, $projectId: UUID!) {
@@ -300,6 +325,10 @@ export async function generateProjectPlan(
           aiAnalyses_on_meeting(orderBy: [{ createdAt: DESC }], limit: 1) {
             id
             analysis
+          }
+          meetingTranscripts_on_meeting {
+            isPrimary
+            transcript
           }
         }
       }`,
@@ -340,6 +369,11 @@ export async function generateProjectPlan(
         .filter((a) => !linkedAnalysisIds.has(a.id) && a.analysis != null)
         .map((a) => ({ title: a.title, createdAt: a.createdAt, analysis: a.analysis }));
   const analyses = [...fromMeetings, ...fromAnalyses].slice(0, 40);
+  // Full transcripts of the planned meetings (newest first, like the analyses) so the plan
+  // keeps details that the condensed analyses dropped.
+  const transcripts = meetings
+    .map((m) => ({ title: m.title, createdAt: m.createdAt, transcript: primaryTranscriptText(m.meetingTranscripts_on_meeting) }))
+    .filter((t) => t.transcript);
 
   if (!analyses.length && !project.overview && !project.description) {
     throw new ApiError(
@@ -384,6 +418,7 @@ export async function generateProjectPlan(
       overview: project.overview,
     },
     analyses,
+    transcripts,
     team: teamMembers,
     startDate: input.startDate ?? new Date().toISOString().slice(0, 10),
     instructions: input.instructions,

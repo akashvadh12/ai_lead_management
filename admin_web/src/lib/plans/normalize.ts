@@ -113,6 +113,14 @@ function normalizePhase(raw: unknown, index: number, used: Set<string>): PlanPha
   };
 }
 
+/** Optional "scope" block: kept only when at least one list has items (older plans have none). */
+function scopeField(v: unknown): { scope?: { inScope: string[]; outOfScope: string[] } } {
+  const o = obj(v);
+  const inScope = strList(o.inScope ?? o.in_scope ?? o.included, 40, 800);
+  const outOfScope = strList(o.outOfScope ?? o.out_of_scope ?? o.excluded, 40, 800);
+  return inScope.length || outOfScope.length ? { scope: { inScope, outOfScope } } : {};
+}
+
 export function normalizeProjectPlan(raw: unknown, fallbackTitle = 'Project plan'): ProjectPlanData {
   const r = obj(raw);
   const used = new Set<string>();
@@ -159,7 +167,7 @@ export function normalizeProjectPlan(raw: unknown, fallbackTitle = 'Project plan
   return {
     title: str(r.title, 200) || fallbackTitle,
     summary: str(r.summary ?? r.overview, 6000),
-    objectives: strList(r.objectives, 20),
+    objectives: strList(r.objectives, 30, 800),
     phases,
     deliverables,
     timeline: {
@@ -170,8 +178,11 @@ export function normalizeProjectPlan(raw: unknown, fallbackTitle = 'Project plan
     },
     risks,
     team,
-    assumptions: strList(r.assumptions, 20),
-    openQuestions: strList(r.openQuestions ?? r.pendingQuestions, 20),
+    assumptions: strList(r.assumptions, 30, 800),
+    openQuestions: strList(r.openQuestions ?? r.pendingQuestions, 30, 800),
+    ...scopeField(r.scope),
+    ...(strList(r.dependencies, 30, 800).length ? { dependencies: strList(r.dependencies, 30, 800) } : {}),
+    ...(strList(r.nextSteps, 30, 800).length ? { nextSteps: strList(r.nextSteps, 30, 800) } : {}),
     ...(r.language === 'hi' || r.language === 'hinglish' || r.language === 'en' ? { language: r.language } : {}),
   };
 }
