@@ -84,7 +84,9 @@ export function MeetingInsightsPanel({
 
   // A background refresh must not throw away edits that are not saved yet.
   const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
   useEffect(() => {
     if (dirtyRef.current) return;
     setData(hydrateInsights(analysis?.insights));
