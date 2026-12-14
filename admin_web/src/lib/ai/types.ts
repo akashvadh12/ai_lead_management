@@ -118,6 +118,34 @@ export interface MeetingInsightsData {
   generatedAt?: string;
 }
 
+/** One thing the client asked for, with how to deliver it. */
+export interface ClientAsk {
+  id: string;
+  title: string;
+  status: 'confirmed' | 'suggested';
+  priority: 'high' | 'medium' | 'low';
+  /** The client's words, checked against the transcript. Empty when they could not be matched. */
+  quote: string;
+  time: string;
+  speaker: string;
+  howItShouldWork: string[];
+  look: string;
+  weShould: string[];
+  unclear: string[];
+  worried: boolean;
+  worryNote: string;
+}
+
+export interface ClientAsksData {
+  status: 'generating' | 'ready' | 'failed';
+  asks: ClientAsk[];
+  /** Time ranges of the meeting that could not be read. */
+  missed?: string[];
+  error?: string;
+  startedAt?: string;
+  generatedAt?: string;
+}
+
 export interface MeetingAnalysisData {
   title: string;
   summary: string;
@@ -144,6 +172,7 @@ export interface MeetingAnalysisData {
   dependencies?: string[];
   scopeChanges?: string[];
   insights?: MeetingInsightsData;
+  clientAsks?: ClientAsksData;
   /** Stable ids of the list items, aligned with each list (see lib/ai/item-ids.ts). */
   itemIds?: Partial<Record<string, string[]>>;
 }

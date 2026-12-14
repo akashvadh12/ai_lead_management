@@ -23,6 +23,7 @@ import {
   transcriptionSystemPrompt,
 } from '../../lib/ai/prompts.ts';
 import { AI_PROVIDERS, type MeetingAnalysisData, type TranscriptData } from '../../lib/ai/types.ts';
+import { generateMeetingInsights } from '../ai/langchain/insights-generator.ts';
 import { getStageRun } from '../ai/langchain/stage-tracker.ts';
 import type { AuthContext } from '../auth/context.ts';
 import { requireOrgPermission } from '../authorization/tenant.ts';
@@ -38,6 +39,7 @@ import { deleteStoragePrefix, downloadStorageObject, uploadStorageObject } from 
 import { consumeWake, requestWake } from './ai-queue.ts';
 import { recordActivity } from './activity.service.ts';
 import { resolveServerAiConfigForUser } from './ai.service.ts';
+import { generateAsksAfterAnalysis } from './client_asks.service.ts';
 import {
   createJobState,
   isJobActive,
@@ -351,6 +353,12 @@ async function finalizeMeeting(opts: {
     model: cfg.transcriptionModel,
   };
   if (analysis) {
+    analysis.insights = await generateMeetingInsights({
+      transcript,
+      analysis,
+      keys: keys(cfg),
+      model: cfg.analysisModel,
+    }).catch(() => undefined);
     await gqlWrite(
       `mutation ServerChunkFinalizeTx(
         $id: UUID! $orgId: UUID! $leadId: UUID $projectId: UUID $analysisId: UUID! $title: String!
@@ -403,6 +411,16 @@ async function finalizeMeeting(opts: {
     actorUid: state.uid,
     summary: `${state.userName} generated the transcript${analysis ? ' & analysis' : ''} for "${meeting.title}" (${Math.round(state.durationSec / 60)} min, ${state.chunks.length} parts)`,
   }).catch(() => undefined);
+
+  if (analysis) {
+    void generateAsksAfterAnalysis({
+      organizationId: meeting.organizationId,
+      meetingId: meeting.id,
+      uid: state.uid,
+      cfg,
+      transcript,
+    });
+  }
 
   // Other languages, archive and cleanup continue in the background.
   const targets = state.extras.filter((l) => l !== primaryLanguage);

@@ -34,6 +34,7 @@ import '../domain/meeting.dart';
 import 'meeting_cubits.dart';
 import 'widgets/long_meeting_progress.dart';
 import 'widgets/meeting_audio_player.dart';
+import 'widgets/meeting_client_asks_card.dart';
 import 'widgets/meeting_insights_card.dart';
 import 'widgets/meeting_ui.dart';
 
@@ -448,6 +449,28 @@ class _MeetingViewState extends State<_MeetingView> {
     if (deleted) router.canPop() ? router.pop() : router.go(AppRoutes.meetings);
   }
 
+  /// Opens the player at the moment the client said something.
+  void _playFrom(Duration position) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: MeetingAudioPlayer(
+            orgId: m.organizationId,
+            meetingId: m.id,
+            defaultName: m.title,
+            audioStoragePath: m.audioStoragePath,
+            audioFileName: m.audioFileName,
+            durationSeconds: m.durationSeconds,
+            startAt: position,
+          ),
+        ),
+      ),
+    );
+  }
+
   /// The transcript on screen for the selected language, falling back to primary.
   Transcript? get _shownTranscript {
     final language = _selectedLanguage;
@@ -523,6 +546,13 @@ class _MeetingViewState extends State<_MeetingView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _LinkCard(meeting: m, canEdit: canEdit, linking: _linking, onLink: _link),
+                MeetingClientAsksCard(
+                  orgId: m.organizationId,
+                  meetingId: m.id,
+                  initial: m.analysis?.clientAsks,
+                  canGenerate: canEdit && m.transcript != null,
+                  onPlay: m.source.isAudio ? _playFrom : null,
+                ),
                 MeetingGapsQaCard(
                   orgId: m.organizationId,
                   meetingId: m.id,

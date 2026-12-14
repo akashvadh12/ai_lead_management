@@ -328,6 +328,13 @@ class MeetingRepository {
   }) =>
       _api.post('/organizations/$orgId/meetings/$meetingId/insights/generate', {});
 
+  /// Creates (or refreshes) the per-ask cards from the meeting's transcript.
+  Future<Map<String, dynamic>> generateClientAsks({
+    required String orgId,
+    required String meetingId,
+  }) =>
+      _api.post('/organizations/$orgId/meetings/$meetingId/insights/client-asks', {});
+
   /// Base web origin for public links like `/qa/<token>`.
   String get webOrigin => _api.baseUrl.replaceFirst(RegExp(r'/api/v1/?$'), '');
 

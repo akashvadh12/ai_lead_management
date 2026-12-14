@@ -26,6 +26,7 @@ import { downloadStorageObject } from '../storage/gcs.ts';
 import { isOrgMeetingAudioPath } from '../storage/policy.ts';
 import { recordActivity } from './activity.service.ts';
 import { resolveServerAiConfigForUser } from './ai.service.ts';
+import { generateAsksAfterAnalysis } from './client_asks.service.ts';
 import { deliverToRecipients, resolveProjectRecipients } from './delivery.service.ts';
 import { getMeetingDetail } from './meeting.service.ts';
 import {
@@ -440,6 +441,9 @@ export async function transcribeMeeting(
                   summary: `${ctx.name} generated the transcript & analysis for "${meeting.title}"`,
                 }).catch(() => undefined),
               );
+              scheduleNonBlocking(() =>
+                generateAsksAfterAnalysis({ organizationId, meetingId, uid: ctx.uid, cfg, transcript }),
+              );
             } else {
               await gqlWrite(
                 `mutation ServerSaveTranscriptsTx(
@@ -702,6 +706,9 @@ export async function analyzeMeeting(
       summary: `${ctx.name} generated the analysis for "${meeting.title}"`,
     });
     scheduleNonBlocking(() => syncMeetingArchive(organizationId, meetingId));
+    scheduleNonBlocking(() =>
+      generateAsksAfterAnalysis({ organizationId, meetingId, uid: ctx.uid, cfg, transcript }),
+    );
   } catch (err) {
     await setStatus(meetingId, 'transcribed', errMsg(err), ctx.uid).catch(() => undefined);
     throw err;
