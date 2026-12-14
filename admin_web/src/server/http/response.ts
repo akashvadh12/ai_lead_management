@@ -76,13 +76,12 @@ export function errorToResponse(err: unknown, requestId: string): NextResponse {
       { requestId },
     );
   }
-  if (process.env.NODE_ENV !== 'production') {
-    console.error('Unhandled API route error', {
-      requestId,
-      name: err instanceof Error ? err.name : 'UnknownError',
-      message: rawMessage || 'Unexpected server error.',
-    });
-  }
+  // Logged in production too (name and message only): without it a failing route leaves no trace in the host's logs.
+  console.error('Unhandled API route error', {
+    requestId,
+    name: err instanceof Error ? err.name : 'UnknownError',
+    message: (rawMessage || 'Unexpected server error.').slice(0, 500),
+  });
   return fail(500, 'INTERNAL_ERROR', 'An unexpected server error occurred.', { requestId });
 }
 

@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { auth } from '@/app/firebase';
-import { apiPost } from '@/lib/api/client';
+import { ApiClientError, apiPost } from '@/lib/api/client';
 import { embedEditorPath, parseEmbedAuthFragment, parseEmbedOpenParams, postEmbedEvent } from '@/lib/pdfdoc/editor/embed';
 import { DocumentEditorPage } from '../DocumentEditorPage';
 import { openDocumentVariant } from '../openers';
@@ -72,7 +72,8 @@ export function EmbeddedDocumentOpener() {
         router.replace(embedEditorPath(p.orgId, docId));
       })
       .catch((err: unknown) => {
-        const message = err instanceof Error ? err.message : 'Could not prepare the PDF.';
+        const base = err instanceof Error ? err.message : 'Could not prepare the PDF.';
+        const message = err instanceof ApiClientError ? base + ' (' + err.code + ', HTTP ' + err.status + ')' : base;
         setError(message);
         postEmbedEvent(window as never, { type: 'error', message }, parentOrigin);
       });

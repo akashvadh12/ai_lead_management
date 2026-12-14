@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -56,16 +58,52 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
   bool _closing = false;
   bool _exporting = false;
 
+  /// How long the editor may take to report ready before the app gives up and says so.
+  static const _loadTimeout = Duration(seconds: 90);
+  Timer? _loadTimer;
+
+  /// What happened so far (token, page loads, HTTP errors, console errors); shown under "Details" on failure.
+  final List<String> _trace = [];
+
+  void _log(String line) {
+    final t = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    _trace.add('${two(t.hour)}:${two(t.minute)}:${two(t.second)} $line');
+    if (_trace.length > 40) _trace.removeAt(0);
+  }
+
+  /// Shows the error screen with the real [reason] (only the first one while loading, so the cause is not overwritten).
+  void _fail(String reason) {
+    if (!mounted || _closing) return;
+    _loadTimer?.cancel();
+    _log('FAILED: $reason');
+    if (_error == null) setState(() => _error = reason);
+  }
+
   @override
   void initState() {
     super.initState();
     _start();
   }
 
+  @override
+  void dispose() {
+    _loadTimer?.cancel();
+    super.dispose();
+  }
+
   Future<void> _start() async {
-    setState(() => _error = null);
+    _loadTimer?.cancel();
+    _trace.clear();
+    setState(() {
+      _error = null;
+      _controller = null;
+      _ready = false;
+    });
     try {
+      _log('requesting sign-in token');
       final token = await widget.repository.embedToken();
+      _log('sign-in token received; opening ${widget.nextPath.split('?').first}');
       final url = EditorLinks.authUrl(widget.repository.baseUrl, customToken: token, next: widget.nextPath);
       final origin = Uri.parse(widget.repository.baseUrl).origin;
       final c = WebViewController()
@@ -74,6 +112,8 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
         ..setNavigationDelegate(NavigationDelegate(
           // Stay on the web app; open anything else in the browser.
           onNavigationRequest: (req) {
+            // Only the page itself stays on our origin; frames (e.g. Firebase's sign-in iframe) load normally.
+            if (!req.isMainFrame) return NavigationDecision.navigate;
             final uri = Uri.tryParse(req.url);
             if (uri == null || uri.origin == origin || req.url.startsWith('about:') || req.url.startsWith('blob:') || req.url.startsWith('data:')) {
               return NavigationDecision.navigate;
@@ -81,17 +121,32 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
             launchUrl(uri, mode: LaunchMode.externalApplication);
             return NavigationDecision.prevent;
           },
-          onWebResourceError: (err) {
-            if (err.isForMainFrame == true && mounted) setState(() => _error = err.description);
+          onPageStarted: (url) => _log('page started: ${_short(url)}'),
+          onPageFinished: (url) => _log('page finished: ${_short(url)}'),
+          onUrlChange: (change) {
+            final url = change.url;
+            if (url == null) return;
+            if (Uri.tryParse(url)?.path.startsWith('/login') ?? false) {
+              _fail('The server sent the editor back to the login page, so the app sign-in was not accepted.');
+            }
           },
-        ));
+          onHttpError: (e) => _log('HTTP ${e.response?.statusCode} ${_short(e.request?.uri.toString() ?? '')}'),
+          onWebResourceError: (err) {
+            _log('load error ${err.errorCode} ${err.description} (main frame: ${err.isForMainFrame})');
+            if (err.isForMainFrame == true) _fail('The page could not be loaded: ${err.description}');
+          },
+        ))
+        ..setOnConsoleMessage((m) {
+          if (m.level == JavaScriptLogLevel.error) _log('console error: ${m.message}');
+        });
+      _loadTimer = Timer(_loadTimeout, () => _fail('The editor did not finish loading in ${_loadTimeout.inSeconds} seconds. The server may be slow or unreachable.'));
       // Android WebViews ignore <input type="file"> unless the app picks the file (Insert / Replace image, logo).
       final platform = c.platform;
       if (platform is AndroidWebViewController) await platform.setOnShowFileSelector(_pickFiles);
       await c.loadRequest(url);
       if (mounted) setState(() => _controller = c);
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      _fail('Could not start the editor: $e');
     }
   }
 
@@ -112,6 +167,8 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
     if (e == null || !mounted) return;
     switch (e.type) {
       case 'ready':
+        _loadTimer?.cancel();
+        _log('editor ready');
         setState(() => _ready = true);
       case 'save':
         setState(() => _saveStatus = e.saveStatus ?? _saveStatus);
@@ -128,10 +185,22 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Share link copied.')));
         }
       case 'auth-required':
-        setState(() => _error = 'Your sign-in expired.');
+        _fail('Your sign-in expired. Close this screen and open the editor again.');
       case 'error':
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Something went wrong in the editor.')));
+        final message = e.message ?? 'Something went wrong in the editor.';
+        _log('editor reported: $message');
+        // Before the editor is ready it cannot be used: show the reason with Retry. Afterwards it is a passing notice.
+        if (_ready) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+        } else {
+          _fail(message);
+        }
     }
+  }
+
+  static String _short(String url) {
+    final u = Uri.tryParse(url);
+    return u == null ? url : '${u.host}${u.path}';
   }
 
   Future<void> _export(String docId) async {
@@ -183,10 +252,32 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     const Icon(Icons.cloud_off_outlined, size: 32),
                     const SizedBox(height: 12),
-                    Text('Could not open the PDF editor.\n$_error', textAlign: TextAlign.center),
-                    const SizedBox(height: 12),
+                    const Text('Could not open the PDF editor', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 8),
+                    Text('$_error', textAlign: TextAlign.center),
+                    const SizedBox(height: 8),
+                    ExpansionTile(
+                      title: const Text('Details'),
+                      dense: true,
+                      shape: const Border(),
+                      collapsedShape: const Border(),
+                      childrenPadding: const EdgeInsets.symmetric(horizontal: 8),
+                      children: [
+                        SelectableText(_trace.join('\n'), style: const TextStyle(fontSize: 11, fontFamily: 'monospace')),
+                        TextButton.icon(
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: '$_error\n${_trace.join('\n')}'));
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Details copied.')));
+                          },
+                          icon: const Icon(Icons.copy, size: 16),
+                          label: const Text('Copy details'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
                     Row(mainAxisSize: MainAxisSize.min, children: [
                       TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
+                      const SizedBox(width: 8),
                       FilledButton(onPressed: _start, child: const Text('Try again')),
                     ]),
                   ]),

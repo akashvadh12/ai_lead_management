@@ -32,6 +32,8 @@ export function DocumentEditorPage({ docId, embedded }: { docId: string; embedde
   const [record, setRecord] = useState<DocumentRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadKey, setLoadKey] = useState(0);
+  const isEmbedded = !!embedded;
+  const hostOrigin = embedded?.parentOrigin ?? null;
 
   const reload = useCallback(() => {
     setRecord(null);
@@ -49,14 +51,18 @@ export function DocumentEditorPage({ docId, embedded }: { docId: string; embedde
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        if (err instanceof ApiClientError && err.status === 404) setError('This document does not exist or belongs to another organisation.');
-        else if (err instanceof ApiClientError && err.status === 403) setError('You do not have permission to open this document.');
-        else setError(err instanceof Error ? err.message : 'Could not open the document.');
+        let message: string;
+        if (err instanceof ApiClientError && err.status === 404) message = 'This document does not exist or belongs to another organisation.';
+        else if (err instanceof ApiClientError && err.status === 403) message = 'You do not have permission to open this document.';
+        else if (err instanceof ApiClientError) message = err.message + ' (' + err.code + ', HTTP ' + err.status + ')';
+        else message = err instanceof Error ? err.message : 'Could not open the document.';
+        setError(message);
+        if (isEmbedded) postEmbedEvent(window as never, { type: 'error', message }, hostOrigin);
       });
     return () => {
       cancelled = true;
     };
-  }, [persistence, loadKey]);
+  }, [persistence, loadKey, isEmbedded, hostOrigin]);
 
   const sharingTarget = useMemo(() => (orgId ? { orgId, docId } : undefined), [orgId, docId]);
   const versions = useMemo<EditorVersions | undefined>(() => {

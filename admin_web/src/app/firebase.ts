@@ -2,7 +2,7 @@
 
 import { getApps, initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
-import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
+import { connectFirestoreEmulator, getFirestore, initializeFirestore } from 'firebase/firestore';
 import { AppConfig } from './config';
 
 const firebaseConfig = {
@@ -20,7 +20,15 @@ const firebaseConfig = {
 
 export const firebaseApp = getApps().length ? getApps()[0]! : initializeApp(firebaseConfig);
 export const auth = getAuth(firebaseApp);
-export const firestore = getFirestore(firebaseApp);
+// Android WebViews (the app's PDF editor) often break Firestore's streaming transport; let the SDK fall back to long polling.
+function createFirestore() {
+  try {
+    return initializeFirestore(firebaseApp, { experimentalAutoDetectLongPolling: true });
+  } catch {
+    return getFirestore(firebaseApp); // already initialised (Fast Refresh)
+  }
+}
+export const firestore = createFirestore();
 
 if (typeof window !== 'undefined' && AppConfig.useEmulator) {
   if (!(auth as unknown as { emulatorConfig?: unknown }).emulatorConfig) {
