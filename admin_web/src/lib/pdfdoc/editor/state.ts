@@ -8,6 +8,7 @@
 
 import { blockText } from '../text.ts';
 import { acceptAllPendingUpdates, acceptPendingUpdate, dismissPendingUpdate, mergePendingUpdate, withTombstones } from '../sync.ts';
+import { moveSectionTo, setSectionHidden } from '../structure.ts';
 import { blankPage, contentHash, hashText, roundMm } from '../units.ts';
 import type { DocPage, PageDoc, PageElement, TextBlock, TextElement } from '../types.ts';
 
@@ -71,6 +72,8 @@ export type EditorAction =
   | { type: 'duplicatePage'; index: number }
   | { type: 'movePage'; from: number; to: number }
   | { type: 'deletePage'; index: number }
+  | { type: 'setSectionHidden'; key: string; hidden: boolean }
+  | { type: 'moveSection'; key: string; to: number }
   | { type: 'replaceDoc'; doc: PageDoc; resetHistory?: boolean }
   | { type: 'undo' }
   | { type: 'redo' }
@@ -317,6 +320,10 @@ export function editorReducer(state: EditorState, action: EditorAction, now = Da
       const pages = state.doc.pages.filter((_, i) => i !== action.index);
       return commit(state, withTombstones(state.doc, { ...state.doc, pages }), null, { pageIndex: Math.min(state.pageIndex, pages.length - 1), selection: [] }, now);
     }
+    case 'setSectionHidden':
+      return commit(state, setSectionHidden(state.doc, action.key, action.hidden, { newId }), null, { pageIndex: 0, selection: [] }, now);
+    case 'moveSection':
+      return commit(state, moveSectionTo(state.doc, action.key, action.to, { newId }), null, { pageIndex: 0, selection: [] }, now);
     case 'replaceDoc':
       if (action.resetHistory) return { ...createEditorState(action.doc), version: state.version + 1 };
       return commit(state, action.doc, null, { pageIndex: Math.min(state.pageIndex, action.doc.pages.length - 1), selection: [] }, now);
