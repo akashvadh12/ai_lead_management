@@ -7,6 +7,7 @@ import 'package:printing/printing.dart';
 import '../data/document_repository.dart';
 import '../domain/saved_document.dart';
 import 'pdf_from_html.dart';
+import 'share_document_sheet.dart';
 
 /// Quick viewer for a saved, edited PDF: renders it and offers share, print and Edit.
 class DocumentViewerScreen extends StatefulWidget {
@@ -40,6 +41,17 @@ class _DocumentViewerScreenState extends State<DocumentViewerScreen> {
           appBar: AppBar(
             title: Text(data?.doc.title ?? widget.title, overflow: TextOverflow.ellipsis),
             actions: [
+              IconButton(
+                tooltip: 'Share link or email',
+                icon: const Icon(Icons.share_outlined),
+                onPressed: () => showShareDocumentSheet(
+                  context,
+                  repository: widget.repository,
+                  orgId: widget.orgId,
+                  docId: widget.docId,
+                  title: data?.doc.title ?? widget.title,
+                ),
+              ),
               if (widget.onEdit != null)
                 TextButton.icon(
                   onPressed: () {

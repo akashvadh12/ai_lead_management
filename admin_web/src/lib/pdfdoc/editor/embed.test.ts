@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { embedEditorPath, embedOpenPath, hasEmbedHost, isEmbedParam, parseEmbedAuthFragment, parseEmbedMessage, parseEmbedOpenParams, postEmbedEvent, safeEmbedNext, safeParentOrigin } from './embed.ts';
+import { embedEditorPath, embedOpenPath, hasEmbedHost, isEmbedParam, parseEmbedAuthFragment, parseEmbedMessage, parseEmbedOpenParams, postEmbedEvent, safeEmbedNext, safeParentOrigin, shareOrCopyLink } from './embed.ts';
 
 test('embed: safe continue paths allow only editor pages', () => {
   assert.equal(safeEmbedNext('/embed/documents/abc?org=o1'), '/embed/documents/abc?org=o1');
@@ -58,4 +58,19 @@ test('embed: message parsing, flags, paths and auth fragment', () => {
   assert.equal(parseEmbedOpenParams(new URLSearchParams('org=o1&scope=meeting&id=m'))?.audience, 'client');
   assert.deepEqual(parseEmbedAuthFragment('#token=abc.def&next=%2Fembed%2Fdocuments%2Fd1%3Forg%3Do1'), { token: 'abc.def', next: '/embed/documents/d1?org=o1' });
   assert.deepEqual(parseEmbedAuthFragment('#token=t&next=https%3A%2F%2Fevil.test'), { token: 't', next: '/embed/documents' });
+});
+
+test('embed: share links go to the host app, else the browser clipboard', async () => {
+  const sent: string[] = [];
+  const copied: string[] = [];
+  const clipboard = { writeText: async (t: string) => void copied.push(t) };
+  assert.equal(await shareOrCopyLink({ BrieflyEditor: { postMessage: (m) => sent.push(m) }, navigator: { clipboard } }, 'https://x.test/share/t', 'Plan'), true);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(parseEmbedMessage(sent[0]), { type: 'share', url: 'https://x.test/share/t', title: 'Plan', source: 'briefly-pdf-editor', version: 1 });
+  assert.equal(copied.length, 0);
+  assert.equal(await shareOrCopyLink({ navigator: { clipboard } }, 'https://x.test/share/u', 'Plan'), true);
+  assert.deepEqual(copied, ['https://x.test/share/u']);
+  const blocked = { writeText: async () => Promise.reject(new Error('denied')) };
+  assert.equal(await shareOrCopyLink({ navigator: { clipboard: blocked } }, 'u', 't'), false);
+  assert.equal(await shareOrCopyLink({}, 'u', 't'), false);
 });

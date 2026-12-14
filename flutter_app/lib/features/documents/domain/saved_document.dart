@@ -126,4 +126,80 @@ class EditorEvent {
   int? get revision => (data['revision'] as num?)?.toInt();
   String? get docId => data['docId'] as String?;
   String? get message => data['message'] as String?;
+  String? get url => data['url'] as String?;
+  String? get title => data['title'] as String?;
+}
+
+/// Client approval of a document (client versions may need approval before sharing).
+class DocumentApproval {
+  const DocumentApproval({required this.required, required this.status, required this.stale, required this.canSend});
+
+  factory DocumentApproval.fromJson(Map<String, dynamic> j) => DocumentApproval(
+        required: j['required'] == true,
+        status: (j['status'] as String?) ?? 'not_required',
+        stale: j['stale'] == true,
+        canSend: j['canSend'] != false,
+      );
+
+  final bool required;
+
+  /// not_required, draft, pending_approval or approved.
+  final String status;
+
+  /// Edited after the last approval.
+  final bool stale;
+  final bool canSend;
+}
+
+/// A read-only share link (the full URL is only returned once, when it is created).
+class ShareLinkInfo {
+  const ShareLinkInfo({required this.id, required this.tokenPrefix, required this.status, required this.viewCount, this.recipientEmail, this.expiresAt, this.lastViewedAt});
+
+  factory ShareLinkInfo.fromJson(Map<String, dynamic> j) => ShareLinkInfo(
+        id: j['id'] as String,
+        tokenPrefix: (j['tokenPrefix'] as String?) ?? '',
+        status: (j['status'] as String?) ?? 'active',
+        viewCount: (j['viewCount'] as num?)?.toInt() ?? 0,
+        recipientEmail: j['recipientEmail'] as String?,
+        expiresAt: DateTime.tryParse((j['expiresAt'] as String?) ?? ''),
+        lastViewedAt: DateTime.tryParse((j['lastViewedAt'] as String?) ?? ''),
+      );
+
+  final String id;
+  final String tokenPrefix;
+
+  /// active, expired or revoked.
+  final String status;
+  final int viewCount;
+  final String? recipientEmail;
+  final DateTime? expiresAt;
+  final DateTime? lastViewedAt;
+}
+
+/// Sharing and approval state of a saved document (same API as the web Share dialog).
+class DocumentSharing {
+  const DocumentSharing({
+    required this.approval,
+    required this.links,
+    required this.canShare,
+    required this.canApprove,
+    required this.canRequestApproval,
+    required this.emailConfigured,
+  });
+
+  factory DocumentSharing.fromJson(Map<String, dynamic> j) => DocumentSharing(
+        approval: DocumentApproval.fromJson(Map<String, dynamic>.from((j['approval'] as Map?) ?? const {})),
+        links: [for (final l in (j['links'] as List?) ?? const []) ShareLinkInfo.fromJson(Map<String, dynamic>.from(l as Map))],
+        canShare: j['canShare'] == true,
+        canApprove: j['canApprove'] == true,
+        canRequestApproval: j['canRequestApproval'] == true,
+        emailConfigured: j['emailConfigured'] == true,
+      );
+
+  final DocumentApproval approval;
+  final List<ShareLinkInfo> links;
+  final bool canShare;
+  final bool canApprove;
+  final bool canRequestApproval;
+  final bool emailConfigured;
 }
