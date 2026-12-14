@@ -92,7 +92,7 @@ class AppDependencies {
   final RealtimeSyncService? realtimeSync;
 
   MeetingProcessor get meetingProcessor =>
-      MeetingProcessor(ai: ai, meetings: meetings, analyses: aiAnalyses, storage: meetingStorage);
+      MeetingProcessor(ai: ai, meetings: meetings, storage: meetingStorage);
 
   Widget provide({required Widget child}) => MultiRepositoryProvider(
     providers: [

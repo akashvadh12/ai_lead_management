@@ -43,6 +43,7 @@ import { cn } from '@/lib/utils';
 import { PlanProgress } from './PlanProgress';
 import { PlanView } from './PlanView';
 import { SendDialog } from './SendDialog';
+import { SessionActionsMenu } from '@/features/meetings/SessionActionsMenu';
 import { SessionPanel } from './SessionPanel';
 
 const PROJECT_CATEGORIES = [
@@ -563,12 +564,12 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           <Panel className="p-3">
             <div className="max-h-[70vh] space-y-1 overflow-y-auto">
               {sessions.map((s) => (
+                <div key={s.id} className="flex items-center gap-1">
                 <button
-                  key={s.id}
                   type="button"
                   onClick={() => setSelectedSession(s.id)}
                   className={cn(
-                    'w-full cursor-pointer rounded-xl px-3 py-2.5 text-left transition-colors',
+                    'min-w-0 flex-1 cursor-pointer rounded-xl px-3 py-2.5 text-left transition-colors',
                     s.id === session?.id
                       ? 'bg-[#2563eb]/10 text-[#2563eb] dark:bg-[#3b82f6]/15 dark:text-[#60a5fa]'
                       : 'hover:bg-[var(--bg-elevated)]',
@@ -581,6 +582,19 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                     <span className="capitalize">{s.status}</span>
                   </div>
                 </button>
+                {activeOrgId && (
+                  <SessionActionsMenu
+                    orgId={activeOrgId}
+                    session={s}
+                    onOpen={() => setSelectedSession(s.id)}
+                    onChanged={() => void load()}
+                    onDeleted={(id) => {
+                      setSessions((ss) => ss.filter((x) => x.id !== id));
+                      if (selectedSession === id) setSelectedSession(null);
+                    }}
+                  />
+                )}
+                </div>
               ))}
               {!sessions.length && !loading && (
                 <EmptyState

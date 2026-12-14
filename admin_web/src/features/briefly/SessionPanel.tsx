@@ -22,10 +22,14 @@ import { SlidingTabs } from '@/components/ui/sliding-tabs';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
 import { useOrg } from '@/features/organizations/useOrg';
+import { isAsksGenerating } from '@/lib/ai/client-asks-state';
+import type { MeetingAnalysisData } from '@/lib/ai/types';
 import { apiDelete } from '@/lib/api/client';
 import { brieflyApi, type SessionRecord } from '@/lib/briefly/api';
 import { EditPdfButton } from '@/features/documents/EditPdfButton';
 import { openMeetingPdfDocument } from '@/features/documents/openers';
+import { AnalysisDetailSections } from '@/features/meetings/AnalysisDetailSections';
+import { ClientAsksSection } from '@/features/meetings/ClientAsksSection';
 import { LongMeetingProgress } from '@/features/meetings/LongMeetingProgress';
 import { MeetingInsightsPanel } from '@/features/meetings/MeetingInsightsPanel';
 import { formatDate, formatDuration } from '@/lib/formatters';
@@ -117,6 +121,7 @@ export function SessionPanel({
   const [pdfBusy, setPdfBusy] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const onChangedRef = useRef(onChanged);
   useEffect(() => {
     onChangedRef.current = onChanged;
@@ -125,6 +130,7 @@ export function SessionPanel({
   const pendingKey = (session.pendingLanguages ?? []).join(',');
   const inFlight =
     Boolean(pendingKey) ||
+    isAsksGenerating((session.analysis as MeetingAnalysisData | null)?.clientAsks) ||
     session.status === 'transcribing' ||
     session.status === 'analyzing' ||
     session.status === 'queued' ||
@@ -190,6 +196,21 @@ export function SessionPanel({
       cancelled = true;
     };
   }, [orgId, session.id, session.audioStoragePath]);
+
+  function playFrom(seconds: number) {
+    const el = audioRef.current;
+    if (!el) return;
+    el.currentTime = seconds;
+    void el.play();
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function refresh() {
+    void brieflyApi
+      .session(orgId, session.id)
+      .then((s) => onChangedRef.current(s))
+      .catch(() => undefined);
+  }
 
   async function run(kind: 'transcribe' | 'transcribe_all' | 'analyze') {
     setBusy(kind);
@@ -451,7 +472,7 @@ export function SessionPanel({
                   </a>
                 )}
               </div>
-              <audio controls src={audioUrl} className="w-full" preload="none" />
+              <audio ref={audioRef} controls src={audioUrl} className="w-full" preload="none" />
             </div>
           ) : (
             <div className="text-[13px] text-[var(--text-muted)]">Loading audio…</div>
@@ -498,19 +519,29 @@ export function SessionPanel({
                 <p className="text-[14px] leading-relaxed text-[var(--text-primary)]">{String(a.summary)}</p>
               </div>
             ) : null}
+            <ClientAsksSection
+              key={session.id}
+              orgId={orgId}
+              meetingId={session.id}
+              data={(a as unknown as MeetingAnalysisData).clientAsks}
+              canGenerate={canProcess && Boolean(session.transcript)}
+              onSeek={audioUrl ? playFrom : undefined}
+              onUpdated={refresh}
+            />
             <div className="grid gap-4 md:grid-cols-2">
               <List title="Key points" items={a.keyPoints} />
               <List title="Requirements" items={a.requirements} />
               <List title="Decisions" items={a.decisions} />
               <List title="Action items" items={a.actionItems} />
-              <List title="Risks" items={a.risks} />
               <List title="Open questions" items={a.pendingQuestions} />
             </div>
+            <AnalysisDetailSections analysis={a as unknown as MeetingAnalysisData} />
             <MeetingInsightsPanel
+              key={session.id}
               orgId={orgId}
               meetingId={session.id}
-              analysis={a as unknown as import('@/lib/ai/types').MeetingAnalysisData}
-              onUpdated={() => void brieflyApi.session(orgId, session.id).then((s) => onChangedRef.current(s)).catch(() => undefined)}
+              analysis={a as unknown as MeetingAnalysisData}
+              onUpdated={refresh}
             />
           </div>
         ) : (

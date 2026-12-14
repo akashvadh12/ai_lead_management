@@ -36,6 +36,7 @@ import '../domain/meeting.dart';
 import 'meeting_cubits.dart';
 import 'widgets/long_meeting_progress.dart';
 import 'widgets/meeting_audio_player.dart';
+import 'widgets/meeting_actions.dart';
 import 'widgets/meeting_client_asks_card.dart';
 import 'widgets/meeting_insights_card.dart';
 import 'widgets/meeting_ui.dart';
@@ -347,7 +348,6 @@ class _MeetingViewState extends State<_MeetingView> {
     if (project == null || !mounted) return;
     final who = _who();
     final repo = context.read<MeetingRepository>();
-    final processor = context.read<MeetingProcessor>();
     final link = MeetingLink(
       leadId: project.leadId,
       leadName: project.leadName,
@@ -355,49 +355,17 @@ class _MeetingViewState extends State<_MeetingView> {
       projectName: project.name,
     );
     setState(() => _linking = true);
-    await runGuarded(context, () async {
-      String? analysisId;
-      if (m.isReady && m.transcript != null) {
-        analysisId = await processor.saveToProject(
-          orgId: who.orgId,
-          uid: who.uid,
-          userName: who.name,
-          title: m.title,
-          language: m.language,
-          link: link,
-          source: m.source.isAudio ? AiSourceType.audio : AiSourceType.text,
-          transcript: m.transcript!,
-          analysis: m.analysis!,
-          transcriptionModel: m.transcriptionModel,
-          analysisModel: m.analysisModel ?? 'gemini',
-        );
-      }
-      await repo.setLink(orgId: who.orgId, meetingId: m.id, uid: who.uid, link: link, analysisId: analysisId);
-    }, successMessage: 'Linked to ${project.name}');
+    await runGuarded(
+      context,
+      () => repo.setLink(orgId: who.orgId, meetingId: m.id, uid: who.uid, link: link),
+      successMessage: 'Linked to ${project.name}',
+    );
     if (mounted) setState(() => _linking = false);
   }
 
   Future<void> _rename() async {
-    final controller = TextEditingController(text: m.title);
-    final title = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Rename meeting'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 200,
-          decoration: const InputDecoration(labelText: 'Meeting name'),
-          onSubmitted: (v) => Navigator.pop(context, v),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('Save')),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (title == null || title.trim().isEmpty || title.trim() == m.title || !mounted) return;
+    final title = await askMeetingName(context, m.title);
+    if (title == null || !mounted) return;
     final who = _who();
     final repo = context.read<MeetingRepository>();
     await runGuarded(context, () => repo.rename(orgId: who.orgId, meetingId: m.id, uid: who.uid, title: title));

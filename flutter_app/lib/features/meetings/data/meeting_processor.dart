@@ -1,6 +1,5 @@
 import '../../../core/errors/app_exception.dart';
 import '../../../core/utils/firestore_utils.dart';
-import '../../ai_analysis/data/ai_analysis_repository.dart';
 import '../../ai_analysis/data/ai_service.dart';
 import '../../ai_analysis/domain/ai_analysis_record.dart';
 import '../../ai_analysis/domain/ai_exception.dart';
@@ -13,11 +12,10 @@ import 'meeting_storage_service.dart';
 /// Enqueues server-side meeting processing (`/process`) and polls job status.
 /// Text-only runs attach the transcript first, then reuse the same worker path.
 class MeetingProcessor {
-  MeetingProcessor({required this.ai, required this.meetings, required this.analyses, this.storage});
+  MeetingProcessor({required this.ai, required this.meetings, this.storage});
 
   final AiService ai;
   final MeetingRepository meetings;
-  final AiAnalysisRepository analyses;
   final MeetingStorageService? storage;
 
   /// Makes sure the meeting's audio is in cloud storage before any server-side
@@ -257,38 +255,6 @@ class MeetingProcessor {
       return false;
     }
   }
-
-  /// Analyses are now created by the async worker; kept for API compatibility.
-  Future<String> saveToProject({
-    required String orgId,
-    required String uid,
-    required String userName,
-    required String title,
-    required MeetingLanguage language,
-    required MeetingLink link,
-    required AiSourceType source,
-    required Transcript transcript,
-    required MeetingAnalysis analysis,
-    String sourceFileName = '',
-    String? transcriptionModel,
-    required String analysisModel,
-  }) =>
-      analyses.saveAnalysis(
-        orgId: orgId,
-        leadId: link.leadId!,
-        projectId: link.projectId!,
-        uid: uid,
-        userName: userName,
-        title: title,
-        sourceType: source,
-        sourceFileName: sourceFileName,
-        language: language,
-        provider: 'gemini',
-        transcriptionModel: transcriptionModel,
-        analysisModel: analysisModel.isEmpty ? 'gemini' : analysisModel,
-        transcript: transcript,
-        analysis: analysis,
-      );
 }
 
 /// Short message for errors stored on a failed meeting.

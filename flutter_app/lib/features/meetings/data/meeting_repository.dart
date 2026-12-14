@@ -278,14 +278,12 @@ class MeetingRepository {
     required String meetingId,
     required String uid,
     required MeetingLink link,
-    String? analysisId,
   }) async {
     await _api.patch('/organizations/$orgId/meetings/$meetingId', {
       'leadId': link.leadId,
       'leadName': link.leadName,
       'projectId': link.projectId,
       'projectName': link.projectName,
-      'analysisId': analysisId,
     });
     SqlSyncBus.instance.notify('meetings');
   }
