@@ -8,40 +8,33 @@ import '../domain/saved_document.dart';
 import 'document_editor_screen.dart';
 import 'document_viewer_screen.dart';
 
-/// Opens the full PDF (every section, from the AI notes) for [language].
-typedef OpenFullPdf = void Function(BuildContext context, DocLanguage language);
-
-/// "PDF" button for meetings, projects and plans: asks which PDF to open — the full PDF,
-/// the client version or the team version — like the web chooser.
+/// "Edit PDF" button for meetings, projects and plans: asks for the client or team version,
+/// then opens it. Exporting (choosing sections) has its own button on those screens.
 class EditPdfButton extends StatelessWidget {
-  const EditPdfButton({super.key, required this.orgId, required this.scope, required this.canEdit, this.canView = true, this.onFull});
+  const EditPdfButton({super.key, required this.orgId, required this.scope, required this.canEdit, this.canView = true});
 
   final String orgId;
   final DocumentScope scope;
   final bool canEdit;
   final bool canView;
 
-  /// Shows "Full PDF" in the chooser when set.
-  final OpenFullPdf? onFull;
-
   @override
   Widget build(BuildContext context) => IconButton(
-        tooltip: onFull != null ? 'PDF' : (canEdit ? 'Edit PDF' : 'Saved PDF'),
-        icon: Icon(onFull != null ? Icons.picture_as_pdf_outlined : Icons.edit_document),
-        onPressed: orgId.isEmpty && onFull == null
+        tooltip: canEdit ? 'Edit PDF' : 'Saved PDF',
+        icon: const Icon(Icons.edit_document),
+        onPressed: orgId.isEmpty
             ? null
-            : () => showEditPdfSheet(context, orgId: orgId, scope: scope, canEdit: canEdit, canView: canView, onFull: onFull),
+            : () => showEditPdfSheet(context, orgId: orgId, scope: scope, canEdit: canEdit, canView: canView),
       );
 }
 
-/// The PDF chooser: language, then Full PDF / Client version / Team version.
+/// The PDF chooser: language, then Client version / Team version.
 Future<void> showEditPdfSheet(
   BuildContext context, {
   required String orgId,
   required DocumentScope scope,
   required bool canEdit,
   bool canView = true,
-  OpenFullPdf? onFull,
 }) {
   final repo = DocumentRepository(context.read<ApiClient>());
   return showModalBottomSheet<void>(
@@ -54,7 +47,6 @@ Future<void> showEditPdfSheet(
       scope: scope,
       canEdit: canEdit,
       canView: canView || canEdit,
-      onFull: onFull,
       hostContext: context,
     ),
   );
@@ -67,7 +59,6 @@ class _PdfVersionSheet extends StatefulWidget {
     required this.scope,
     required this.canEdit,
     required this.canView,
-    required this.onFull,
     required this.hostContext,
   });
 
@@ -76,7 +67,6 @@ class _PdfVersionSheet extends StatefulWidget {
   final DocumentScope scope;
   final bool canEdit;
   final bool canView;
-  final OpenFullPdf? onFull;
   final BuildContext hostContext;
 
   @override
@@ -138,8 +128,7 @@ class _PdfVersionSheetState extends State<_PdfVersionSheet> {
     final host = widget.hostContext;
     switch (option.action) {
       case PdfVersionAction.print:
-        Navigator.of(context).pop();
-        widget.onFull?.call(host, _language);
+        break; // "Full PDF" is not offered here.
       case PdfVersionAction.create:
         _openEditor(EditorLinks.openPath(orgId: widget.orgId, scope: widget.scope, audience: option.audience!, language: _language));
       case PdfVersionAction.open:
@@ -170,7 +159,7 @@ class _PdfVersionSheetState extends State<_PdfVersionSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final options = pdfVersionOptions(
-      hasFull: widget.onFull != null,
+      hasFull: false,
       canView: widget.canView,
       canEdit: widget.canEdit,
       existing: _existing,
@@ -180,9 +169,9 @@ class _PdfVersionSheetState extends State<_PdfVersionSheet> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Open PDF', style: theme.textTheme.titleMedium),
+          Text(widget.canEdit ? 'Edit PDF' : 'Saved PDF', style: theme.textTheme.titleMedium),
           const SizedBox(height: 4),
-          Text('Pick the full PDF, or the saved client or team version.', style: theme.textTheme.bodySmall),
+          Text('Pick the client or team version.', style: theme.textTheme.bodySmall),
           const SizedBox(height: 14),
           Text('Language', style: theme.textTheme.labelLarge),
           const SizedBox(height: 6),
@@ -204,14 +193,14 @@ class _PdfVersionSheetState extends State<_PdfVersionSheet> {
             Card(
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
-                enabled: !o.disabled && !(_loading && o.key != PdfVersionKey.full),
+                enabled: !o.disabled && !_loading,
                 leading: Icon(_icon(o.key)),
                 title: Text(o.label),
                 subtitle: Text(o.disabled && o.reason != null ? o.reason! : o.hint),
-                trailing: _loading && o.key != PdfVersionKey.full
+                trailing: _loading
                     ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                     : switch (o.action) {
-                        PdfVersionAction.print => const Icon(Icons.chevron_right),
+                        PdfVersionAction.print => null,
                         PdfVersionAction.open => o.disabled
                             ? null
                             : (widget.canEdit

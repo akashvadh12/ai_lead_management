@@ -1,4 +1,3 @@
-import '../../ai_analysis/domain/ai_analysis_record.dart';
 import 'saved_document.dart';
 
 /// Which PDF the user wants when they tap a PDF: the full PDF (every section, freshly made
@@ -95,9 +94,4 @@ List<PdfVersionOption> pdfVersionOptions({
     }
   }
   return out;
-}
-
-extension DocLanguagePdf on DocLanguage {
-  /// The export screens' language for the chosen PDF language.
-  MeetingLanguage get meetingLanguage => this == DocLanguage.hi ? MeetingLanguage.hindi : MeetingLanguage.english;
 }

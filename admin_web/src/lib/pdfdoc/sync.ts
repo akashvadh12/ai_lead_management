@@ -114,12 +114,12 @@ function hasGroup(doc: PageDoc, key: string): boolean {
   return doc.pages.some((p) => p.elements.some((el) => el.group === key || (el.type === 'text' && el.ai?.key === key)));
 }
 
-function measure(el: TextElement, ctx: Ctx): number {
+export function measure(el: TextElement, ctx: { measurer: TextMeasurer }): number {
   return roundMm(ctx.measurer.height(el, el.w));
 }
 
 /** Moves unlocked elements at or below [fromY] by [delta] (except [exceptId]). */
-function shiftBelow(page: DocPage, fromY: number, delta: number, exceptId?: string) {
+export function shiftBelow(page: DocPage, fromY: number, delta: number, exceptId?: string) {
   if (Math.abs(delta) < EPS) return;
   for (const el of page.elements) {
     if (el.id === exceptId || el.locked || isPageChrome(el)) continue;

@@ -30,9 +30,4 @@ void main() {
     expect(o[0].disabled, isTrue);
     expect(o[0].reason, 'No notes');
   });
-
-  test('maps the PDF language to the export screens', () {
-    expect(DocLanguage.hi.meetingLanguage.key, 'hi');
-    expect(DocLanguage.en.meetingLanguage.key, 'en');
-  });
 }

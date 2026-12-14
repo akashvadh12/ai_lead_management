@@ -53,7 +53,8 @@ import { audienceLabel as audienceName, type CopyPayload } from '@/lib/pdfdoc/ed
 import { newId, type EditorAction } from '@/lib/pdfdoc/editor/state';
 import type { DocLanguage } from '@/lib/pdf/labels';
 import { editorPageCss, MM_PX } from '@/lib/pdfdoc/editor/view';
-import { printPageDocInFrame } from '@/lib/pdfdoc/print';
+import { applyAiOps, type AiOp } from '@/lib/pdfdoc/ai-edit';
+import { printPageDocInFrame, withFontMeasurer } from '@/lib/pdfdoc/print';
 import { pendingUpdates } from '@/lib/pdfdoc/sync';
 import { hasEmbedHost, postEmbedEvent, type EmbedBridgeApi } from '@/lib/pdfdoc/editor/embed';
 import type { DocAudience, PageDoc, PageElement } from '@/lib/pdfdoc/types';
@@ -415,6 +416,13 @@ export function DocumentEditor({
     setEditingId(null);
     dispatch({ type: 'applyDoc', doc: next });
     if (message) toast(message, 'success');
+  };
+
+  /** Runs AI edit operations with the real font and commits them as one undoable step. */
+  const applyAiEdit = async (ops: AiOp[]) => {
+    const result = await withFontMeasurer((measurer) => applyAiOps(doc, ops, { measurer }));
+    if (result.changed) applyWholeDoc(result.doc);
+    return result;
   };
 
   /** Saves pending edits, then names the saved revision. */
@@ -967,6 +975,10 @@ export function DocumentEditor({
               save={save}
               readOnly={readOnly}
               dispatch={dispatch}
+              selection={selection}
+              pageNumber={pageIndex + 1}
+              onApplyAi={applyAiEdit}
+              canUndo={canUndo}
               onClose={() => {
                 setAssistantOpen(false);
                 if (compact) setDrawer(null);
