@@ -19,6 +19,7 @@
     "@langchain/langgraph": "^1.7.8",
     "@resiliencesoft/dataconnect": "file:src/dataconnect-generated",
     "@tailwindcss/postcss": "^4.3.5",
+    "@vercel/speed-insights": "^2.1.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "firebase": "^13.4.0",
