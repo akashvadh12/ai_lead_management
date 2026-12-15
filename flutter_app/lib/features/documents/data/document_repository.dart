@@ -20,8 +20,13 @@ class DocumentRepository {
     return DocumentSummary.fromJson(Map<String, dynamic>.from(items.first as Map));
   }
 
-  Future<PrintableDocument> printable(String orgId, String docId) async =>
-      PrintableDocument.fromJson(await _api.get('/organizations/$orgId/documents/${Uri.encodeComponent(docId)}/printable'));
+  /// The printable HTML of a saved document. The transcript is left out unless [includeTranscripts] is true.
+  Future<PrintableDocument> printable(String orgId, String docId, {bool includeTranscripts = false}) async => PrintableDocument.fromJson(
+        await _api.get(
+          '/organizations/$orgId/documents/${Uri.encodeComponent(docId)}/printable',
+          query: {if (includeTranscripts) 'includeTranscripts': 'true'},
+        ),
+      );
 
   String _doc(String orgId, String docId) => '/organizations/$orgId/documents/${Uri.encodeComponent(docId)}';
 
@@ -47,12 +52,14 @@ class DocumentRepository {
     String message = '',
     bool includeShareLink = true,
     int? shareExpiresInDays,
+    bool includeTranscripts = false,
   }) async {
     final data = await _api.post('${_doc(orgId, docId)}/email', {
       'to': to,
       'subject': subject,
       'message': message,
       'includeShareLink': includeShareLink,
+      'includeTranscripts': includeTranscripts,
       'shareExpiresInDays': shareExpiresInDays,
     });
     return [for (final t in (data['to'] as List?) ?? const []) '$t'];

@@ -45,7 +45,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('PDF export sections', () {
-    test('client version leaves out internal sections and starts without the transcript', () {
+    test('client version leaves out internal sections and has no transcript', () {
       final sections = buildExportSections(_meeting(), ExportVersion.client, MeetingLanguage.english);
       final ids = sections.map((s) => s.id).toList();
       expect(ids, containsAll(['summary', 'decisions', 'requirements', 'actions']));
@@ -54,15 +54,31 @@ void main() {
       final reqs = sections.firstWhere((s) => s.id == 'requirements');
       expect(reqs.text, contains('Booking'));
       expect(reqs.text, isNot(contains('Chatbot')), reason: 'only client-confirmed requirements');
-      expect(sections.firstWhere((s) => s.id == 'transcript').enabled, isFalse);
+      expect(ids, isNot(contains('transcript')));
     });
 
-    test('team version includes everything, with the transcript offered but switched off', () {
+    test('transcripts are off by default for every version and language, and only added when asked for', () {
+      expect(meetingHasTranscript(_meeting()), isTrue);
+      expect(meetingHasTranscript(_meeting(transcripts: const {})), isTrue, reason: 'falls back to the meeting transcript');
+      for (final version in ExportVersion.values) {
+        for (final language in MeetingLanguage.values) {
+          expect(buildExportSections(_meeting(), version, language).any((s) => s.id == 'transcript'), isFalse, reason: '${version.key} ${language.key}');
+          expect(buildExportSections(_meeting(), version, language, includeTranscript: false).any((s) => s.id == 'transcript'), isFalse);
+          final on = buildExportSections(_meeting(), version, language, includeTranscript: true);
+          expect(on.where((s) => s.id == 'transcript'), hasLength(1), reason: '${version.key} ${language.key}');
+          expect(on.last.id, 'transcript');
+          expect(on.last.enabled, isTrue);
+        }
+      }
+    });
+
+    test('team version includes everything; the transcript is added in the chosen language only on request', () {
       final sections = buildExportSections(_meeting(), ExportVersion.team, MeetingLanguage.hindi);
       final ids = sections.map((s) => s.id).toList();
       expect(ids, containsAll(['risks', 'tech', 'keyPoints']));
-      final transcript = sections.firstWhere((s) => s.id == 'transcript');
-      expect(transcript.enabled, isFalse);
+      expect(ids, isNot(contains('transcript')));
+      final transcript = buildExportSections(_meeting(), ExportVersion.team, MeetingLanguage.hindi, includeTranscript: true).firstWhere((s) => s.id == 'transcript');
+      expect(transcript.enabled, isTrue);
       expect(transcript.text, 'हिंदी पाठ');
       expect(transcript.title, contains('हिन्दी'));
       expect(transcript.title, contains('ट्रांसक्रिप्ट'));
@@ -83,7 +99,8 @@ void main() {
       expect(hi.firstWhere((s) => s.id == 'requirements').text, isNot(contains('suggested')));
       final hing = buildExportSections(_meeting(), ExportVersion.team, MeetingLanguage.hinglish);
       expect(hing.firstWhere((s) => s.id == 'summary').title, 'Saransh');
-      expect(hing.firstWhere((s) => s.id == 'transcript').title, contains('Hinglish'));
+      final hingTranscript = buildExportSections(_meeting(), ExportVersion.team, MeetingLanguage.hinglish, includeTranscript: true);
+      expect(hingTranscript.firstWhere((s) => s.id == 'transcript').title, contains('Hinglish'));
       final en = buildExportSections(_meeting(), ExportVersion.team, MeetingLanguage.english);
       expect(en.firstWhere((s) => s.id == 'summary').title, 'Summary');
     });
@@ -112,6 +129,7 @@ void main() {
         m,
         ExportVersion.team,
         MeetingLanguage.hindi,
+        includeTranscript: true,
       ).firstWhere((s) => s.id == 'transcript');
       expect(t.text, 'English text');
       expect(t.title, contains('अंग्रेज़ी'));
@@ -134,6 +152,17 @@ void main() {
       expect(html, contains('Kickoff &lt;ABC&gt; &amp; Co'));
       expect(html, contains('<li>Booking</li>'));
       expect(html, contains('Internal'));
+    });
+
+    test('the document has no transcript unless it was asked for', () {
+      String html({required bool include}) => buildExportHtml(
+        meeting: _meeting(),
+        version: ExportVersion.team,
+        sections: buildExportSections(_meeting(), ExportVersion.team, MeetingLanguage.english, includeTranscript: include),
+        brandName: 'Briefly',
+      );
+      expect(html(include: false), isNot(contains('English text')));
+      expect(html(include: true), contains('English text'));
     });
 
     test('Hindi document declares the language and embeds the bundled font', () async {

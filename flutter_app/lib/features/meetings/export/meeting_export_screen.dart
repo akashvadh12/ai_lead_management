@@ -43,6 +43,9 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
   bool _exporting = false;
   bool _translating = false;
 
+  /// Off until the person exporting turns it on; the transcript is not in the section list or the preview.
+  bool _includeTranscript = false;
+
   @override
   void initState() {
     super.initState();
@@ -107,7 +110,11 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
     for (final s in _sections) {
       s.text = _controllers[s.id]!.text;
     }
-    if (!_sections.any((s) => s.enabled && s.text.trim().isNotEmpty)) {
+    final sections = [
+      ..._sections,
+      if (_includeTranscript) ...buildExportSections(widget.meeting, _version, _language, includeTranscript: true).where((s) => s.id == 'transcript'),
+    ];
+    if (!sections.any((s) => s.enabled && s.text.trim().isNotEmpty)) {
       showSnack(context, 'Turn on at least one section.', isError: true);
       return;
     }
@@ -119,7 +126,7 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
         subtitle: head.subtitle,
         brandName: AppConfig.appName,
         footer: head.footer,
-        sections: _sections,
+        sections: sections,
         logoBase64Png: await loadPdfLogoBase64(),
       );
       if (!mounted) return;
@@ -163,6 +170,17 @@ class _MeetingExportScreenState extends State<MeetingExportScreen> {
             ),
             const SizedBox(height: 6),
             Text(_version.description, style: theme.textTheme.bodySmall),
+            if (meetingHasTranscript(widget.meeting)) ...[
+              const SizedBox(height: 12),
+              SwitchListTile(
+                key: const ValueKey('include-transcripts'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Include transcripts'),
+                subtitle: const Text('Off by default. Adds the full transcript, in the PDF language, at the end of the PDF.'),
+                value: _includeTranscript,
+                onChanged: _translating || _exporting ? null : (v) => setState(() => _includeTranscript = v),
+              ),
+            ],
             const SizedBox(height: 24),
             Text('PDF language', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),

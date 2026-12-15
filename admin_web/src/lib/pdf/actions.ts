@@ -8,7 +8,7 @@ import type { ProjectPlanRecord } from '@/lib/plans/types';
 import { buildLocalizedSections, printHtmlInFrame, runPdfJob } from './client.ts';
 import { pdfFileName } from './document.ts';
 import { normalizeDocLanguage, pdfLabels, type DocLanguage } from './labels.ts';
-import { buildMeetingPdfSections, type MeetingPdfInput } from './meeting.ts';
+import { buildMeetingPdfSections, withTranscriptChoice, type MeetingPdfInput } from './meeting.ts';
 import { buildPlanPdfSections } from './plan.ts';
 import { isPageDocPdfEnabled } from '../pdfdoc/flag.ts';
 import type { DocAudience } from '../pdfdoc/types.ts';
@@ -66,10 +66,12 @@ export async function printMeetingPdf(opts: {
   /** Page-document engine only (feature flag): client or team version. Defaults to team. */
   audience?: DocAudience;
   meetingId?: string;
+  /** Put the transcript in the PDF. Off unless the person exporting asked for it. */
+  includeTranscripts?: boolean;
 }): Promise<void> {
   return runPdfJob(async () => {
     const labels = pdfLabels(opts.language);
-    const input = meetingPdfInput(opts);
+    const input = withTranscriptChoice(meetingPdfInput(opts), opts.includeTranscripts);
     if (isPageDocPdfEnabled()) {
       const { printMeetingPageDoc } = await import('../pdfdoc/actions.ts');
       await printMeetingPageDoc({
@@ -80,6 +82,7 @@ export async function printMeetingPdf(opts: {
         title: opts.title,
         subtitle: opts.subtitle,
         content: input,
+        includeTranscripts: opts.includeTranscripts === true,
       });
       return;
     }

@@ -84,7 +84,7 @@ test('client version mirrors Flutter: no internal sections, confirmed requiremen
 });
 
 test('AI keys are stable across order changes and languages; transcript is synced but has no AI items', () => {
-  const doc = meetingPageDoc({ ...base, audience: 'team' });
+  const doc = meetingPageDoc({ ...base, audience: 'team', showTranscripts: true });
   const reordered = meetingPageDoc({ ...base, audience: 'team', content: { ...base.content, analysis: { ...analysis, decisions: ['Weekly demos', 'Use Flutter'] } } });
   const decisionKeys = (d: PageDoc) =>
     texts(d).filter((e) => e.ai?.key === 'meeting.decisions').flatMap((e) => e.blocks.map((b) => b.ai!.key)).sort();
@@ -126,6 +126,7 @@ test('pagination: elements stay inside page margins, long sections continue on n
   const doc = meetingPageDoc({
     ...base,
     audience: 'team',
+    showTranscripts: true,
     content: { analysis: { ...analysis, decisions: many }, transcriptText: longParagraph, transcriptLanguage: 'en' },
   });
   assert.ok(doc.pages.length >= 4, `pages: ${doc.pages.length}`);

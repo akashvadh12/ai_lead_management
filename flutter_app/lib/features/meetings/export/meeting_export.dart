@@ -11,7 +11,7 @@ export '../../../shared/pdf/pdf_document.dart' show ExportSection, pdfFileName;
 /// Who the PDF is for.
 enum ExportVersion {
   client('client', 'Client', 'Summary, decisions, agreed requirements and next steps. No internal notes.'),
-  team('team', 'Team', 'Everything for developers and employees, including risks and tech. Switch on the transcript below if needed.');
+  team('team', 'Team', 'Everything for developers and employees, including risks and tech.');
 
   const ExportVersion(this.key, this.label, this.description);
   final String key;
@@ -46,15 +46,20 @@ MeetingLanguage _languageOf(Transcript t) {
 /// transcript when there is one.
 List<MeetingLanguage> exportLanguages(Meeting m) => transcriptLanguages;
 
+/// Does [m] have a transcript that could be added to the PDF?
+bool meetingHasTranscript(Meeting m) => _transcriptFor(m, MeetingLanguage.english).text.trim().isNotEmpty;
+
 /// Sections for [version], written in [language]. Headings, labels and
 /// priority / status words come from [PdfLabels]; free text goes through [tr]
 /// (the translation step) and is left as-is when [tr] is [identityTr]. Empty
-/// sections are left out. The transcript starts switched off.
+/// sections are left out. The transcript is never part of the list unless
+/// [includeTranscript] is true (the person exporting asked for it).
 List<ExportSection> buildExportSections(
   Meeting m,
   ExportVersion version,
   MeetingLanguage language, {
   PdfTr tr = identityTr,
+  bool includeTranscript = false,
 }) {
   final labels = PdfLabels.of(language);
   final a = m.analysis ?? const MeetingAnalysis();
@@ -98,7 +103,7 @@ List<ExportSection> buildExportSections(
     if (team) ('risks', labels.risks, _bullets(list('risk', a.risks)), true),
     if (team) ('dependencies', labels.dependencies, _bullets(list('dep', a.dependencies)), true),
     if (team) ('scope', labels.scopeChanges, _bullets(list('scope', a.scopeChanges)), true),
-    ('transcript', '${labels.transcript} (${labels.languageName(transcript.language)})', transcript.text, false),
+    if (includeTranscript) ('transcript', '${labels.transcript} (${labels.languageName(transcript.language)})', transcript.text, true),
   ];
   return [
     for (final c in candidates)

@@ -184,14 +184,15 @@ test('sync: deleted AI sections are tombstoned and never come back', () => {
   s = editorReducer(s, { type: 'deleteSelected' });
   assert.ok(s.doc.deletedKeys?.includes('meeting.risks'));
   const res = syncPageDoc(s.doc, fresh({ ...analysis, risks: ['Tight deadline', 'New risk'] }), { now: NOW });
-  assert.deepEqual(res.report.skippedDeleted, ['meeting.risks']);
+  // The transcript is switched off (kept aside) by default, so sync leaves it alone and reports it too.
+  assert.deepEqual(res.report.skippedDeleted, ['meeting.risks', 'meeting.transcript']);
   assert.equal(body(res.doc, 'meeting.risks'), undefined);
   assert.ok(!elements(res.doc).some(({ el }) => el.group === 'meeting.risks'));
   // Deleting only the body (heading kept) also prevents resurrection.
   const bodyOnly = structuredClone(doc);
   for (const p of bodyOnly.pages) p.elements = p.elements.filter((el) => !(el.type === 'text' && el.ai?.key === 'meeting.decisions'));
   const res2 = syncPageDoc(bodyOnly, fresh({ ...analysis, decisions: ['Changed'] }), { now: NOW });
-  assert.deepEqual(res2.report.skippedDeleted, ['meeting.decisions']);
+  assert.deepEqual(res2.report.skippedDeleted, ['meeting.decisions', 'meeting.transcript']);
 });
 
 test('sync: a new section (new item list) is inserted in generated order', () => {

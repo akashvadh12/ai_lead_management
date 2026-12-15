@@ -370,7 +370,7 @@ export function MeetingStudioDrawer({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  async function printPdfReport(language: DocLanguage) {
+  async function printPdfReport(language: DocLanguage, { includeTranscripts }: { includeTranscripts: boolean }) {
     if (!activeMeeting) return;
     setPdfBusy(true);
     try {
@@ -382,6 +382,7 @@ export function MeetingStudioDrawer({
         summary: activeMeeting.summary,
         primaryTranscript: activeMeeting.transcript,
         transcripts: activeMeeting.transcripts,
+        includeTranscripts,
       });
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not prepare the PDF.', 'error');
@@ -418,7 +419,7 @@ export function MeetingStudioDrawer({
             </Select>
             <EditPdfButton
               orgId={activeMeeting.organizationId}
-              full={{ run: printPdfReport, busy: pdfBusy }}
+              full={{ run: printPdfReport, busy: pdfBusy, hasTranscript: Boolean(activeMeeting.transcript?.fullText || Object.keys(activeMeeting.transcripts ?? {}).length) }}
               scope={{ kind: 'meeting', id: activeMeeting.id }}
               disabled={!analysis}
               disabledReason="Analyse the session first"

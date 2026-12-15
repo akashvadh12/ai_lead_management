@@ -11,6 +11,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../../../shared/pdf/pdf_viewer_screen.dart';
 import '../data/document_repository.dart';
 import '../domain/saved_document.dart';
+import 'include_transcripts_dialog.dart';
 import 'pdf_from_html.dart';
 
 bool get _inAppWebView => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
@@ -211,7 +212,14 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
-      final doc = await widget.repository.printable(widget.orgId, docId);
+      var doc = await widget.repository.printable(widget.orgId, docId);
+      if (doc.hasTranscript) {
+        // Transcripts are never in the PDF unless the person exporting turns them on.
+        if (!mounted) return;
+        final include = await askIncludeTranscripts(context);
+        if (include == null) return;
+        if (include) doc = await widget.repository.printable(widget.orgId, docId, includeTranscripts: true);
+      }
       final bytes = await pdfFromPrintable(doc);
       if (mounted) await PdfViewerScreen.open(context, bytes: bytes, fileName: doc.fileName, title: doc.title);
     } catch (e) {

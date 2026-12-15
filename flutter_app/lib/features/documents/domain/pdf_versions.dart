@@ -24,7 +24,7 @@ const pdfVersionLabels = {
 
 const _audienceHint = {
   DocAudience.client: 'Only what is meant for the client',
-  DocAudience.team: 'Everything, incl. risks, budget and transcript',
+  DocAudience.team: 'Everything, incl. risks and budget (transcript only if you add it)',
 };
 
 class PdfVersionOption {

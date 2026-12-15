@@ -333,7 +333,7 @@ export function SessionPanel({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  async function printPdfReport(language: DocLanguage) {
+  async function printPdfReport(language: DocLanguage, { includeTranscripts }: { includeTranscripts: boolean }) {
     setPdfBusy(true);
     try {
       await printMeetingPdf({
@@ -344,6 +344,7 @@ export function SessionPanel({
         summary: session.summary,
         primaryTranscript: session.transcript,
         transcripts: session.transcripts,
+        includeTranscripts,
       });
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not prepare the PDF.', 'error');
@@ -383,7 +384,7 @@ export function SessionPanel({
           </Select>
           <EditPdfButton
             orgId={orgId}
-            full={{ run: printPdfReport, busy: pdfBusy }}
+            full={{ run: printPdfReport, busy: pdfBusy, hasTranscript: Boolean(session.transcript?.fullText || Object.keys(session.transcripts ?? {}).length) }}
             scope={{ kind: 'meeting', id: session.id }}
             disabled={!session.analysis}
             disabledReason="Analyse the session first"

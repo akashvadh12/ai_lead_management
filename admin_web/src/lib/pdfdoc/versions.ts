@@ -14,7 +14,7 @@ export const PDF_VERSION_LABELS: Record<PdfVersionKey, string> = { full: 'Full P
 
 const AUDIENCE_HINT: Record<DocAudience, string> = {
   client: 'Only what is meant for the client',
-  team: 'Everything, incl. risks, budget and transcript',
+  team: 'Everything, incl. risks and budget (transcript only if you add it)',
 };
 
 export interface PdfVersionOption {

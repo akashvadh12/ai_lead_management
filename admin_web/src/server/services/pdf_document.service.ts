@@ -200,9 +200,9 @@ async function embeddedFontUrls(): Promise<{ regular: string; bold: string }> {
  * Self-contained printable HTML of the saved document (documents.export): fonts inlined,
  * uploaded images as data URLs (dev store) or short-lived signed URLs.
  */
-export async function getPrintableDocument(ctx: AuthContext, orgId: string, id: string, origin: string) {
+export async function getPrintableDocument(ctx: AuthContext, orgId: string, id: string, origin: string, opts: { includeTranscripts?: boolean } = {}) {
   await requireOrgPermission(ctx, orgId, 'documents.export');
-  return printableOf(await core().load(orgId, id), (assetId) => privateAssetUrl(orgId, id, assetId, origin));
+  return printableOf(await core().load(orgId, id), (assetId) => privateAssetUrl(orgId, id, assetId, origin), opts);
 }
 
 /** Image URL for printable HTML seen by signed-in users or the server: data URL (dev store) or a signed URL. */
@@ -214,7 +214,8 @@ async function privateAssetUrl(orgId: string, id: string, assetId: string, origi
   return (await createSignedDownloadUrlForPath(asset.storagePath, origin)).url;
 }
 
-async function printableOf(row: PdfDocumentRow, assetUrl: (assetId: string) => Promise<string | null> | string | null) {
+/** Transcripts are only in the result when [opts.includeTranscripts] is true (the default everywhere is off). */
+async function printableOf(row: PdfDocumentRow, assetUrl: (assetId: string) => Promise<string | null> | string | null, opts: { includeTranscripts?: boolean } = {}) {
   const { safeParsePageDoc } = await import('../../lib/pdfdoc/types.ts');
   const parsed = safeParsePageDoc(row.content);
   if (!parsed.success) throw new (await import('../http/errors.ts')).ApiError(422, 'VALIDATION_ERROR', 'This document could not be read.');
@@ -228,7 +229,7 @@ async function printableOf(row: PdfDocumentRow, assetUrl: (assetId: string) => P
       // Missing image: left out (reported in missingAssets).
     }
   }
-  const printable = buildPrintableDocument(parsed.data, { fontUrls: await embeddedFontUrls(), assetUrls });
+  const printable = buildPrintableDocument(parsed.data, { fontUrls: await embeddedFontUrls(), assetUrls, includeTranscripts: opts.includeTranscripts === true });
   return { ...printable, id: row.id, revision: row.revision, updatedAt: row.updatedAt, audience: row.audience, language: row.language };
 }
 
@@ -282,7 +283,7 @@ export async function emailDocument(ctx: AuthContext, orgId: string, id: string,
   const cfg = getEmailConfig();
   if (cfg.provider === 'none') throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'Email is not set up on this server (RESEND_API_KEY and EMAIL_FROM).');
   const { row } = await sharing().assertCanSend(orgId, id);
-  const printable = await printableOf(row, (assetId) => privateAssetUrl(orgId, id, assetId, origin));
+  const printable = await printableOf(row, (assetId) => privateAssetUrl(orgId, id, assetId, origin), { includeTranscripts: body.includeTranscripts });
   const { renderPdf } = await import('../documents/render-pdf.ts');
   const pdf = await renderPdf(printable.html);
   let shareUrl: string | null = null;

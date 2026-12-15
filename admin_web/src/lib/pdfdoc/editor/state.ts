@@ -9,6 +9,7 @@
 import { blockText } from '../text.ts';
 import { acceptAllPendingUpdates, acceptPendingUpdate, dismissPendingUpdate, mergePendingUpdate, withTombstones } from '../sync.ts';
 import { moveSectionTo, setSectionHidden } from '../structure.ts';
+import { withTranscripts } from '../transcripts.ts';
 import { blankPage, contentHash, hashText, roundMm } from '../units.ts';
 import type { DocPage, PageDoc, PageElement, TextBlock, TextElement } from '../types.ts';
 
@@ -31,7 +32,9 @@ export const COALESCE_MS = 800;
 /** Smallest width/height an element can be patched to (mm). */
 export const MIN_ELEMENT_MM = 0.2;
 
-export function createEditorState(doc: PageDoc): EditorState {
+/** A transcript never shows in the editor: it waits (switched off) in the document until it is opted into at export. */
+export function createEditorState(saved: PageDoc): EditorState {
+  const doc = withTranscripts(saved, false);
   return { doc, pageIndex: 0, selection: [], past: [], future: [], lastKey: null, lastAt: 0, clipboard: [], version: 0 };
 }
 
@@ -190,8 +193,9 @@ export function editorReducer(state: EditorState, action: EditorAction, now = Da
       return commit(state, next, null, { selection: action.elements.map((e) => e.id) }, now);
     }
     case 'applyDoc': {
-      const pageIndex = Math.max(0, Math.min(action.pageIndex ?? state.pageIndex, action.doc.pages.length - 1));
-      return commit(state, action.doc, null, { pageIndex, selection: [] }, now);
+      const doc = withTranscripts(action.doc, false);
+      const pageIndex = Math.max(0, Math.min(action.pageIndex ?? state.pageIndex, doc.pages.length - 1));
+      return commit(state, doc, null, { pageIndex, selection: [] }, now);
     }
     case 'rewriteText': {
       if (!action.blocks.length) return state;
@@ -326,7 +330,10 @@ export function editorReducer(state: EditorState, action: EditorAction, now = Da
       return commit(state, moveSectionTo(state.doc, action.key, action.to, { newId }), null, { pageIndex: 0, selection: [] }, now);
     case 'replaceDoc':
       if (action.resetHistory) return { ...createEditorState(action.doc), version: state.version + 1 };
-      return commit(state, action.doc, null, { pageIndex: Math.min(state.pageIndex, action.doc.pages.length - 1), selection: [] }, now);
+      {
+        const doc = withTranscripts(action.doc, false);
+        return commit(state, doc, null, { pageIndex: Math.min(state.pageIndex, doc.pages.length - 1), selection: [] }, now);
+      }
     case 'undo': {
       const prev = state.past[state.past.length - 1];
       if (!prev) return state;
