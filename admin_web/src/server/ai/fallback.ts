@@ -156,7 +156,7 @@ export async function openaiTranscribePart(buf: Buffer, language: string): Promi
       return {
         language,
         speakers: normalized.speakers,
-        segments: normalized.segments as TranscriptData['segments'],
+        segments: normalized.segments,
         fullText: '',
         speakerMap: normalized.speakerMap,
       };

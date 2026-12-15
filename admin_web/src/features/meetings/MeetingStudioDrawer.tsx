@@ -377,10 +377,10 @@ export function MeetingStudioDrawer({
     const nextTx: TranscriptData = {
       ...shownTranscript,
       speakers: nextSpeakers,
-      segments: nextSegments as TranscriptData['segments'],
+      segments: nextSegments,
       speakerMap: nextMap as TranscriptData['speakerMap'],
       fullText: nextSegments
-        .map((s) => `[${(s as { start?: string }).start ?? ''}] ${resolveSpeakerDisplayName(nextMap, s.speaker)}: ${(s as { text?: string }).text ?? ''}`)
+        .map((s) => `[${s.start ?? ''}] ${resolveSpeakerDisplayName(nextMap, s.speaker)}: ${s.text ?? ''}`)
         .join('\n'),
     };
     const transcripts = { ...(activeMeeting.transcripts ?? {}) };

@@ -12,7 +12,7 @@ export type SpeakerMapEntry = {
 
 export type SpeakerMap = Record<string, SpeakerMapEntry>;
 
-type Seg = { speaker: string; text?: string; start?: number; end?: number; [k: string]: unknown };
+type SpeakerSeg = { speaker: string };
 
 const SPK_RE = /^spk_\d+$/i;
 
@@ -32,11 +32,11 @@ export function seedMapFromLabels(labels: string[]): SpeakerMap {
  * Convert AI labels (Speaker 1, names, …) into stable spk_N ids.
  * Existing spk_* ids are kept. Map entries for new ids start unassigned.
  */
-export function normalizeTranscriptSpeakers(input: {
-  segments: Seg[];
+export function normalizeTranscriptSpeakers<T extends SpeakerSeg>(input: {
+  segments: T[];
   speakers?: string[];
   speakerMap?: SpeakerMap;
-}): { segments: Seg[]; speakers: string[]; speakerMap: SpeakerMap } {
+}): { segments: T[]; speakers: string[]; speakerMap: SpeakerMap } {
   const existing = { ...(input.speakerMap ?? {}) };
   const labelToId = new Map<string, string>();
   let next = 1;
@@ -77,7 +77,7 @@ export function normalizeTranscriptSpeakers(input: {
 
   const segments = input.segments.map((s) => {
     const id = alloc(s.speaker);
-    return id ? { ...s, speaker: id } : { ...s, speaker: '' };
+    return { ...s, speaker: id || '' } as T;
   });
 
   const order: string[] = [];
@@ -116,12 +116,12 @@ export function resolveSpeakerDisplayName(map: SpeakerMap | undefined, speakerId
   return name || id;
 }
 
-export function mergeSpeakers(
+export function mergeSpeakers<T extends SpeakerSeg>(
   map: SpeakerMap,
-  segments: { speaker: string }[],
+  segments: T[],
   sourceId: string,
   targetId: string,
-): { speakerMap: SpeakerMap; segments: { speaker: string }[] } {
+): { speakerMap: SpeakerMap; segments: T[] } {
   if (!sourceId || !targetId || sourceId === targetId) {
     return { speakerMap: { ...map }, segments: segments.map((s) => ({ ...s })) };
   }
@@ -130,10 +130,9 @@ export function mergeSpeakers(
     nextMap[targetId] = { ...nextMap[sourceId] };
   }
   delete nextMap[sourceId];
-  const nextSegs = segments.map((s) => ({
-    ...s,
-    speaker: s.speaker === sourceId ? targetId : s.speaker,
-  }));
+  const nextSegs = segments.map(
+    (s) => ({ ...s, speaker: s.speaker === sourceId ? targetId : s.speaker }) as T,
+  );
   return { speakerMap: nextMap, segments: nextSegs };
 }
 

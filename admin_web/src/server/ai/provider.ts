@@ -177,7 +177,7 @@ export async function transcribeBufferServer(opts: {
   return {
     language: parsed.language ?? language,
     speakers: normalized.speakers,
-    segments: normalized.segments as TranscriptData['segments'],
+    segments: normalized.segments,
     fullText: fullText || 'No speech detected.',
     voiceAnalysis: parsed.voiceAnalysis,
     speakerMap: normalized.speakerMap,

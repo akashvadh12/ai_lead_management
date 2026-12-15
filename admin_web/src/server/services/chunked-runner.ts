@@ -386,8 +386,8 @@ export async function runChunkJob(initial: ChunkJobState, deps: RunnerDeps): Pro
     const transcript: TranscriptData = {
       language,
       speakers: normalized.speakers,
-      segments: normalized.segments as TranscriptSegment[],
-      fullText: fullTextOf(normalized.segments as TranscriptSegment[]) || 'No speech detected.',
+      segments: normalized.segments,
+      fullText: fullTextOf(normalized.segments) || 'No speech detected.',
       speakerMap: normalized.speakerMap,
       ...(transcripts.get(0)?.voiceAnalysis ? { voiceAnalysis: transcripts.get(0)!.voiceAnalysis } : {}),
     };
