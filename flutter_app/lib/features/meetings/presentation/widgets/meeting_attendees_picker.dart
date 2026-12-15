@@ -144,10 +144,12 @@ class _AddAttendeeSheetState extends State<_AddAttendeeSheet> {
       final org = context.read<OrganizationCubit>().state;
       final repo = context.read<LeadRepository>();
       final leads = await repo.watchLeads(org.orgId, const LeadFilter(), limit: 50).first;
-      if (mounted) setState(() {
-        _leads = leads;
-        _loadingLeads = false;
-      });
+      if (mounted) {
+        setState(() {
+          _leads = leads;
+          _loadingLeads = false;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _loadingLeads = false);
     }
