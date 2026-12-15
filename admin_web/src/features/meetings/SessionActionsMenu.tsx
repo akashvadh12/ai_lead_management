@@ -27,7 +27,7 @@ export function SessionActionsMenu({
   onDeleted,
 }: {
   orgId: string;
-  session: Pick<SessionRecord, 'id' | 'title' | 'projectId' | 'projectName' | 'leadId' | 'createdBy'>;
+  session: Pick<SessionRecord, 'id' | 'title' | 'createdBy'> & Partial<Pick<SessionRecord, 'projectId' | 'projectName' | 'leadId'>>;
   onOpen: () => void;
   onChanged: () => void;
   onDeleted: (sessionId: string) => void;

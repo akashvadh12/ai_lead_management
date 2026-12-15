@@ -42,7 +42,7 @@ export function MoveSessionDialog({
   open: boolean;
   onClose: () => void;
   orgId: string;
-  session: Pick<SessionRecord, 'id' | 'title' | 'projectId' | 'projectName' | 'leadId'>;
+  session: Pick<SessionRecord, 'id' | 'title'> & Partial<Pick<SessionRecord, 'projectId' | 'projectName' | 'leadId'>>;
   onMoved: (next: SessionRecord) => void;
 }) {
   const { can } = useOrg();
