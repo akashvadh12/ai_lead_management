@@ -339,6 +339,7 @@ query ListOrgMeetings($organizationId: UUID!) @auth(level: NO_ACCESS) {
     language
     durationSeconds
     summary
+    attendees
     errorMessage
     audioStoragePath
     audioFileName
@@ -386,6 +387,7 @@ query GetMeeting($id: UUID!) @auth(level: NO_ACCESS) {
     language
     durationSeconds
     summary
+    attendees
     errorMessage
     audioStoragePath
     audioFileName

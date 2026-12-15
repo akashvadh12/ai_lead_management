@@ -9,6 +9,7 @@ import 'package:resiliencesoft_briefly_ai/features/ai_analysis/data/ai_service.d
 import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/ai_analysis_record.dart';
 import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/ai_exception.dart';
 import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/meeting_analysis.dart';
+import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/speaker_person.dart';
 import 'package:resiliencesoft_briefly_ai/features/ai_analysis/domain/transcript.dart';
 import 'package:resiliencesoft_briefly_ai/features/meetings/data/meeting_audio_store.dart';
 import 'package:resiliencesoft_briefly_ai/features/meetings/data/meeting_processor.dart';
@@ -295,6 +296,7 @@ class InMemoryMeetingRepository extends MeetingRepository {
     required MeetingLink link,
     int durationSeconds = 0,
     Transcript? transcript,
+    List<SpeakerMapEntry> attendees = const [],
     MeetingStatus status = MeetingStatus.processing,
   }) async {
     final id = 'm_${++_seq}';
@@ -309,6 +311,7 @@ class InMemoryMeetingRepository extends MeetingRepository {
       link: link,
       durationSeconds: durationSeconds,
       transcript: transcript,
+      attendees: attendees,
       createdBy: uid,
       createdByName: userName,
     );
@@ -455,6 +458,24 @@ void main() {
       });
       expect(m.pendingLanguages, [MeetingLanguage.hindi, MeetingLanguage.hinglish]);
       expect(m.translationErrors[MeetingLanguage.hinglish], 'timeout');
+    });
+
+    test('parses attendees', () {
+      final m = Meeting.fromMap('m3', {
+        'organizationId': 'o1',
+        'title': 'With people',
+        'status': 'recorded',
+        'source': 'recording',
+        'createdBy': 'u1',
+        'attendees': [
+          {'displayName': 'Akash', 'type': 'user', 'refId': 'u1'},
+          {'displayName': 'Rahul', 'type': 'lead', 'refId': 'l1'},
+          {'displayName': '', 'type': 'custom'},
+        ],
+      });
+      expect(m.attendees, hasLength(2));
+      expect(m.attendees.first.displayName, 'Akash');
+      expect(m.attendees.last.type.name, 'lead');
     });
   });
 

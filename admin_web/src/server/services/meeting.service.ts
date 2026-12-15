@@ -37,6 +37,12 @@ import {
   sanitizeAudioFileName,
 } from '../storage/policy.ts';
 
+const attendeeSchema = z.object({
+  displayName: z.string().trim().min(1).max(160),
+  type: z.enum(['user', 'lead', 'custom']),
+  refId: z.string().trim().max(128).nullable().optional().default(null),
+});
+
 export const createMeetingSchema = z.object({
   title: z.string().trim().min(1).max(200),
   leadId: dcUuidSchema.nullable().optional(),
@@ -50,6 +56,7 @@ export const createMeetingSchema = z.object({
   transcriptionModel: z.string().trim().max(120).nullable().optional(),
   analysisModel: z.string().trim().max(120).nullable().optional(),
   transcript: z.unknown().optional(),
+  attendees: z.array(attendeeSchema).optional().default([]),
 });
 
 export const updateMeetingSchema = z.object({
@@ -68,6 +75,7 @@ export const updateMeetingSchema = z.object({
   transcript: z.unknown().optional(),
   transcripts: z.unknown().optional(),
   analysis: z.unknown().optional(),
+  attendees: z.array(attendeeSchema).optional(),
 });
 
 export const requestUploadUrlSchema = z.object({
@@ -104,6 +112,7 @@ const MEETING_SELECT = `
   language
   durationSeconds
   summary
+  attendees
   errorMessage
   audioStoragePath
   audioFileName
@@ -260,6 +269,7 @@ export async function createMeeting(
         $source: String!
         $language: String!
         $durationSeconds: Int!
+        $attendees: Any
         $actorUid: String!
         $txLanguage: String!
         $transcript: Any!
@@ -277,6 +287,7 @@ export async function createMeeting(
             source: $source
             language: $language
             durationSeconds: $durationSeconds
+            attendees: $attendees
             createdByUid: $actorUid
             updatedByUid: $actorUid
           }
@@ -303,6 +314,7 @@ export async function createMeeting(
         source: input.source,
         language: input.language,
         durationSeconds: input.durationSeconds,
+        attendees: input.attendees ?? [],
         actorUid: ctx.uid,
         txLanguage: primaryLang,
         transcript: input.transcript,
@@ -322,6 +334,7 @@ export async function createMeeting(
         $source: String!
         $language: String!
         $durationSeconds: Int!
+        $attendees: Any
         $actorUid: String!
       ) {
         meeting_insert(
@@ -335,6 +348,7 @@ export async function createMeeting(
             source: $source
             language: $language
             durationSeconds: $durationSeconds
+            attendees: $attendees
             createdByUid: $actorUid
             updatedByUid: $actorUid
           }
@@ -350,6 +364,7 @@ export async function createMeeting(
         source: input.source,
         language: input.language,
         durationSeconds: input.durationSeconds,
+        attendees: input.attendees ?? [],
         actorUid: ctx.uid,
       },
     );
@@ -406,6 +421,7 @@ export async function updateMeeting(
   }
   if (input.summary !== undefined) vars.summary = input.summary;
   if (input.errorMessage !== undefined) vars.errorMessage = input.errorMessage;
+  if (input.attendees !== undefined) vars.attendees = input.attendees;
 
   await gqlWrite(
     `mutation ServerUpdateMeeting(
@@ -416,6 +432,7 @@ export async function updateMeeting(
       $projectId: UUID
       $summary: String
       $errorMessage: String
+      $attendees: Any
       $updatedByUid: String!
     ) {
       meeting_update(
@@ -427,6 +444,7 @@ export async function updateMeeting(
           projectId: $projectId
           summary: $summary
           errorMessage: $errorMessage
+          attendees: $attendees
           updatedByUid: $updatedByUid
           updatedAt_expr: "request.time"
         }

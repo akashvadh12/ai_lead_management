@@ -235,6 +235,7 @@ test('hydrateMeetingDto handles null relations and hydrates transcripts + latest
   assert.equal(empty.createdByName, '');
   assert.equal(empty.transcript, null);
   assert.deepEqual(empty.transcripts, {});
+  assert.deepEqual(empty.attendees, []);
   assert.equal(empty.analysis, null);
   assert.equal(empty.analysisId, null);
 

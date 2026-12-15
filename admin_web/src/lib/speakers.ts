@@ -140,3 +140,37 @@ export function isMeSpeaker(entry: SpeakerMapEntry | undefined, currentUserId: s
   if (!entry || !currentUserId) return false;
   return entry.type === 'user' && entry.refId === currentUserId;
 }
+
+/** Attendee row stored on Meeting (no AI label). */
+export type MeetingAttendee = {
+  displayName: string;
+  type: SpeakerPersonType;
+  refId: string | null;
+};
+
+export function parseAttendees(raw: unknown): MeetingAttendee[] {
+  if (!Array.isArray(raw)) return [];
+  const out: MeetingAttendee[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const o = item as Record<string, unknown>;
+    const displayName = String(o.displayName ?? '').trim();
+    if (!displayName) continue;
+    const t = String(o.type ?? 'custom').toLowerCase();
+    const type: SpeakerPersonType = t === 'user' || t === 'lead' ? t : 'custom';
+    const refRaw = o.refId;
+    const refId =
+      refRaw == null || refRaw === '' ? null : String(refRaw).trim() || null;
+    out.push({ displayName, type, refId });
+  }
+  return out;
+}
+
+export function formatAttendeesForPrompt(attendees: MeetingAttendee[]): string {
+  if (!attendees.length) return '';
+  const lines = attendees.map((a) => {
+    const role = a.type === 'user' ? 'team' : a.type === 'lead' ? 'lead' : 'guest';
+    return `- ${a.displayName} (${role})`;
+  });
+  return `Known attendees (use these names when a speaker is clearly one of them; otherwise keep Speaker N):\n${lines.join('\n')}\nIf unsure, use Speaker 1, Speaker 2, ... consistently — do not invent people.`;
+}

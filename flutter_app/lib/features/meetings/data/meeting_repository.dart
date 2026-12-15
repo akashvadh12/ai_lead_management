@@ -3,6 +3,7 @@ import '../../../core/utils/firestore_utils.dart';
 import '../../ai_analysis/data/ai_analysis_repository.dart';
 import '../../ai_analysis/domain/ai_analysis_record.dart';
 import '../../ai_analysis/domain/meeting_analysis.dart';
+import '../../ai_analysis/domain/speaker_person.dart';
 import '../../ai_analysis/domain/transcript.dart';
 import '../domain/meeting.dart';
 
@@ -148,6 +149,7 @@ class MeetingRepository {
     required MeetingLink link,
     int durationSeconds = 0,
     Transcript? transcript,
+    List<SpeakerMapEntry> attendees = const [],
     MeetingStatus status = MeetingStatus.processing,
   }) async {
     final cleanTitle = title.trim().isEmpty ? 'Meeting' : title.trim();
@@ -161,6 +163,14 @@ class MeetingRepository {
       'projectId': link.projectId,
       'projectName': link.projectName,
       if (transcript != null) 'transcript': AiAnalysisRepository.transcriptForStorage(transcript),
+      'attendees': [
+        for (final a in attendees)
+          {
+            'displayName': a.displayName,
+            'type': speakerPersonTypeName(a.type),
+            'refId': a.refId,
+          },
+      ],
       'provider': 'gemini',
     });
     // Align client status if caller wants processing immediately.
