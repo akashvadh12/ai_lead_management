@@ -13,12 +13,13 @@ Future<void> showShareDocumentSheet(
   required String orgId,
   required String docId,
   required String title,
+  bool hasTranscript = false,
 }) =>
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => ShareDocumentSheet(repository: repository, orgId: orgId, docId: docId, title: title),
+      builder: (_) => ShareDocumentSheet(repository: repository, orgId: orgId, docId: docId, title: title, hasTranscript: hasTranscript),
     );
 
 enum _Expiry {
@@ -33,12 +34,15 @@ enum _Expiry {
 }
 
 class ShareDocumentSheet extends StatefulWidget {
-  const ShareDocumentSheet({super.key, required this.repository, required this.orgId, required this.docId, required this.title});
+  const ShareDocumentSheet({super.key, required this.repository, required this.orgId, required this.docId, required this.title, this.hasTranscript = false});
 
   final DocumentRepository repository;
   final String orgId;
   final String docId;
   final String title;
+
+  /// The document has a transcript: offer to attach it to the emailed PDF (read-only links never show it).
+  final bool hasTranscript;
 
   @override
   State<ShareDocumentSheet> createState() => _ShareDocumentSheetState();
@@ -54,6 +58,7 @@ class _ShareDocumentSheetState extends State<ShareDocumentSheet> {
   String? _notice;
   String? _createdUrl;
   bool _withLink = true;
+  bool _withTranscripts = false;
   final _to = TextEditingController();
   late final _subject = TextEditingController(text: widget.title);
   final _message = TextEditingController();
@@ -130,6 +135,7 @@ class _ShareDocumentSheetState extends State<ShareDocumentSheet> {
         message: _message.text,
         includeShareLink: _withLink,
         shareExpiresInDays: _expiry.days,
+        includeTranscripts: widget.hasTranscript && _withTranscripts,
       );
       _to.clear();
       setState(() => _notice = 'Sent to ${sent.join(', ')}${_withLink ? ' with a read-only link' : ''}.');
@@ -266,6 +272,15 @@ class _ShareDocumentSheetState extends State<ShareDocumentSheet> {
                   title: const Text('Also include a read-only link'),
                   controlAffinity: ListTileControlAffinity.leading,
                 ),
+                if (widget.hasTranscript)
+                  CheckboxListTile(
+                    key: const ValueKey('email-include-transcripts'),
+                    contentPadding: EdgeInsets.zero,
+                    value: _withTranscripts,
+                    onChanged: (v) => setState(() => _withTranscripts = v ?? false),
+                    title: const Text('Include transcripts in the PDF'),
+                    controlAffinity: ListTileControlAffinity.leading,
+                  ),
                 FilledButton.icon(
                   onPressed: _busy || blocked || !s.emailConfigured || _subject.text.trim().isEmpty ? null : _send,
                   icon: const Icon(Icons.send_outlined),

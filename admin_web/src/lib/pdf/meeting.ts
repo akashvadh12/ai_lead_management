@@ -58,6 +58,11 @@ export interface MeetingPdfInput {
   transcriptLanguage?: DocLanguage;
 }
 
+/** [input] without its transcript unless [include] is true: a transcript is only ever printed when asked for. */
+export function withTranscriptChoice(input: MeetingPdfInput, include?: boolean): MeetingPdfInput {
+  return include === true ? input : { ...input, transcriptText: '' };
+}
+
 /**
  * Sections for the PDF. Free text passes through `tr` (translation); headings, labels and
  * enum values come from `labels`. Empty sections are left out.

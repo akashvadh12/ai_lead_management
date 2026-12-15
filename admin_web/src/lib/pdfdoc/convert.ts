@@ -17,10 +17,11 @@ import { translatorFrom, type Tr } from '../pdf/translate.ts';
 import type { ProjectPlanData } from '../plans/types.ts';
 import { layoutPageDoc, type ContentBlock, type ContentSection, type DocContent, type LayoutOptions } from './layout.ts';
 import type { DocAudience, DocScopeKind, PageDoc } from './types.ts';
+import { withTranscripts } from './transcripts.ts';
 import { hashText, normalizeForKey } from './units.ts';
 
-/** Meeting sections only the team version shows (same as Flutter's ExportVersion.client). */
-export const TEAM_ONLY_MEETING_SECTIONS = ['keyPoints', 'objectives', 'tech', 'integrations', 'design', 'gaps', 'risks', 'dependencies', 'scope', 'transcript'] as const;
+/** Meeting sections only the team version shows (same as Flutter's ExportVersion.client). The transcript is not one of them: it is offered on every version, but only switched on at export. */
+export const TEAM_ONLY_MEETING_SECTIONS = ['keyPoints', 'objectives', 'tech', 'integrations', 'design', 'gaps', 'risks', 'dependencies', 'scope'] as const;
 
 /** Parses "• " / "- " lines into bullets and other lines into paragraphs (like blockHtml). */
 export function parseSectionText(text: string): Array<Omit<ContentBlock, 'aiKey'>> {
@@ -140,7 +141,7 @@ export function buildMeetingAudienceSections(
   tr: Tr,
 ): PdfSection[] {
   if (audience === 'team') return buildMeetingPdfSections(input, labels, language, tr);
-  const sections = buildMeetingPdfSections({ ...input, analysis: clientMeetingAnalysis(input.analysis), transcriptText: '' }, labels, language, tr);
+  const sections = buildMeetingPdfSections({ ...input, analysis: clientMeetingAnalysis(input.analysis) }, labels, language, tr);
   const rename: Record<string, string> = { requirements: labels.agreedRequirements, timeline: labels.timeline, questions: labels.nextSteps };
   return sections
     .filter((s) => !(TEAM_ONLY_MEETING_SECTIONS as readonly string[]).includes(s.id))
@@ -162,6 +163,8 @@ export interface MeetingDocInput {
   /** Translations by id (see lib/pdf/translate.ts); omitted for English. */
   translations?: Record<string, string> | null;
   now?: string;
+  /** Show the transcript section. Off by default: it stays in the document, switched off, until someone opts in at export. */
+  showTranscripts?: boolean;
 }
 
 /** The generated content of a meeting document (also what AI sync compares against). */
@@ -182,7 +185,7 @@ export function meetingDocContent(input: MeetingDocInput): DocContent {
 
 export function meetingPageDoc(input: MeetingDocInput, opts: LayoutOptions = {}): PageDoc {
   const scope = input.scope ?? 'meeting';
-  return layoutPageDoc(
+  const doc = layoutPageDoc(
     meetingDocContent(input),
     {
       id: input.id,
@@ -195,6 +198,7 @@ export function meetingPageDoc(input: MeetingDocInput, opts: LayoutOptions = {})
     },
     opts,
   );
+  return withTranscripts(doc, input.showTranscripts === true, { measurer: opts.measurer });
 }
 
 export interface PlanDocInput {
@@ -356,6 +360,8 @@ export interface ProjectDocInput extends ProjectContentInput {
   brand: string;
   translations?: Record<string, string> | null;
   now?: string;
+  /** Show every meeting's transcript. Off by default (see MeetingDocInput). */
+  showTranscripts?: boolean;
 }
 
 /** Content sections (with stable keys) of a project document. Exported for tests. */
@@ -391,7 +397,7 @@ export function projectDocContent(input: ProjectDocInput): DocContent {
 
 export function projectPageDoc(input: ProjectDocInput, opts: LayoutOptions = {}): PageDoc {
   const labels = pdfLabels(input.language);
-  return layoutPageDoc(
+  const doc = layoutPageDoc(
     projectDocContent(input),
     {
       id: input.id,
@@ -404,4 +410,5 @@ export function projectPageDoc(input: ProjectDocInput, opts: LayoutOptions = {})
     },
     opts,
   );
+  return withTranscripts(doc, input.showTranscripts === true, { measurer: opts.measurer });
 }

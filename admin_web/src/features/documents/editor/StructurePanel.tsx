@@ -5,10 +5,11 @@ import { useMemo, useState } from 'react';
 
 import type { EditorAction } from '@/lib/pdfdoc/editor/state';
 import { listStructure } from '@/lib/pdfdoc/structure';
+import { isTranscriptKey } from '@/lib/pdfdoc/transcripts';
 import type { PageDoc } from '@/lib/pdfdoc/types';
 import { cn } from '@/lib/utils';
 
-/** The PDF's sections (summary, requirements, transcript…): switch each on or off, move it up or down (drag on desktop). */
+/** The PDF's sections (summary, requirements…): switch each on or off, move it up or down (drag on desktop). The transcript is not listed: it is opted into when exporting. */
 export function StructurePanel({
   doc,
   dispatch,
@@ -23,7 +24,10 @@ export function StructurePanel({
   touch?: boolean;
   onClose: () => void;
 }) {
-  const items = useMemo(() => listStructure(doc), [doc]);
+  const all = useMemo(() => listStructure(doc), [doc]);
+  const items = useMemo(() => all.filter((s) => !isTranscriptKey(s.key)), [all]);
+  /** Position in the full list (the transcript is in it, just not shown here). */
+  const slot = (key: string) => all.findIndex((s) => s.key === key);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
   const on = items.filter((i) => !i.hidden).length;
@@ -61,7 +65,7 @@ export function StructurePanel({
               }}
               onDrop={(e) => {
                 e.preventDefault();
-                if (dragFrom !== null && dragFrom !== i) dispatch({ type: 'moveSection', key: items[dragFrom]!.key, to: i });
+                if (dragFrom !== null && dragFrom !== i) dispatch({ type: 'moveSection', key: items[dragFrom]!.key, to: slot(items[i]!.key) });
                 setDragFrom(null);
                 setDropAt(null);
               }}
@@ -87,7 +91,7 @@ export function StructurePanel({
                     title="Move up"
                     disabled={i === 0}
                     className={cn('rounded p-1 hover:bg-[var(--bg-elevated)] disabled:opacity-30', touch && 'p-2')}
-                    onClick={() => dispatch({ type: 'moveSection', key: s.key, to: i - 1 })}
+                    onClick={() => dispatch({ type: 'moveSection', key: s.key, to: slot(items[i - 1]!.key) })}
                   >
                     <ChevronUp className="h-4 w-4" />
                   </button>
@@ -97,7 +101,7 @@ export function StructurePanel({
                     title="Move down"
                     disabled={i === items.length - 1}
                     className={cn('rounded p-1 hover:bg-[var(--bg-elevated)] disabled:opacity-30', touch && 'p-2')}
-                    onClick={() => dispatch({ type: 'moveSection', key: s.key, to: i + 1 })}
+                    onClick={() => dispatch({ type: 'moveSection', key: s.key, to: slot(items[i + 1]!.key) })}
                   >
                     <ChevronDown className="h-4 w-4" />
                   </button>

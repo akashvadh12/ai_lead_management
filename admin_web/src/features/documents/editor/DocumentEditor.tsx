@@ -56,6 +56,7 @@ import type { DocLanguage } from '@/lib/pdf/labels';
 import { editorPageCss, MM_PX } from '@/lib/pdfdoc/editor/view';
 import { applyAiOps, type AiOp } from '@/lib/pdfdoc/ai-edit';
 import { printPageDocInFrame, withFontMeasurer } from '@/lib/pdfdoc/print';
+import { hasTranscript, withTranscripts } from '@/lib/pdfdoc/transcripts';
 import { pendingUpdates } from '@/lib/pdfdoc/sync';
 import { hasEmbedHost, postEmbedEvent, type EmbedBridgeApi } from '@/lib/pdfdoc/editor/embed';
 import type { DocAudience, PageDoc, PageElement } from '@/lib/pdfdoc/types';
@@ -68,6 +69,7 @@ import { EditorCanvas } from './EditorCanvas';
 import { HistoryPanel } from './HistoryPanel';
 import { Inspector } from './Inspector';
 import { PagesPanel } from './PagesPanel';
+import { ExportDialog } from './ExportDialog';
 import { StructurePanel } from './StructurePanel';
 import { EMPTY_FORMAT, readFormatState, type FormatState } from './format';
 import { TextFormatBar } from './TextFormatBar';
@@ -180,6 +182,7 @@ export function DocumentEditor({
   const [structureOpen, setStructureOpen] = useState(false);
   const [shapeMenu, setShapeMenu] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [format, setFormat] = useState<FormatState>(EMPTY_FORMAT);
   const [aiReview, setAiReview] = useState<{ focusId: string | null } | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -307,25 +310,39 @@ export function DocumentEditor({
   /** The host app (Flutter) makes the PDF itself: WebViews cannot print. */
   const hostExports = !!embedded && typeof window !== 'undefined' && hasEmbedHost(window as never, embedded.parentOrigin);
 
-  const exportPdf = useCallback(async () => {
+  /** Makes the PDF. The transcript is only in it when [includeTranscripts] is true (never by default). */
+  const exportPdf = useCallback(async (includeTranscripts = false) => {
     setEditingId(null);
     if (embedded && hasEmbedHost(window as never, embedded.parentOrigin)) {
+      // The host app asks "Include transcripts?" itself and fetches the printable document.
       await flush();
       postEmbedEvent(window as never, { type: 'export', docId: initial.id, orgId: embedded.orgId, revision: savedRevision() ?? 0, title: doc.title }, embedded.parentOrigin);
       return;
     }
     setExporting(true);
     try {
+      const out = withTranscripts(doc, includeTranscripts);
       await runPdfJob(async () => {
-        const urls = await assets.dataUrls(doc);
-        await printPageDocInFrame(doc, { resolveAsset: (id) => urls[id] });
+        const urls = await assets.dataUrls(out);
+        await printPageDocInFrame(out, { resolveAsset: (id) => urls[id] });
       });
+      setExportOpen(false);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not prepare the PDF.', 'error');
     } finally {
       setExporting(false);
     }
   }, [assets, doc, embedded, flush, initial.id, savedRevision, setEditingId, toast]);
+
+  /** Export / Ctrl+P: asks "Include transcripts?" first when the document has a transcript. */
+  const requestExport = useCallback(async () => {
+    if (!hostExports && hasTranscript(doc)) {
+      setEditingId(null);
+      setExportOpen(true);
+      return;
+    }
+    await exportPdf(false);
+  }, [doc, exportPdf, hostExports, setEditingId]);
 
   /** Back / close: saves first; embedded editors tell the host app, others go back. */
   const closeEditor = useCallback(async () => {
@@ -366,13 +383,13 @@ export function DocumentEditor({
         await flush();
         return savedRevision();
       },
-      requestExport: () => exportPdf(),
+      requestExport: () => requestExport(),
     };
     w.brieflyEditorBridge = api;
     return () => {
       if (w.brieflyEditorBridge === api) delete w.brieflyEditorBridge;
     };
-  }, [embedded, closeEditor, exportPdf, flush, savedRevision]);
+  }, [embedded, closeEditor, requestExport, flush, savedRevision]);
 
   async function openVersion(audience: DocAudience, language: DocLanguage) {
     if (!versions) return;
@@ -499,7 +516,7 @@ export function DocumentEditor({
       }
       if (mod && key === 'p' && canExport) {
         e.preventDefault();
-        void exportPdf();
+        void requestExport();
         return;
       }
       if (isTypingTarget(e.target)) return;
@@ -581,7 +598,7 @@ export function DocumentEditor({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canExport, dispatch, exportPdf, flush, page.elements, pageIndex, readOnly, selected, selection.length, setEditingId, stepZoom]);
+  }, [canExport, dispatch, requestExport, flush, page.elements, pageIndex, readOnly, selected, selection.length, setEditingId, stepZoom]);
 
   // Ctrl/⌘ + wheel zooms around the page.
   useEffect(() => {
@@ -614,7 +631,7 @@ export function DocumentEditor({
         </Button>
       )}
     {canExport && (
-      <Button size="sm" variant="solid" onClick={() => void exportPdf()} disabled={exporting} title={hostExports ? 'Export, share or print the PDF' : 'Print or save as PDF (Ctrl+P)'}>
+      <Button size="sm" variant="solid" onClick={() => void requestExport()} disabled={exporting} title={hostExports ? 'Export, share or print the PDF' : 'Print or save as PDF (Ctrl+P)'}>
         {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} {compact ? 'PDF' : 'Export PDF'}
       </Button>
     )}
@@ -1050,8 +1067,9 @@ export function DocumentEditor({
       )}
 
       <InsertBlockDialog key={insertKind ?? 'none'} kind={insertKind} onClose={() => setInsertKind(null)} doc={doc} pageIndex={pageIndex} orgName={orgName ?? docBranding.orgName} dispatch={dispatch} />
+      {exportOpen && <ExportDialog open onClose={() => setExportOpen(false)} onExport={(include) => void exportPdf(include)} exporting={exporting} />}
       {sharingTarget && shareOpen && (
-        <ShareDialog open onClose={() => setShareOpen(false)} target={sharingTarget} title={doc.title} sharing={sharing} flush={flush} />
+        <ShareDialog open onClose={() => setShareOpen(false)} target={sharingTarget} title={doc.title} sharing={sharing} flush={flush} hasTranscript={hasTranscript(doc)} />
       )}
       {library && (
         <>

@@ -62,7 +62,7 @@ test('project document: overview, then one part per meeting, newest first like t
 });
 
 test('project document: team version has everything, client version only client-safe content', () => {
-  const team = allText(projectPageDoc(input()));
+  const team = allText(projectPageDoc(input({ showTranscripts: true })));
   for (const s of ['Tight deadline', 'Payment gateway approval', 'INR 50000', 'Budget: INR 900000', 'Internal overview', 'Client is price sensitive', 'Hello from kickoff.', 'Doctor chat', 'Key points']) {
     assert.ok(team.includes(s), `team should include ${s}`);
   }

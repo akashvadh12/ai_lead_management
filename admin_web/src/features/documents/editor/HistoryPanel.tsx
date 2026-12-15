@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import type { DocumentPersistence, RevisionSummary } from '@/lib/pdfdoc/editor/persistence';
+import { withTranscripts } from '@/lib/pdfdoc/transcripts';
 import type { PageDoc } from '@/lib/pdfdoc/types';
 import { cn } from '@/lib/utils';
 import { PagePreview } from './PagePreview';
@@ -92,7 +93,7 @@ export function HistoryPanel({
     if (preview?.revision === revision) return;
     setPreviewing(true);
     try {
-      setPreview({ revision, doc: await persistence.getRevision(revision) });
+      setPreview({ revision, doc: withTranscripts(await persistence.getRevision(revision), false) });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not open this version.');
     } finally {

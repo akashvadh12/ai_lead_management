@@ -61,7 +61,16 @@ class DocumentSummary {
 
 /// Self-contained, print-exact HTML of a saved document (fonts and images inlined) for the quick viewer.
 class PrintableDocument {
-  const PrintableDocument({required this.id, required this.html, required this.fileName, required this.title, required this.pageCount, required this.revision});
+  const PrintableDocument({
+    required this.id,
+    required this.html,
+    required this.fileName,
+    required this.title,
+    required this.pageCount,
+    required this.revision,
+    this.hasTranscript = false,
+    this.includesTranscripts = false,
+  });
 
   factory PrintableDocument.fromJson(Map<String, dynamic> j) => PrintableDocument(
         id: (j['id'] as String?) ?? '',
@@ -70,6 +79,8 @@ class PrintableDocument {
         title: (j['title'] as String?) ?? 'PDF',
         pageCount: (j['pageCount'] as num?)?.toInt() ?? 1,
         revision: (j['revision'] as num?)?.toInt() ?? 0,
+        hasTranscript: j['hasTranscript'] == true,
+        includesTranscripts: j['includesTranscripts'] == true,
       );
 
   final String id;
@@ -78,6 +89,10 @@ class PrintableDocument {
   final String title;
   final int pageCount;
   final int revision;
+
+  /// The document has a transcript. It is only in [html] when [includesTranscripts] (asked for at export).
+  final bool hasTranscript;
+  final bool includesTranscripts;
 }
 
 /// URLs of the web editor's embedded pages (the web app shares the API origin).

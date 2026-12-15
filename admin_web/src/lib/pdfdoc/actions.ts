@@ -23,6 +23,8 @@ export async function printMeetingPageDoc(opts: {
   title: string;
   subtitle?: string;
   content: MeetingPdfInput;
+  /** Print the transcript section (off by default). */
+  includeTranscripts?: boolean;
 }): Promise<void> {
   let translations: Record<string, string> | null = null;
   // The analysis is always written in English, so every other language needs a translation.
@@ -43,6 +45,7 @@ export async function printMeetingPageDoc(opts: {
         subtitle: opts.subtitle,
         content: opts.content,
         translations,
+        showTranscripts: opts.includeTranscripts === true,
       },
       { measurer },
     ),

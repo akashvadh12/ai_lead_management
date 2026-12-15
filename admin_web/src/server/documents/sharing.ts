@@ -27,6 +27,8 @@ export const emailDocumentSchema = z.object({
   subject: z.string().trim().min(1, 'Add a subject.').max(200),
   message: z.string().trim().max(5000).optional().default(''),
   includeShareLink: z.boolean().optional().default(false),
+  /** Put the transcript in the emailed PDF. Off unless asked for. */
+  includeTranscripts: z.boolean().optional().default(false),
   shareExpiresInDays: z.union([z.literal(7), z.literal(14), z.literal(30), z.null()]).optional().default(14),
 });
 

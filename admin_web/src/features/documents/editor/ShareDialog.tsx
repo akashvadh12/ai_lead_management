@@ -115,6 +115,7 @@ export function ShareDialog({
   title,
   sharing,
   flush,
+  hasTranscript = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -123,6 +124,8 @@ export function ShareDialog({
   sharing: ReturnType<typeof useDocumentSharing>;
   /** Saves pending edits first so the link / email shows the latest version. */
   flush: () => Promise<unknown>;
+  /** The document has a transcript: offer to attach it to the emailed PDF (links never show it). */
+  hasTranscript?: boolean;
 }) {
   const [tab, setTab] = useState<'link' | 'email'>('link');
   const [expiry, setExpiry] = useState<'7' | '14' | '30' | 'never'>('14');
@@ -135,6 +138,7 @@ export function ShareDialog({
   const [subject, setSubject] = useState(title);
   const [message, setMessage] = useState('');
   const [withLink, setWithLink] = useState(true);
+  const [withTranscripts, setWithTranscripts] = useState(false);
   const { state, refresh } = sharing;
   const blocked = !!state && !state.approval.canSend;
 
@@ -187,6 +191,7 @@ export function ShareDialog({
         subject,
         message,
         includeShareLink: withLink,
+        includeTranscripts: hasTranscript && withTranscripts,
         shareExpiresInDays: expiry === 'never' ? null : Number(expiry),
       });
       setNotice(`Sent to ${res.to.join(', ')}${res.shareUrl ? ' with a read-only link' : ''}.`);
@@ -301,6 +306,11 @@ export function ShareDialog({
                 <label className="flex items-center gap-2 text-[12px]">
                   <input type="checkbox" checked={withLink} onChange={(e) => setWithLink(e.target.checked)} /> Also include a read-only link
                 </label>
+                {hasTranscript && (
+                  <label className="flex items-center gap-2 text-[12px]">
+                    <input type="checkbox" checked={withTranscripts} onChange={(e) => setWithTranscripts(e.target.checked)} data-testid="share-include-transcripts" /> Include transcripts in the PDF
+                  </label>
+                )}
                 <Button variant="default" disabled={busy || blocked || !state.emailConfigured || !subject.trim()} onClick={() => void send()} data-testid="share-send-email">
                   {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Send PDF
                 </Button>
