@@ -37,7 +37,6 @@ import {
   normalizeTranscriptSpeakers,
   resolveSpeakerDisplayName,
   type SpeakerMap,
-  type SpeakerMapEntry,
 } from '@/lib/speakers';
 
 export interface MeetingDetailModel {
