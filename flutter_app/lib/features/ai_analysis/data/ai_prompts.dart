@@ -36,15 +36,30 @@ Keep the meaning exactly; do not summarise, correct or add anything. Keep names,
 You receive a JSON array of {"i": index, "text": "..."}. Reply with a single JSON object only:
 {"segments":[{"i": index, "text": "converted text"}]} with one entry per input, same indexes.''';
 
-  static String transcriptionSystem(MeetingLanguage language) => '''
+  static String transcriptionSystem(MeetingLanguage language, {String attendeesBlock = ''}) {
+    final attendees = attendeesBlock.trim().isEmpty ? '' : '\n${attendeesBlock.trim()}\n';
+    return '''
 You are a professional meeting transcriber for a software and digital agency in India.
 Transcribe the audio faithfully, in the language and script requested below. Do not summarise, correct or invent anything.
 ${_languageInstruction(language)}
 Split the transcript into segments at each change of speaker or natural pause (at most about 30 seconds per segment).
 For every segment give the start and end time from the beginning of the audio as MM:SS (or HH:MM:SS for recordings longer than an hour).
 Label speakers consistently as "Speaker 1", "Speaker 2", ... If a speaker's name or role (for example the client) is clearly stated, use it instead, such as "Rahul (Client)".
-Mark unclear words as [inaudible]. If there is no speech, return an empty segments list.
+${attendees}Mark unclear words as [inaudible]. If there is no speech, return an empty segments list.
 Also describe the voices from the audio: overall mood, energy, each speaker's tone, likely role and approximate share of talking time (percent).''';
+  }
+
+  /// Prompt block listing known people for speaker labeling.
+  static String attendeesPromptBlock(Iterable<({String displayName, String role})> attendees) {
+    final lines = [
+      for (final a in attendees)
+        if (a.displayName.trim().isNotEmpty) '- ${a.displayName.trim()} (${a.role})',
+    ];
+    if (lines.isEmpty) return '';
+    return 'Known attendees (use these names when a speaker is clearly one of them; otherwise keep Speaker N):\n'
+        '${lines.join('\n')}\n'
+        'If unsure, use Speaker 1, Speaker 2, ... consistently — do not invent people.';
+  }
 
   static const String transcriptionUser = 'Transcribe this meeting recording.';
 

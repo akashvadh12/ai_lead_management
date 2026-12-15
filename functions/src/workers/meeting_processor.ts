@@ -23,6 +23,11 @@ import {
   shouldSkipJobExecution,
   stripMarkdownCodeFences,
 } from "../lib/job_logic";
+import {
+  formatAttendeesForPrompt,
+  normalizeTranscriptSpeakers,
+  parseAttendees,
+} from "../lib/speakers";
 
 interface WorkerPayload {
   jobId: string;
@@ -55,6 +60,7 @@ interface SqlMeetingRow {
   audioStoragePath: string | null;
   audioFileName: string | null;
   audioMimeType: string | null;
+  attendees?: unknown;
   createdBy: { name: string } | null;
   meetingTranscripts_on_meeting: Array<{
     language: string;
@@ -82,6 +88,7 @@ interface TranscriptPayload {
   segments?: TranscriptSegment[];
   fullText: string;
   voiceAnalysis?: unknown;
+  speakerMap?: unknown;
 }
 
 const DEFAULT_TRANSCRIPTION_MODEL = "gemini-3.5-transcribe";
@@ -138,6 +145,7 @@ export const processMeetingJob = onTaskDispatched(
           projectId project { name description overview }
           title language
           audioStoragePath audioFileName audioMimeType
+          attendees
           createdBy { name }
           meetingTranscripts_on_meeting { language isPrimary transcript model }
           aiAnalyses_on_meeting { transcriptionModel analysisModel createdAt }
@@ -258,11 +266,13 @@ export const processMeetingJob = onTaskDispatched(
               };
             }
 
+            const attendeesBlock = formatAttendeesForPrompt(parseAttendees(meeting.attendees));
             const tx = await geminiGenerate({
               keys: [prepared.key, ...geminiKeys.filter((k) => k !== prepared.key)],
               model: txModel,
               system:
-                `You are a professional meeting transcriber for a software and digital agency. ${languageInstruction(resolvedLang)} Label speakers (Speaker 1, Speaker 2 or names when stated) with mm:ss timestamps and include voiceAnalysis.`,
+                `You are a professional meeting transcriber for a software and digital agency. ${languageInstruction(resolvedLang)} Label speakers (Speaker 1, Speaker 2 or names when stated) with mm:ss timestamps and include voiceAnalysis.` +
+                (attendeesBlock ? `\n${attendeesBlock}` : ""),
               prompt: `Transcribe this meeting recording in ${resolvedLang}.`,
               preparedAudio: { uri: prepared.uri, inlineBase64: prepared.inlineBase64, mimeType: prepared.mimeType },
               responseSchema: TRANSCRIPTION_SCHEMA,
@@ -271,12 +281,25 @@ export const processMeetingJob = onTaskDispatched(
             });
             const parsed = JSON.parse(stripMarkdownCodeFences(tx.text)) as TranscriptPayload;
             const segments = Array.isArray(parsed.segments) ? parsed.segments : [];
-            const fullText = segments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join("\n");
+            const normalized = normalizeTranscriptSpeakers({
+              segments,
+              speakers: parsed.speakers ?? [],
+            });
+            const fullText = normalized.segments
+              .map((s) => `[${(s as TranscriptSegment).start ?? ""}] ${s.speaker}: ${(s as TranscriptSegment).text ?? ""}`)
+              .join("\n");
             return {
               hasSpeech: true,
               complexity: pre.complexity,
               primaryLang: resolvedLang,
-              transcriptObj: { ...parsed, language: resolvedLang, segments, fullText: fullText || "No speech detected." } as TranscriptPayload,
+              transcriptObj: {
+                ...parsed,
+                language: resolvedLang,
+                segments: normalized.segments as TranscriptSegment[],
+                speakers: normalized.speakers,
+                speakerMap: normalized.speakerMap,
+                fullText: fullText || "No speech detected.",
+              } as TranscriptPayload,
             };
           },
         );

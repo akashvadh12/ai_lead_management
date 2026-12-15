@@ -17,14 +17,18 @@ export function languageLabel(language: MeetingLanguage): string {
   return MEETING_LANGUAGES.find((l) => l.key === language)?.label ?? language;
 }
 
-export function transcriptionSystemPrompt(language: MeetingLanguage): string {
+export function transcriptionSystemPrompt(
+  language: MeetingLanguage,
+  attendeesBlock = '',
+): string {
+  const attendees = attendeesBlock.trim() ? `\n${attendeesBlock.trim()}\n` : '';
   return `You are a professional meeting transcriber for a software and digital agency in India.
 Transcribe the audio faithfully, in the language and script requested below. Do not summarise, correct or invent anything.
 ${languageInstruction(language)}
 Split the transcript into segments at each change of speaker or natural pause (at most about 30 seconds per segment).
 For every segment give the start and end time from the beginning of the audio as MM:SS (or HH:MM:SS for recordings longer than an hour).
 Label speakers consistently as "Speaker 1", "Speaker 2", ... If a speaker's name or role (for example the client) is clearly stated, use it instead, such as "Rahul (Client)".
-Mark unclear words as [inaudible]. If there is no speech, return an empty segments list.
+${attendees}Mark unclear words as [inaudible]. If there is no speech, return an empty segments list.
 Also describe the voices from the audio: overall mood, energy, each speaker's tone, likely role and approximate share of talking time (percent).
 Reply ONLY with JSON matching this structure:
 {

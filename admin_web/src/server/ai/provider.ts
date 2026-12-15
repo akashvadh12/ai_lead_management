@@ -30,6 +30,7 @@ import { recordAiKeyUsage } from './key-usage.ts';
 import { geminiCallJson, geminiGenerate as geminiGenerateWithFailover, type GeminiAudioInput } from './gemini/client.ts';
 import { extractJson } from './gemini/extract-json.ts';
 import { chunkItems } from './gemini/generate-core.ts';
+import { normalizeTranscriptSpeakers } from '../../lib/speakers.ts';
 
 export interface ResolvedAiExecutionConfig {
   provider: 'gemini';
@@ -145,15 +146,16 @@ export async function transcribeBufferServer(opts: {
   mimeType: string;
   language: MeetingLanguage;
   keyOverride?: string;
+  attendeesBlock?: string;
 }): Promise<TranscriptData> {
-  const { cfg, audioBuffer, preparedAudio, fileName, mimeType, language, keyOverride } = opts;
+  const { cfg, audioBuffer, preparedAudio, fileName, mimeType, language, keyOverride, attendeesBlock } = opts;
   const scopedCfg = keyOverride
     ? { ...cfg, apiKey: keyOverride, geminiKeys: [keyOverride, ...keysFor(cfg).filter((k) => k !== keyOverride)] }
     : cfg;
   const res = await geminiGenerate({
     cfg: scopedCfg,
     model: cfg.transcriptionModel || AI_PROVIDERS.gemini.transcriptionModel,
-    system: transcriptionSystemPrompt(language),
+    system: transcriptionSystemPrompt(language, attendeesBlock ?? ''),
     prompt: 'Transcribe this meeting recording.',
     audio: !preparedAudio && audioBuffer
       ? { buffer: audioBuffer, mimeType: mimeType.split(';')[0] || mimeType, fileName }
@@ -165,13 +167,20 @@ export async function transcribeBufferServer(opts: {
   });
   const parsed = parseJsonObject<Omit<TranscriptData, 'fullText'>>(res.text);
   const segments = Array.isArray(parsed.segments) ? parsed.segments : [];
-  const fullText = segments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join('\n');
+  const normalized = normalizeTranscriptSpeakers({
+    segments,
+    speakers: parsed.speakers ?? [],
+  });
+  const fullText = normalized.segments
+    .map((s) => `[${s.start ?? ''}] ${s.speaker}: ${s.text ?? ''}`)
+    .join('\n');
   return {
     language: parsed.language ?? language,
-    speakers: parsed.speakers ?? [],
-    segments,
+    speakers: normalized.speakers,
+    segments: normalized.segments as TranscriptData['segments'],
     fullText: fullText || 'No speech detected.',
     voiceAnalysis: parsed.voiceAnalysis,
+    speakerMap: normalized.speakerMap,
   };
 }
 

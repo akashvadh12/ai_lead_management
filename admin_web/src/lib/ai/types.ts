@@ -51,12 +51,20 @@ export interface VoiceAnalysisData {
   notes?: string;
 }
 
+export interface TranscriptSpeakerMapEntry {
+  label: string;
+  displayName: string;
+  type: 'user' | 'lead' | 'custom';
+  refId: string | null;
+}
+
 export interface TranscriptData {
   language?: string;
   speakers?: string[];
   segments: TranscriptSegment[];
   fullText: string;
   voiceAnalysis?: VoiceAnalysisData;
+  speakerMap?: Record<string, TranscriptSpeakerMapEntry>;
 }
 
 export interface RequirementItem {

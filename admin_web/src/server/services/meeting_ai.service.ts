@@ -8,6 +8,7 @@ import {
   type CanonicalMeetingLanguage,
 } from '../../lib/ai/gemini-models.ts';
 import type { MeetingLanguage, TranscriptData } from '../../lib/ai/types.ts';
+import { formatAttendeesForPrompt, parseAttendees } from '../../lib/speakers.ts';
 import { renderAnalysisText, textToHtml } from '../../lib/plans/render.ts';
 import type { AuthContext } from '../auth/context.ts';
 import { requireOrgMembership, requireOrgPermission } from '../authorization/tenant.ts';
@@ -324,6 +325,7 @@ export async function transcribeMeeting(
               mimeType: prepared.mimeType,
               language: primaryLang,
               keyOverride: prepared.key,
+              attendeesBlock: formatAttendeesForPrompt(parseAttendees(meeting.attendees)),
             });
             return { ...tx, language: primaryLang };
           },

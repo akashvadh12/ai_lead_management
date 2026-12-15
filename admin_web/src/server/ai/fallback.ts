@@ -13,6 +13,7 @@ import { geminiCallJson, type GeminiGenerateOptions } from './gemini/client.ts';
 import { runWithProviders, withSchemaInstruction, type ProviderAttempt } from './fallback-core.ts';
 import { formatTimestamp } from '../../lib/ai/chunking.ts';
 import type { TranscriptData } from '../../lib/ai/types.ts';
+import { normalizeTranscriptSpeakers } from '../../lib/speakers.ts';
 
 const OPENAI_BASE = () => (process.env.OPENAI_BASE_URL?.trim() || 'https://api.openai.com/v1').replace(/\/+$/, '');
 const openaiKeys = () => splitKeyList(process.env.OPENAI_API_KEY);
@@ -151,7 +152,14 @@ export async function openaiTranscribePart(buf: Buffer, language: string): Promi
       const segments = (out.segments ?? [])
         .filter((s) => s.text?.trim())
         .map((s) => ({ start: formatTimestamp(s.start), end: formatTimestamp(s.end), speaker: 'Speaker 1', text: s.text.trim() }));
-      return { language, speakers: ['Speaker 1'], segments, fullText: '' };
+      const normalized = normalizeTranscriptSpeakers({ segments, speakers: ['Speaker 1'] });
+      return {
+        language,
+        speakers: normalized.speakers,
+        segments: normalized.segments as TranscriptData['segments'],
+        fullText: '',
+        speakerMap: normalized.speakerMap,
+      };
     } catch (err) {
       last = err;
     }
