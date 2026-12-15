@@ -5,6 +5,7 @@ import {
   Download,
   FileAudio,
   FileDown,
+  FolderInput,
   Loader2,
   RefreshCw,
   Send,
@@ -37,6 +38,7 @@ import { printMeetingPdf } from '@/lib/pdf/actions';
 import { DOC_LANGUAGES, type DocLanguage } from '@/lib/pdf/labels';
 import { isRealtimeConnected, notifySql, subscribeSql } from '@/lib/sqlSync';
 import { cn } from '@/lib/utils';
+import { MoveSessionDialog } from './MoveSessionDialog';
 import { SendDialog } from './SendDialog';
 
 const LANGS = [
@@ -120,6 +122,7 @@ export function SessionPanel({
   const [pdfLang, setPdfLang] = useState<DocLanguage>('en');
   const [pdfBusy, setPdfBusy] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
   const onChangedRef = useRef(onChanged);
@@ -181,6 +184,7 @@ export function SessionPanel({
   const canProcess =
     isSuperadmin || session.createdBy === user?.uid || can('meetings.record') || can('projects.manage');
   const canDownload = isSuperadmin || session.createdBy === user?.uid || can('recordings.download');
+  const canMove = isSuperadmin || session.createdBy === user?.uid || can('meetings.record');
   const canDelete = Boolean(onDeleted) && (isSuperadmin || session.createdBy === user?.uid || can('projects.manage'));
 
   useEffect(() => {
@@ -403,6 +407,11 @@ export function SessionPanel({
           <Button size="sm" variant="solid" disabled={!session.analysis} onClick={() => setSendOpen(true)}>
             <Send className="h-3.5 w-3.5" /> Send
           </Button>
+          {canMove && (
+            <Button size="sm" variant="outline" onClick={() => setMoveOpen(true)} title="Move to project">
+              <FolderInput className="h-3.5 w-3.5" /> Move
+            </Button>
+          )}
           {canDelete && (
             <Button
               size="sm"
@@ -679,6 +688,15 @@ export function SessionPanel({
         onSend={(input) => brieflyApi.sendAnalysis(orgId, session.id, input)}
       />
 
+      {moveOpen && (
+        <MoveSessionDialog
+          open
+          onClose={() => setMoveOpen(false)}
+          orgId={orgId}
+          session={session}
+          onMoved={(next) => onChanged(next)}
+        />
+      )}
       <ConfirmDialog
         open={confirmDeleteOpen}
         onClose={() => setConfirmDeleteOpen(false)}

@@ -10,6 +10,7 @@ import '../../data/meeting_audio_store.dart';
 import '../../data/meeting_repository.dart';
 import '../../domain/meeting.dart';
 import 'meeting_ui.dart';
+import 'move_to_project_sheet.dart';
 
 /// The ⋮ button on a meeting in a list: open, add to a project, rename, delete.
 class MeetingActionsButton extends StatelessWidget {
@@ -34,7 +35,7 @@ class MeetingActionsButton extends StatelessWidget {
       padding: EdgeInsets.zero,
       onSelected: (v) => switch (v) {
         'open' => context.push(AppRoutes.meeting(m.id)),
-        'project' => _addToProject(context),
+        'project' => moveMeetingFlow(context, m),
         'unlink' => _setProject(context, const MeetingLink(), 'Removed from the project'),
         'rename' => _rename(context),
         'delete' => confirmDeleteMeeting(context, m),
@@ -43,21 +44,11 @@ class MeetingActionsButton extends StatelessWidget {
       itemBuilder: (_) => [
         item('open', Icons.open_in_new, 'Open'),
         if (canEdit)
-          item('project', Icons.drive_file_move_outline, m.link.hasProject ? 'Move to another project' : 'Add to project'),
+          item('project', Icons.drive_file_move_outline, 'Move to project'),
         if (canEdit && m.link.hasProject) item('unlink', Icons.link_off_rounded, 'Remove from project'),
         if (canEdit) item('rename', Icons.edit_outlined, 'Rename'),
         if (canDelete) item('delete', Icons.delete_outline, 'Delete'),
       ],
-    );
-  }
-
-  Future<void> _addToProject(BuildContext context) async {
-    final project = await pickProject(context);
-    if (project == null || !context.mounted) return;
-    await _setProject(
-      context,
-      MeetingLink(leadId: project.leadId, leadName: project.leadName, projectId: project.id, projectName: project.name),
-      'Added to ${project.name}',
     );
   }
 
