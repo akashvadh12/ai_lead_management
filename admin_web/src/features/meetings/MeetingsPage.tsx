@@ -1,6 +1,6 @@
 'use client';
 
-import { Mic, Plus, RotateCcw, Volume2 } from 'lucide-react';
+import { FolderInput, Mic, Plus, RotateCcw, Volume2 } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -11,6 +11,7 @@ import { Input, Select } from '@/components/ui/input';
 import { Drawer } from '@/components/ui/modal';
 import { PageLoader } from '@/components/ui/page-loader';
 import { useAuth } from '@/features/auth/useAuth';
+import { MoveSessionDialog } from '@/features/briefly/MoveSessionDialog';
 import { SessionPanel } from '@/features/briefly/SessionPanel';
 import { useOrg } from '@/features/organizations/useOrg';
 import { apiGet } from '@/lib/api/client';
@@ -33,9 +34,11 @@ export function MeetingsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selected, setSelected] = useState<MeetingDetailModel | null>(null);
+  const [moving, setMoving] = useState<MeetingDetailModel | null>(null);
   const [captureOpen, setCaptureOpen] = useState(() => searchParams?.get('capture') === '1');
 
   const canViewAll = can('meetings.view') && can('projects.view');
+  const canMoveAny = can('meetings.record');
 
   const load = useCallback(async () => {
     if (!activeOrgId || !user) {
@@ -181,7 +184,8 @@ export function MeetingsPage() {
                 <th className="py-2 pr-4">Audio</th>
                 <th className="py-2 pr-4">Duration</th>
                 <th className="py-2 pr-4">Status</th>
-                <th className="py-2">Recorded</th>
+                <th className="py-2 pr-4">Recorded</th>
+                <th className="w-10 py-2" aria-label="Actions" />
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -220,12 +224,28 @@ export function MeetingsPage() {
                   <td className="py-3 pr-4">
                     <StatusDot status={m.status} />
                   </td>
-                  <td className="py-3 text-xs text-[var(--text-muted)]">{formatDate(m.createdAt)}</td>
+                  <td className="py-3 pr-4 text-xs text-[var(--text-muted)]">{formatDate(m.createdAt)}</td>
+                  <td className="py-3 text-right">
+                    {(canMoveAny || m.createdBy === user?.uid) && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={'Move ' + m.title + ' to project'}
+                        title="Move to project"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMoving(m);
+                        }}
+                      >
+                        <FolderInput className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </td>
                 </tr>
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-[var(--text-muted)]">
+                  <td colSpan={8} className="py-8 text-center text-[var(--text-muted)]">
                     {hasFilters ? 'No sessions match your current filters.' : 'No sessions recorded yet.'}
                   </td>
                 </tr>
@@ -237,6 +257,19 @@ export function MeetingsPage() {
       )}
 
       <AudioRecorderModal open={captureOpen} onClose={closeModal} />
+      {moving && activeOrgId && (
+        <MoveSessionDialog
+          open
+          onClose={() => setMoving(null)}
+          orgId={activeOrgId}
+          session={moving as unknown as SessionRecord}
+          onMoved={(next) => {
+            const model = next as unknown as MeetingDetailModel;
+            setMeetings((ms) => ms.map((m) => (m.id === model.id ? model : m)));
+            setSelected((prev) => (prev?.id === model.id ? model : prev));
+          }}
+        />
+      )}
       <Drawer
         open={Boolean(selected)}
         onClose={() => {

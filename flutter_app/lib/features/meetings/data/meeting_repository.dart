@@ -290,6 +290,27 @@ class MeetingRepository {
     SqlSyncBus.instance.notify('meetings');
   }
 
+  /// Moves the meeting into an existing project ([projectId]) or into a project created on the
+  /// spot ([newProjectName] for client [newProjectLeadId]). The server also re-points the meeting's
+  /// client, its analyses and its saved PDFs at the new project.
+  Future<Meeting> moveToProject({
+    required String orgId,
+    required String meetingId,
+    String? projectId,
+    String? newProjectName,
+    String? newProjectLeadId,
+  }) async {
+    assert((projectId == null) != (newProjectName == null), 'Pass either projectId or newProjectName.');
+    final data = await _api.post('/organizations/$orgId/meetings/$meetingId/move', {
+      if (newProjectName != null)
+        'newProject': {'name': _clip(newProjectName.trim(), 160), 'leadId': ?newProjectLeadId}
+      else
+        'projectId': projectId,
+    });
+    SqlSyncBus.instance.notifyChannels(const ['meetings', 'analyses', 'projects', 'dashboard']);
+    return _fromMap(data);
+  }
+
   Future<void> delete(String orgId, String meetingId) async {
     await _api.delete('/organizations/$orgId/meetings/$meetingId');
     SqlSyncBus.instance.notify('meetings');

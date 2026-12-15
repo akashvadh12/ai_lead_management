@@ -17,6 +17,7 @@ import '../../../organizations/presentation/organization_cubit.dart';
 import '../../../projects/data/project_repository.dart';
 import '../../../projects/domain/project.dart';
 import '../../domain/meeting.dart';
+import 'move_to_project_sheet.dart';
 
 /// mm:ss, or h:mm:ss for long meetings.
 String formatDuration(Duration d) {
@@ -66,6 +67,7 @@ class MeetingTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final m = meeting;
+    final canMove = context.select<OrganizationCubit, bool>((c) => canMoveMeeting(c.state, m));
     final details = [
       if (m.link.projectName.isNotEmpty) m.link.projectName else if (m.link.leadName.isNotEmpty) m.link.leadName,
       Formatters.relative(m.createdAt),
@@ -93,6 +95,20 @@ class MeetingTile extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     MeetingStatusChip(meeting: m),
+                    if (canMove)
+                      PopupMenuButton<String>(
+                        tooltip: 'More',
+                        padding: EdgeInsets.zero,
+                        iconSize: 20,
+                        icon: const Icon(Icons.more_vert),
+                        onSelected: (_) => moveMeetingFlow(context, m),
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'move',
+                            child: ListTile(leading: Icon(Icons.drive_file_move_outlined), title: Text('Move to project')),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
                 const SizedBox(height: 2),

@@ -36,6 +36,7 @@ import 'widgets/long_meeting_progress.dart';
 import 'widgets/meeting_audio_player.dart';
 import 'widgets/meeting_insights_card.dart';
 import 'widgets/meeting_ui.dart';
+import 'widgets/move_to_project_sheet.dart';
 
 /// One meeting: AI insights and transcript, or its processing / failure
 /// state with a retry.
@@ -339,39 +340,11 @@ class _MeetingViewState extends State<_MeetingView> {
     if (picked != null && mounted) await _transcribe(picked);
   }
 
+  /// Moves the meeting into a project (existing or new); the server re-points its analyses and PDFs.
   Future<void> _link() async {
-    final project = await pickProject(context);
-    if (project == null || !mounted) return;
-    final who = _who();
-    final repo = context.read<MeetingRepository>();
-    final processor = context.read<MeetingProcessor>();
-    final link = MeetingLink(
-      leadId: project.leadId,
-      leadName: project.leadName,
-      projectId: project.id,
-      projectName: project.name,
-    );
-    setState(() => _linking = true);
-    await runGuarded(context, () async {
-      String? analysisId;
-      if (m.isReady && m.transcript != null) {
-        analysisId = await processor.saveToProject(
-          orgId: who.orgId,
-          uid: who.uid,
-          userName: who.name,
-          title: m.title,
-          language: m.language,
-          link: link,
-          source: m.source.isAudio ? AiSourceType.audio : AiSourceType.text,
-          transcript: m.transcript!,
-          analysis: m.analysis!,
-          transcriptionModel: m.transcriptionModel,
-          analysisModel: m.analysisModel ?? 'gemini',
-        );
-      }
-      await repo.setLink(orgId: who.orgId, meetingId: m.id, uid: who.uid, link: link, analysisId: analysisId);
-    }, successMessage: 'Linked to ${project.name}');
-    if (mounted) setState(() => _linking = false);
+    await moveMeetingFlow(context, m, onBusy: (busy) {
+      if (mounted) setState(() => _linking = busy);
+    });
   }
 
   Future<void> _rename() async {
@@ -457,6 +430,7 @@ class _MeetingViewState extends State<_MeetingView> {
   @override
   Widget build(BuildContext context) {
     final canEdit = _canEdit;
+    final canMove = canMoveMeeting(context.watch<OrganizationCubit>().state, m);
     final ready = m.isReady && _retrying == null;
     final shown = _shownTranscript;
     final appBar = AppBar(
@@ -487,16 +461,24 @@ class _MeetingViewState extends State<_MeetingView> {
               builder: (_) => MeetingExportScreen(meeting: m, initialVersion: ExportVersion.team, initialLanguage: lang.meetingLanguage),
             )),
           ),
-        if (canEdit)
+        if (canEdit || canMove)
           PopupMenuButton<String>(
             onSelected: (v) => switch (v) {
               'rename' => _rename(),
+              'move' => _link(),
               'delete' => _delete(),
               _ => null,
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'rename', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Rename'))),
-              PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete'))),
+            itemBuilder: (_) => [
+              if (canEdit)
+                const PopupMenuItem(value: 'rename', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Rename'))),
+              if (canMove)
+                const PopupMenuItem(
+                  value: 'move',
+                  child: ListTile(leading: Icon(Icons.drive_file_move_outlined), title: Text('Move to project')),
+                ),
+              if (canEdit)
+                const PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete'))),
             ],
           ),
       ],
@@ -667,7 +649,7 @@ class _MeetingViewState extends State<_MeetingView> {
   }
 }
 
-/// Which project the meeting belongs to, with "Link to a project".
+/// Which project the meeting belongs to, with "Move" to put it in another (or a first) project.
 class _LinkCard extends StatelessWidget {
   const _LinkCard({required this.meeting, required this.canEdit, required this.linking, required this.onLink});
   final Meeting meeting;
@@ -679,8 +661,10 @@ class _LinkCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final link = meeting.link;
-    final canRecord = context.select<OrganizationCubit, bool>(
-        (c) => c.state.permissions.can(AppPermission.meetingsRecord));
+    final canMove = context.select<OrganizationCubit, bool>((c) => canMoveMeeting(c.state, meeting));
+    final moveButton = linking
+        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+        : TextButton(onPressed: onLink, child: const Text('Move'));
     if (link.hasProject) {
       return Card(
         clipBehavior: Clip.antiAlias,
@@ -688,7 +672,10 @@ class _LinkCard extends StatelessWidget {
           leading: const IconBadge(icon: Icons.folder_rounded, color: AppPalette.brand, size: 36),
           title: Text(link.projectName, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(link.leadName, maxLines: 1, overflow: TextOverflow.ellipsis),
-          trailing: const Icon(Icons.chevron_right),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [if (canMove) moveButton, const Icon(Icons.chevron_right)],
+          ),
           onTap: () => context.go(AppRoutes.project(link.leadId!, link.projectId!)),
         ),
       );
@@ -698,11 +685,7 @@ class _LinkCard extends StatelessWidget {
         leading: const IconBadge(icon: Icons.link_off_rounded, color: AppPalette.muted, size: 36),
         title: const Text('Not linked to a project'),
         subtitle: Text('Link it to save the results with a client.', style: theme.textTheme.bodySmall),
-        trailing: canEdit && canRecord
-            ? (linking
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : TextButton(onPressed: onLink, child: const Text('Link')))
-            : null,
+        trailing: canMove ? moveButton : null,
       ),
     );
   }

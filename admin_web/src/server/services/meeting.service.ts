@@ -10,7 +10,17 @@ import { scheduleRealtimeSignal } from '../realtime/signals.ts';
 import { recordActivity } from './activity.service.ts';
 import { hydrateMeetingDto, type RawMeetingRow } from './hydration.ts';
 import {
+  canMoveMeeting,
+  isMeetingBusy,
+  leadForNewProject,
+  planMeetingMove,
+  type MoveMeetingInput,
+} from './meeting-move.ts';
+import { createProject, createProjectSchema, getProjectDetail } from './project.service.ts';
+import {
   deleteMeetingArchive,
+  dropMovedMeetingArchive,
+  getMeetingArchiveFolder,
   resolveMeetingAudioUploadPath,
   syncMeetingArchive,
 } from '../storage/archive.ts';
@@ -372,6 +382,10 @@ export async function updateMeeting(
     throw new ApiError(403, 'FORBIDDEN', 'Missing meetings.record permission.');
   }
 
+  if (input.projectId && input.projectId !== existing.projectId) {
+    await assertProjectInOrganization(organizationId, input.projectId);
+  }
+
   const vars: Record<string, unknown> = { id: meetingId, updatedByUid: ctx.uid };
   if (input.title !== undefined) vars.title = input.title;
   if (input.status !== undefined) vars.status = input.status;
@@ -529,6 +543,125 @@ export async function updateMeeting(
     actorUid: ctx.uid,
     source: 'server',
   });
+
+  return getMeetingDetail(ctx, organizationId, meetingId);
+}
+
+async function assertProjectInOrganization(organizationId: string, projectId: string): Promise<void> {
+  const res = await gqlRead<{ project: { organizationId: string } | null }>(
+    `query ServerCheckProjectOrg($id: UUID!) { project(id: $id) { organizationId } }`,
+    { id: projectId },
+  );
+  if (!res.project || res.project.organizationId !== organizationId) {
+    throw new ApiError(404, 'NOT_FOUND', 'Project not found.');
+  }
+}
+
+/**
+ * Moves a meeting (session) into another project, or into a project created on the spot, and keeps
+ * everything derived from the link in step: the meeting's client, its AI analyses (project
+ * pages and plans read them by project), its saved PDF documents, the storage archive and the
+ * live-sync signals. Plans already generated keep their own record of the meetings they used.
+ */
+export async function moveMeetingToProject(
+  ctx: AuthContext,
+  organizationId: string,
+  meetingId: string,
+  input: MoveMeetingInput,
+) {
+  const existing = await getMeetingDetail(ctx, organizationId, meetingId);
+  const member = await requireOrgMembership(ctx, organizationId);
+  if (!canMoveMeeting(member.permissions, existing, ctx.uid)) {
+    throw new ApiError(403, 'FORBIDDEN', 'Missing meetings.record permission.');
+  }
+  const busy = () =>
+    new ApiError(409, 'CONFLICT', 'This session is still being processed. Move it when processing finishes.');
+
+  let target: { projectId: string | null; projectLeadId: string | null; projectName: string };
+  if (input.newProject) {
+    // Checked before the project exists so a refused move never leaves an empty project behind.
+    if (isMeetingBusy(existing)) throw busy();
+    const leadId = leadForNewProject(existing, input.newProject.leadId);
+    if (!leadId) throw new ApiError(400, 'VALIDATION_ERROR', 'Choose a client for the new project.');
+    const created = await createProject(
+      ctx,
+      organizationId,
+      createProjectSchema.parse({ leadId, name: input.newProject.name }),
+    );
+    target = { projectId: created.id, projectLeadId: created.leadId, projectName: created.name };
+  } else if (input.projectId) {
+    // 404 outside this organization, 403 for a project the member cannot see.
+    const project = await getProjectDetail(ctx, organizationId, input.projectId);
+    target = { projectId: project.id, projectLeadId: project.leadId, projectName: project.name };
+  } else {
+    target = { projectId: null, projectLeadId: null, projectName: '' };
+  }
+
+  const plan = planMeetingMove(existing, target);
+  if (plan.action === 'noop') return existing;
+  if (!input.newProject && isMeetingBusy(existing)) throw busy();
+
+  const archiveBefore = await getMeetingArchiveFolder(organizationId, meetingId);
+
+  await gqlWrite(
+    `mutation ServerMoveMeetingToProject(
+      $id: UUID!
+      $orgId: UUID!
+      $idText: String!
+      $projectId: UUID
+      $leadId: UUID
+      $actorUid: String!
+    ) @transaction {
+      meeting_update(
+        id: $id
+        data: { projectId: $projectId, leadId: $leadId, updatedByUid: $actorUid, updatedAt_expr: "request.time" }
+      )
+      aiAnalysis_updateMany(
+        where: { meetingId: { eq: $id } }
+        data: { projectId: $projectId, leadId: $leadId }
+      )
+      pdfDocument_updateMany(
+        where: { organizationId: { eq: $orgId }, scopeKind: { eq: "meeting" }, scopeId: { eq: $idText } }
+        data: { projectId: $projectId }
+      )
+    }`,
+    {
+      id: meetingId,
+      orgId: organizationId,
+      idText: meetingId,
+      projectId: plan.projectId,
+      leadId: plan.leadId,
+      actorUid: ctx.uid,
+    },
+  );
+
+  await syncMeetingArchive(organizationId, meetingId);
+  await dropMovedMeetingArchive(organizationId, meetingId, archiveBefore);
+
+  await recordActivity(organizationId, {
+    action: 'meeting.moved',
+    entityType: 'meeting',
+    entityId: meetingId,
+    leadId: plan.leadId,
+    projectId: plan.projectId ?? plan.fromProjectId,
+    actorUid: ctx.uid,
+    summary: plan.projectId
+      ? `${ctx.name} moved meeting "${existing.title}" to project "${target.projectName}"`
+      : `${ctx.name} took meeting "${existing.title}" out of project "${existing.projectName || 'Project'}"`,
+  });
+
+  // Both project pages refresh: the one the meeting left and the one it joined.
+  for (const projectId of new Set([plan.projectId, plan.fromProjectId])) {
+    scheduleRealtimeSignal({
+      organizationId,
+      channels: ['meetings', 'projects', 'analyses', 'dashboard'],
+      entityType: 'meeting',
+      entityId: meetingId,
+      projectId,
+      actorUid: ctx.uid,
+      source: 'server',
+    });
+  }
 
   return getMeetingDetail(ctx, organizationId, meetingId);
 }

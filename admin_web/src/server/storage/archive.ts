@@ -639,6 +639,63 @@ export async function syncMeetingArchive(organizationId: string, meetingId: stri
   });
 }
 
+/** Storage folder holding a meeting's archive files (next to its audio, else by client/project). */
+export async function getMeetingArchiveFolder(organizationId: string, meetingId: string): Promise<string | null> {
+  if (process.env.NODE_ENV === 'test') return null;
+  try {
+    const res = await gqlRead<{
+      organization: { id: string; name: string } | null;
+      meeting: {
+        id: string;
+        organizationId: string;
+        title: string;
+        createdAt: string;
+        audioStoragePath: string | null;
+        lead: { id: string; name: string; companyName: string } | null;
+        project: { id: string; name: string } | null;
+      } | null;
+    }>(
+      `query ArchiveMeetingFolder($orgId: UUID!, $meetingId: UUID!) {
+        organization(id: $orgId) { id name }
+        meeting(id: $meetingId) {
+          id organizationId title createdAt audioStoragePath
+          lead { id name companyName }
+          project { id name }
+        }
+      }`,
+      { orgId: organizationId, meetingId },
+    );
+    const { organization: org, meeting } = res;
+    if (!org || !meeting || meeting.organizationId !== organizationId) return null;
+    return (
+      extractMeetingFolderFromAudioPath(meeting.audioStoragePath) ??
+      buildMeetingFolderPath(
+        org,
+        { id: meeting.id, title: meeting.title, date: meeting.createdAt },
+        { lead: meeting.lead, project: meeting.project },
+      )
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * After a meeting moved to another project: its archive folder (which follows the client/project
+ * unless the audio already fixed it) may have changed. Removes the previous folder once the new one is written.
+ */
+export async function dropMovedMeetingArchive(
+  organizationId: string,
+  meetingId: string,
+  previousFolder: string | null,
+): Promise<void> {
+  if (!previousFolder) return;
+  await safeSync(`meeting-move:${meetingId}`, async () => {
+    const next = await getMeetingArchiveFolder(organizationId, meetingId);
+    if (next && next !== previousFolder) await deleteStoragePrefix(previousFolder);
+  });
+}
+
 export async function deleteMeetingArchive(
   organizationId: string,
   meeting: {
