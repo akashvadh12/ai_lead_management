@@ -87,16 +87,24 @@
       "android": {
         "default": {
           "projectId": "resiliencesoft-briefly-ai",
-          "appId": "1:20683676537:android:cb8a3f55736566638f6da8",
+          "appId": "1:20683676537:android:39467d51b6b4dc198f6da8",
           "fileOutput": "flutter_app/android/app/google-services.json"
+        }
+      },
+      "ios": {
+        "default": {
+          "projectId": "resiliencesoft-briefly-ai",
+          "appId": "1:20683676537:ios:0b8559402a31df7c8f6da8",
+          "uploadDebugSymbols": false,
+          "fileOutput": "flutter_app/ios/Runner/GoogleService-Info.plist"
         }
       },
       "dart": {
         "flutter_app/lib/firebase_options.dart": {
           "projectId": "resiliencesoft-briefly-ai",
           "configurations": {
-            "android": "1:20683676537:android:cb8a3f55736566638f6da8",
-            "ios": "1:20683676537:ios:c4a3893cf801b2828f6da8",
+            "android": "1:20683676537:android:39467d51b6b4dc198f6da8",
+            "ios": "1:20683676537:ios:0b8559402a31df7c8f6da8",
             "web": "1:20683676537:web:20d992fbd048821d8f6da8"
           }
         }

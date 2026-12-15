@@ -58,17 +58,17 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyBFnbBDXy4btosPtUaH5Cx4fwqJC7t-Pwo',
-    appId: '1:20683676537:android:cb8a3f55736566638f6da8',
+    appId: '1:20683676537:android:39467d51b6b4dc198f6da8',
     messagingSenderId: '20683676537',
     projectId: 'resiliencesoft-briefly-ai',
     storageBucket: 'resiliencesoft-briefly-ai.firebasestorage.app',
   );
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyD5u8XX3mT8wFxzCel2FXLue1K_gKbit1U',
-    appId: '1:20683676537:ios:c4a3893cf801b2828f6da8',
+    appId: '1:20683676537:ios:0b8559402a31df7c8f6da8',
     messagingSenderId: '20683676537',
     projectId: 'resiliencesoft-briefly-ai',
     storageBucket: 'resiliencesoft-briefly-ai.firebasestorage.app',
-    iosBundleId: 'com.example.leadIntel',
+    iosBundleId: 'com.resiliencesoft.brieflyai',
   );
 }
