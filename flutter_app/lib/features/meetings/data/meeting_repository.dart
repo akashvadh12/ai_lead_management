@@ -230,11 +230,23 @@ class MeetingRepository {
   static Map<String, dynamic> transcriptsForStorage(Map<MeetingLanguage, Transcript> transcripts) => {
         for (final e in transcripts.entries)
           e.key.key: {
-            'fullText': _clip(e.value.fullText, maxLanguageChars),
+            ...AiAnalysisRepository.transcriptForStorage(e.value),
             'language': e.key.label,
-            'speakers': e.value.speakers,
           },
       };
+
+  Future<void> saveSpeakerMap({
+    required String orgId,
+    required String meetingId,
+    required Map<MeetingLanguage, Transcript> transcripts,
+    Transcript? primary,
+  }) async {
+    await _api.patch('/organizations/$orgId/meetings/$meetingId', {
+      if (primary != null) 'transcript': AiAnalysisRepository.transcriptForStorage(primary),
+      'transcripts': transcriptsForStorage(transcripts),
+    });
+    SqlSyncBus.instance.notify('meetings');
+  }
 
   static const maxLanguageChars = 100000;
 

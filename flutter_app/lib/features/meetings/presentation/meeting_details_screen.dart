@@ -37,6 +37,7 @@ import 'meeting_cubits.dart';
 import 'widgets/long_meeting_progress.dart';
 import 'widgets/meeting_audio_player.dart';
 import 'widgets/meeting_actions.dart';
+import 'widgets/manage_speakers_sheet.dart';
 import 'widgets/meeting_client_asks_card.dart';
 import 'widgets/meeting_insights_card.dart';
 import 'widgets/meeting_ui.dart';
@@ -599,7 +600,15 @@ class _MeetingViewState extends State<_MeetingView> {
           Column(
             children: [
               _transcriptHeader(context, canEdit),
-              Expanded(child: shown == null ? const EmptyState(icon: Icons.subject, title: 'No transcript') : TranscriptView(transcript: shown)),
+              Expanded(
+                child: shown == null
+                    ? const EmptyState(icon: Icons.subject, title: 'No transcript')
+                    : TranscriptView(
+                        transcript: shown,
+                        currentUserId: context.read<OrganizationCubit>().state.uid,
+                        onSpeakerTap: canEdit ? (_) => _manageSpeakers(context) : null,
+                      ),
+              ),
             ],
           ),
         ]),
@@ -645,9 +654,48 @@ class _MeetingViewState extends State<_MeetingView> {
                 label: const Text('Re-transcribe'),
                 onPressed: _chooseRetranscribe,
               ),
+            if (canEdit && shownHasSegments)
+              ActionChip(
+                avatar: const Icon(Icons.group_rounded, size: 18),
+                label: const Text('Manage speakers'),
+                onPressed: () => _manageSpeakers(context),
+              ),
           ],
         ),
       ),
+    );
+  }
+
+  bool get shownHasSegments => (_shownTranscript?.segments.isNotEmpty ?? false);
+
+  Future<void> _manageSpeakers(BuildContext context) async {
+    final shown = _shownTranscript;
+    if (shown == null || shown.segments.isEmpty) return;
+    final org = context.read<OrganizationCubit>().state;
+    final session = context.read<SessionCubit>().state;
+    final updated = await showManageSpeakersSheet(
+      context: context,
+      transcript: shown,
+      currentUserId: org.uid ?? '',
+      currentUserName: org.member?.displayName ?? session.displayName,
+    );
+    if (updated == null || !mounted) return;
+    final lang = _selectedLanguage;
+    final all = <MeetingLanguage, Transcript>{
+      for (final e in m.transcripts.entries)
+        e.key: e.key == lang ? updated : e.value.withSpeakerMap(updated.speakerMap),
+      if (!m.transcripts.containsKey(lang)) lang: updated,
+    };
+    final primary = (m.transcript == null || lang == MeetingLanguage.english) ? updated : m.transcript!.withSpeakerMap(updated.speakerMap);
+    await runGuarded(
+      context,
+      () => context.read<MeetingRepository>().saveSpeakerMap(
+            orgId: org.orgId,
+            meetingId: m.id,
+            transcripts: all,
+            primary: primary,
+          ),
+      successMessage: 'Speakers updated',
     );
   }
 

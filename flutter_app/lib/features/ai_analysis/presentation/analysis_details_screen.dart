@@ -297,14 +297,23 @@ class _RequirementTile extends StatelessWidget {
   }
 }
 
-/// Timestamped, speaker-labelled transcript (or plain text).
+/// Chat-style transcript: me on the right, others on the left.
 class TranscriptView extends StatelessWidget {
-  const TranscriptView({super.key, required this.transcript});
+  const TranscriptView({
+    super.key,
+    required this.transcript,
+    this.currentUserId,
+    this.onSpeakerTap,
+  });
+
   final Transcript transcript;
+  final String? currentUserId;
+  final void Function(String speakerId)? onSpeakerTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     if (transcript.isEmpty) {
       return const EmptyState(icon: Icons.subject, title: 'No transcript');
     }
@@ -332,28 +341,76 @@ class TranscriptView extends StatelessWidget {
                 [
                   if (transcript.language.isNotEmpty) 'Language: ${transcript.language}',
                   '${transcript.segments.length} segments',
-                  if (speakers.isNotEmpty) 'Speakers: ${speakers.join(', ')}',
+                  if (speakers.isNotEmpty)
+                    'Speakers: ${speakers.map(transcript.displayNameFor).join(', ')}',
                 ].join(' · '),
                 style: theme.textTheme.bodySmall,
               ),
             );
           }
           final s = transcript.segments[i - 1];
+          final mine = transcript.isMe(s.speaker, currentUserId);
+          final name = s.speaker.isEmpty ? '' : transcript.displayNameFor(s.speaker);
+          final bubbleColor = mine ? scheme.primaryContainer : scheme.surfaceContainerHighest;
+          final align = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
           return Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(
-                width: 56,
-                child: Text(formatTimestamp(s.start), style: theme.textTheme.bodySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
-              ),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if (s.speaker.isNotEmpty)
-                    Text(s.speaker, style: theme.textTheme.labelLarge?.copyWith(color: colorFor(s.speaker))),
-                  SelectableText(s.text),
-                ]),
-              ),
-            ]),
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Column(
+              crossAxisAlignment: align,
+              children: [
+                if (name.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4, left: 4, right: 4),
+                    child: GestureDetector(
+                      onTap: onSpeakerTap == null || s.speaker.isEmpty ? null : () => onSpeakerTap!(s.speaker),
+                      child: Text(
+                        name,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: mine ? scheme.primary : colorFor(s.speaker),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                Align(
+                  alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: bubbleColor,
+                        borderRadius: BorderRadius.only(
+                          topLeft: const Radius.circular(16),
+                          topRight: const Radius.circular(16),
+                          bottomLeft: Radius.circular(mine ? 16 : 4),
+                          bottomRight: Radius.circular(mine ? 4 : 16),
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SelectableText(s.text),
+                            if (formatTimestamp(s.start).isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  formatTimestamp(s.start),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           );
         },
       ),
