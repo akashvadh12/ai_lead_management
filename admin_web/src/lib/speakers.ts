@@ -1,0 +1,142 @@
+/** Stable speaker IDs + person map for meeting transcripts (pure). */
+
+export type SpeakerPersonType = 'user' | 'lead' | 'custom';
+
+export type SpeakerMapEntry = {
+  label: string;
+  displayName: string;
+  type: SpeakerPersonType;
+  refId: string | null;
+};
+
+export type SpeakerMap = Record<string, SpeakerMapEntry>;
+
+type Seg = { speaker: string; text?: string; start?: number; end?: number; [k: string]: unknown };
+
+const SPK_RE = /^spk_\d+$/i;
+
+function emptyEntry(label: string): SpeakerMapEntry {
+  return { label, displayName: '', type: 'custom', refId: null };
+}
+
+/** Seed map entries from raw labels (order preserved, deduped). */
+export function seedMapFromLabels(labels: string[]): SpeakerMap {
+  const { speakerMap } = normalizeTranscriptSpeakers({
+    segments: labels.filter(Boolean).map((speaker) => ({ speaker, text: '' })),
+  });
+  return speakerMap;
+}
+
+/**
+ * Convert AI labels (Speaker 1, names, …) into stable spk_N ids.
+ * Existing spk_* ids are kept. Map entries for new ids start unassigned.
+ */
+export function normalizeTranscriptSpeakers(input: {
+  segments: Seg[];
+  speakers?: string[];
+  speakerMap?: SpeakerMap;
+}): { segments: Seg[]; speakers: string[]; speakerMap: SpeakerMap } {
+  const existing = { ...(input.speakerMap ?? {}) };
+  const labelToId = new Map<string, string>();
+  let next = 1;
+
+  const maxExisting = Object.keys(existing)
+    .map((k) => {
+      const m = /^spk_(\d+)$/i.exec(k);
+      return m ? Number(m[1]) : 0;
+    })
+    .reduce((a, b) => Math.max(a, b), 0);
+  next = Math.max(next, maxExisting + 1);
+
+  for (const [id, entry] of Object.entries(existing)) {
+    if (!SPK_RE.test(id)) continue;
+    const sid = `spk_${id.match(/\d+/)?.[0]}`;
+    if (entry?.label) labelToId.set(entry.label.trim().toLowerCase(), sid);
+    labelToId.set(sid.toLowerCase(), sid);
+  }
+
+  function alloc(raw: string): string {
+    const label = String(raw ?? '').trim();
+    if (!label) return '';
+    const key = label.toLowerCase();
+    const hit = labelToId.get(key);
+    if (hit) return hit;
+    if (SPK_RE.test(label)) {
+      const sid = `spk_${label.match(/\d+/)![0]}`;
+      labelToId.set(key, sid);
+      labelToId.set(sid, sid);
+      if (!existing[sid]) existing[sid] = emptyEntry(label);
+      return sid;
+    }
+    const sid = `spk_${next++}`;
+    labelToId.set(key, sid);
+    existing[sid] = emptyEntry(label);
+    return sid;
+  }
+
+  const segments = input.segments.map((s) => {
+    const id = alloc(s.speaker);
+    return id ? { ...s, speaker: id } : { ...s, speaker: '' };
+  });
+
+  const order: string[] = [];
+  const seen = new Set<string>();
+  for (const s of segments) {
+    if (!s.speaker || seen.has(s.speaker)) continue;
+    seen.add(s.speaker);
+    order.push(s.speaker);
+  }
+  for (const raw of input.speakers ?? []) {
+    const id = alloc(raw);
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      order.push(id);
+    }
+  }
+
+  const speakerMap: SpeakerMap = {};
+  for (const id of order) {
+    speakerMap[id] = existing[id] ?? emptyEntry(id);
+  }
+  // Keep any mapped ids that somehow have no segments yet
+  for (const [id, entry] of Object.entries(existing)) {
+    if (SPK_RE.test(id) && !speakerMap[id]) speakerMap[id] = entry;
+  }
+
+  return { segments, speakers: order, speakerMap };
+}
+
+export function resolveSpeakerDisplayName(map: SpeakerMap | undefined, speakerId: string): string {
+  const id = String(speakerId ?? '').trim();
+  if (!id) return '';
+  const e = map?.[id];
+  if (!e) return id;
+  const name = (e.displayName || e.label || id).trim();
+  return name || id;
+}
+
+export function mergeSpeakers(
+  map: SpeakerMap,
+  segments: { speaker: string }[],
+  sourceId: string,
+  targetId: string,
+): { speakerMap: SpeakerMap; segments: { speaker: string }[] } {
+  if (!sourceId || !targetId || sourceId === targetId) {
+    return { speakerMap: { ...map }, segments: segments.map((s) => ({ ...s })) };
+  }
+  const nextMap = { ...map };
+  if (!nextMap[targetId] && nextMap[sourceId]) {
+    nextMap[targetId] = { ...nextMap[sourceId] };
+  }
+  delete nextMap[sourceId];
+  const nextSegs = segments.map((s) => ({
+    ...s,
+    speaker: s.speaker === sourceId ? targetId : s.speaker,
+  }));
+  return { speakerMap: nextMap, segments: nextSegs };
+}
+
+export function isMeSpeaker(entry: SpeakerMapEntry | undefined, currentUserId: string | null): boolean {
+  if (!entry || !currentUserId) return false;
+  return entry.type === 'user' && entry.refId === currentUserId;
+}
