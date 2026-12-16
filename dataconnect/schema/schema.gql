@@ -199,6 +199,8 @@ type Meeting
   language: String! @default(value: "auto")
   durationSeconds: Int! @default(value: 0)
   summary: String! @default(value: "")
+  /// Optional meeting participants for STT context + speaker mapping (JSON array).
+  attendees: Any @default(value: [])
   errorMessage: String! @default(value: "")
   audioStoragePath: String
   audioFileName: String

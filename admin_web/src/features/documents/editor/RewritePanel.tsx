@@ -35,11 +35,14 @@ export function RewritePanel({
   language,
   rewrite,
   dispatch,
+  onReveal,
 }: {
   el: TextElement;
   language: DocLanguage;
   rewrite: NonNullable<DocumentPersistence['rewrite']>;
   dispatch: (a: EditorAction) => void;
+  /** After Apply, trigger the canvas AI design-cursor reveal for this box. */
+  onReveal?: (elementId: string) => void;
 }) {
   const [action, setAction] = useState<RewriteAction>('shorten');
   const [instruction, setInstruction] = useState('');
@@ -142,6 +145,7 @@ export function RewritePanel({
               onClick={() => {
                 dispatch({ type: 'rewriteText', id: el.id, blocks: rewriteItemsToBlocks(preview.items, newId), blockIndex: preview.blockIndex });
                 setPreview(null);
+                onReveal?.(el.id);
               }}
             >
               Apply

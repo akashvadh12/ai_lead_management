@@ -4,6 +4,7 @@ import '../../../core/utils/firestore_utils.dart';
 import '../../ai_analysis/domain/ai_analysis_record.dart';
 import '../../ai_analysis/domain/json_read.dart';
 import '../../ai_analysis/domain/meeting_analysis.dart';
+import '../../ai_analysis/domain/speaker_person.dart';
 import '../../ai_analysis/domain/transcript.dart';
 
 enum MeetingStatus {
@@ -82,6 +83,7 @@ class Meeting extends Equatable {
     this.link = const MeetingLink(),
     this.analysisId,
     this.summary = '',
+    this.attendees = const [],
     this.errorMessage = '',
     this.transcript,
     this.transcripts = const {},
@@ -138,6 +140,14 @@ class Meeting extends Equatable {
       ),
       analysisId: readOptString(m['analysisId']),
       summary: readString(m['summary']),
+      attendees: [
+        for (final e in readMapList(m['attendees']))
+          SpeakerMapEntry.attendee(
+            displayName: readString(e['displayName']),
+            type: parseSpeakerPersonType(e['type']),
+            refId: readOptString(e['refId']),
+          ),
+      ].where((a) => a.displayName.trim().isNotEmpty).toList(),
       errorMessage: readString(m['errorMessage']),
       transcript: transcript,
       transcripts: transcripts,
@@ -167,6 +177,8 @@ class Meeting extends Equatable {
   final MeetingLink link;
   final String? analysisId;
   final String summary;
+  /// People expected in the meeting (leads / team / custom) for STT + mapping.
+  final List<SpeakerMapEntry> attendees;
   final String errorMessage;
   /// Primary transcript (English when available) with timestamps.
   final Transcript? transcript;
@@ -210,6 +222,7 @@ class Meeting extends Equatable {
         link,
         analysisId,
         summary,
+        attendees,
         errorMessage,
         transcript,
         transcripts,

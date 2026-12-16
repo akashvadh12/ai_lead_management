@@ -2,7 +2,7 @@
 
 import { ChevronDown, FileText, Loader2, PenLine, Printer, UserRound, Users } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
@@ -44,7 +44,12 @@ export function EditPdfButton({
   defaultLanguage?: DocLanguage;
   label?: string;
   /** Offers "Full PDF" (print or save every section in the chosen language). */
-  full?: { run: (language: DocLanguage) => Promise<void>; busy?: boolean };
+  full?: {
+    run: (language: DocLanguage, opts: { includeTranscripts: boolean }) => Promise<void>;
+    busy?: boolean;
+    /** The source has a transcript: show the "Include transcripts" switch (off every time the menu opens). */
+    hasTranscript?: boolean;
+  };
   /** Source of the documents, to show which versions are saved already. */
   scope?: { kind: DocScopeKind; id: string };
 }) {
@@ -54,6 +59,7 @@ export function EditPdfButton({
   const [menu, setMenu] = useState(false);
   const [busy, setBusy] = useState<PdfVersionKey | null>(null);
   const [picked, setPicked] = useState<DocLanguage | null>(null);
+  const [includeTranscripts, setIncludeTranscripts] = useState(false);
   const [existing, setExisting] = useState<Partial<Record<DocAudience, string | null>>>({});
   const language: DocLanguage = picked ?? (defaultLanguage === 'hi' ? 'hi' : 'en');
   const canEdit = can('documents.edit');
@@ -91,7 +97,7 @@ export function EditPdfButton({
     setBusy(key);
     try {
       if (key === 'full') {
-        await full?.run(language);
+        await full?.run(language, { includeTranscripts: !!full.hasTranscript && includeTranscripts });
         setBusy(null);
         return;
       }
@@ -109,7 +115,10 @@ export function EditPdfButton({
       <Button
         size="sm"
         variant="outline"
-        onClick={() => setMenu((v) => !v)}
+        onClick={() => {
+          setIncludeTranscripts(false);
+          setMenu((v) => !v);
+        }}
         disabled={(disabled && !full) || working}
         title={disabled && !full ? disabledReason : 'Full PDF, or the saved client / team version (editable)'}
         aria-haspopup="menu"
@@ -143,20 +152,27 @@ export function EditPdfButton({
             {options.map((o) => {
               const Icon = ICONS[o.key];
               return (
-                <button
-                  key={o.key}
-                  type="button"
-                  role="menuitem"
-                  disabled={o.disabled}
-                  onClick={() => void choose(o.key)}
-                  className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--bg-elevated)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                >
-                  <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[#2563eb]" />
-                  <span>
-                    <span className="block text-[13px] font-medium text-[var(--text-primary)]">{o.label}</span>
-                    <span className="block text-[11px] text-[var(--text-muted)]">{o.reason ?? o.hint}</span>
-                  </span>
-                </button>
+                <Fragment key={o.key}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={o.disabled}
+                    onClick={() => void choose(o.key)}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--bg-elevated)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                  >
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[#2563eb]" />
+                    <span>
+                      <span className="block text-[13px] font-medium text-[var(--text-primary)]">{o.label}</span>
+                      <span className="block text-[11px] text-[var(--text-muted)]">{o.reason ?? o.hint}</span>
+                    </span>
+                  </button>
+                  {o.key === 'full' && full?.hasTranscript && (
+                    <label className="mx-2.5 mb-1 flex cursor-pointer items-center gap-2 rounded-lg pl-6.5 text-[11px] text-[var(--text-muted)]">
+                      <input type="checkbox" checked={includeTranscripts} onChange={(e) => setIncludeTranscripts(e.target.checked)} data-testid="full-pdf-include-transcripts" />
+                      Include transcripts (Full PDF)
+                    </label>
+                  )}
+                </Fragment>
               );
             })}
           </div>

@@ -56,10 +56,13 @@ import type { DocLanguage } from '@/lib/pdf/labels';
 import { editorPageCss, MM_PX } from '@/lib/pdfdoc/editor/view';
 import { applyAiOps, type AiOp } from '@/lib/pdfdoc/ai-edit';
 import { printPageDocInFrame, withFontMeasurer } from '@/lib/pdfdoc/print';
+import { hasTranscript, withTranscripts } from '@/lib/pdfdoc/transcripts';
 import { pendingUpdates } from '@/lib/pdfdoc/sync';
 import { hasEmbedHost, postEmbedEvent, type EmbedBridgeApi } from '@/lib/pdfdoc/editor/embed';
 import type { DocAudience, PageDoc, PageElement } from '@/lib/pdfdoc/types';
+import { prefersReducedMotion } from '@/lib/ui/prefers-reduced-motion';
 import { cn } from '@/lib/utils';
+import { AiDesignReveal } from './AiDesignReveal';
 import { AiUpdatesDialog } from './AiUpdatesDialog';
 import { BrandingDialog } from './BrandingDialog';
 import { InsertBlockDialog, type InsertBlockKind } from './InsertBlockDialog';
@@ -68,6 +71,7 @@ import { EditorCanvas } from './EditorCanvas';
 import { HistoryPanel } from './HistoryPanel';
 import { Inspector } from './Inspector';
 import { PagesPanel } from './PagesPanel';
+import { ExportDialog } from './ExportDialog';
 import { StructurePanel } from './StructurePanel';
 import { EMPTY_FORMAT, readFormatState, type FormatState } from './format';
 import { TextFormatBar } from './TextFormatBar';
@@ -180,6 +184,7 @@ export function DocumentEditor({
   const [structureOpen, setStructureOpen] = useState(false);
   const [shapeMenu, setShapeMenu] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [format, setFormat] = useState<FormatState>(EMPTY_FORMAT);
   const [aiReview, setAiReview] = useState<{ focusId: string | null } | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -197,10 +202,13 @@ export function DocumentEditor({
   const [drawer, setDrawer] = useState<'pages' | 'panel' | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [copyNotice, setCopyNotice] = useState<{ targetId: string; targetAudience: DocAudience; message: string } | null>(null);
+  const [aiRevealIds, setAiRevealIds] = useState<string[]>([]);
   const editableRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const replaceTargetRef = useRef<string | null>(null);
+  const pageIndexRef = useRef(pageIndex);
+  pageIndexRef.current = pageIndex;
 
   const zoom = zoomMode === 'fit' ? fitZoom : zoomMode;
   // Editing ends by itself when the edited box disappears (undo, delete, page change).
@@ -307,25 +315,39 @@ export function DocumentEditor({
   /** The host app (Flutter) makes the PDF itself: WebViews cannot print. */
   const hostExports = !!embedded && typeof window !== 'undefined' && hasEmbedHost(window as never, embedded.parentOrigin);
 
-  const exportPdf = useCallback(async () => {
+  /** Makes the PDF. The transcript is only in it when [includeTranscripts] is true (never by default). */
+  const exportPdf = useCallback(async (includeTranscripts = false) => {
     setEditingId(null);
     if (embedded && hasEmbedHost(window as never, embedded.parentOrigin)) {
+      // The host app asks "Include transcripts?" itself and fetches the printable document.
       await flush();
       postEmbedEvent(window as never, { type: 'export', docId: initial.id, orgId: embedded.orgId, revision: savedRevision() ?? 0, title: doc.title }, embedded.parentOrigin);
       return;
     }
     setExporting(true);
     try {
+      const out = withTranscripts(doc, includeTranscripts);
       await runPdfJob(async () => {
-        const urls = await assets.dataUrls(doc);
-        await printPageDocInFrame(doc, { resolveAsset: (id) => urls[id] });
+        const urls = await assets.dataUrls(out);
+        await printPageDocInFrame(out, { resolveAsset: (id) => urls[id] });
       });
+      setExportOpen(false);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not prepare the PDF.', 'error');
     } finally {
       setExporting(false);
     }
   }, [assets, doc, embedded, flush, initial.id, savedRevision, setEditingId, toast]);
+
+  /** Export / Ctrl+P: asks "Include transcripts?" first when the document has a transcript. */
+  const requestExport = useCallback(async () => {
+    if (!hostExports && hasTranscript(doc)) {
+      setEditingId(null);
+      setExportOpen(true);
+      return;
+    }
+    await exportPdf(false);
+  }, [doc, exportPdf, hostExports, setEditingId]);
 
   /** Back / close: saves first; embedded editors tell the host app, others go back. */
   const closeEditor = useCallback(async () => {
@@ -366,13 +388,13 @@ export function DocumentEditor({
         await flush();
         return savedRevision();
       },
-      requestExport: () => exportPdf(),
+      requestExport: () => requestExport(),
     };
     w.brieflyEditorBridge = api;
     return () => {
       if (w.brieflyEditorBridge === api) delete w.brieflyEditorBridge;
     };
-  }, [embedded, closeEditor, exportPdf, flush, savedRevision]);
+  }, [embedded, closeEditor, requestExport, flush, savedRevision]);
 
   async function openVersion(audience: DocAudience, language: DocLanguage) {
     if (!versions) return;
@@ -421,10 +443,29 @@ export function DocumentEditor({
     if (message) toast(message, 'success');
   };
 
+  const clearAiReveal = useCallback(() => setAiRevealIds([]), []);
+
+  const startAiReveal = useCallback(
+    (ids: string[], focusPageIndex: number | null) => {
+      if (!ids.length || prefersReducedMotion()) {
+        setAiRevealIds([]);
+        return;
+      }
+      if (focusPageIndex !== null && focusPageIndex !== pageIndexRef.current) {
+        dispatch({ type: 'setPage', index: focusPageIndex });
+      }
+      requestAnimationFrame(() => setAiRevealIds(ids.slice(0, 14)));
+    },
+    [dispatch],
+  );
+
   /** Runs AI edit operations with the real font and commits them as one undoable step. */
   const applyAiEdit = async (ops: AiOp[]) => {
     const result = await withFontMeasurer((measurer) => applyAiOps(doc, ops, { measurer }));
-    if (result.changed) applyWholeDoc(result.doc);
+    if (result.changed) {
+      applyWholeDoc(result.doc);
+      startAiReveal(result.touchedIds, result.focusPageIndex);
+    }
     return result;
   };
 
@@ -499,12 +540,13 @@ export function DocumentEditor({
       }
       if (mod && key === 'p' && canExport) {
         e.preventDefault();
-        void exportPdf();
+        void requestExport();
         return;
       }
       if (isTypingTarget(e.target)) return;
       if (mod && key === 'z') {
         e.preventDefault();
+        setAiRevealIds([]);
         dispatch({ type: e.shiftKey ? 'redo' : 'undo' });
         return;
       }
@@ -581,7 +623,7 @@ export function DocumentEditor({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canExport, dispatch, exportPdf, flush, page.elements, pageIndex, readOnly, selected, selection.length, setEditingId, stepZoom]);
+  }, [canExport, dispatch, requestExport, flush, page.elements, pageIndex, readOnly, selected, selection.length, setEditingId, stepZoom]);
 
   // Ctrl/⌘ + wheel zooms around the page.
   useEffect(() => {
@@ -614,7 +656,7 @@ export function DocumentEditor({
         </Button>
       )}
     {canExport && (
-      <Button size="sm" variant="solid" onClick={() => void exportPdf()} disabled={exporting} title={hostExports ? 'Export, share or print the PDF' : 'Print or save as PDF (Ctrl+P)'}>
+      <Button size="sm" variant="solid" onClick={() => void requestExport()} disabled={exporting} title={hostExports ? 'Export, share or print the PDF' : 'Print or save as PDF (Ctrl+P)'}>
         {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />} {compact ? 'PDF' : 'Export PDF'}
       </Button>
     )}
@@ -700,7 +742,7 @@ export function DocumentEditor({
           </>
         )}
         <span className="mx-1.5 h-6 w-px bg-[var(--border-subtle)]" />
-        <ToolBtn label="Undo (Ctrl+Z)" onClick={() => { setEditingId(null); dispatch({ type: 'undo' }); }} disabled={!canUndo}>
+        <ToolBtn label="Undo (Ctrl+Z)" onClick={() => { setAiRevealIds([]); setEditingId(null); dispatch({ type: 'undo' }); }} disabled={!canUndo}>
           <Undo2 className="h-4 w-4" />
         </ToolBtn>
         <ToolBtn label="Redo (Ctrl+Y)" onClick={() => { setEditingId(null); dispatch({ type: 'redo' }); }} disabled={!canRedo}>
@@ -894,24 +936,28 @@ export function DocumentEditor({
               }
             }}
           >
-            <div data-canvas-pad="1" className={cn('m-auto', compact ? 'p-3' : 'p-8')}>
-              <EditorCanvas
-                doc={doc}
-                page={page}
-                selection={selection}
-                dispatch={dispatch}
-                zoom={zoom}
-                readOnly={readOnly}
-                showMarkers={showMarkers}
-                resolveAsset={resolveAsset}
-                editingId={editingId}
-                setEditingId={setEditingId}
-                editableRef={editableRef}
-                onTextSelectionChange={refreshFormat}
-                onOpenAiUpdate={(id) => setAiReview({ focusId: id })}
-                coarse={coarse}
-              />
-            </div>
+            <AiDesignReveal active={aiRevealIds.length > 0} onComplete={clearAiReveal}>
+              <div data-canvas-pad="1" className={cn('m-auto', compact ? 'p-3' : 'p-8')}>
+                <EditorCanvas
+                  doc={doc}
+                  page={page}
+                  selection={selection}
+                  dispatch={dispatch}
+                  zoom={zoom}
+                  readOnly={readOnly}
+                  showMarkers={showMarkers}
+                  resolveAsset={resolveAsset}
+                  editingId={editingId}
+                  setEditingId={setEditingId}
+                  editableRef={editableRef}
+                  onTextSelectionChange={refreshFormat}
+                  onOpenAiUpdate={(id) => setAiReview({ focusId: id })}
+                  coarse={coarse}
+                  revealIds={aiRevealIds}
+                />
+              </div>
+            </AiDesignReveal>
+            {aiRevealIds.length > 0 && <div className="absolute inset-0 z-20 cursor-wait" aria-hidden />}
           </div>
           {copyNotice && (
             <div role="status" className="absolute bottom-14 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-2.5 text-[12px] shadow-xl">
@@ -1040,6 +1086,7 @@ export function DocumentEditor({
               }}
               onCompareAi={(id) => setAiReview({ focusId: id })}
               onRewrite={persistence.rewrite ? (req) => persistence.rewrite!(req) : undefined}
+              onReveal={(id) => startAiReveal([id], pageIndex)}
             />
           )}
         </aside>
@@ -1050,8 +1097,9 @@ export function DocumentEditor({
       )}
 
       <InsertBlockDialog key={insertKind ?? 'none'} kind={insertKind} onClose={() => setInsertKind(null)} doc={doc} pageIndex={pageIndex} orgName={orgName ?? docBranding.orgName} dispatch={dispatch} />
+      {exportOpen && <ExportDialog open onClose={() => setExportOpen(false)} onExport={(include) => void exportPdf(include)} exporting={exporting} />}
       {sharingTarget && shareOpen && (
-        <ShareDialog open onClose={() => setShareOpen(false)} target={sharingTarget} title={doc.title} sharing={sharing} flush={flush} />
+        <ShareDialog open onClose={() => setShareOpen(false)} target={sharingTarget} title={doc.title} sharing={sharing} flush={flush} hasTranscript={hasTranscript(doc)} />
       )}
       {library && (
         <>

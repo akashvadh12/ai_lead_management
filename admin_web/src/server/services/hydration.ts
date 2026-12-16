@@ -470,6 +470,7 @@ export interface RawMeetingRow {
   language: string;
   durationSeconds: number;
   summary: string;
+  attendees?: unknown;
   errorMessage: string;
   audioStoragePath: string | null;
   audioFileName: string | null;
@@ -502,6 +503,7 @@ export function hydrateMeetingDto(row: RawMeetingRow) {
     durationSeconds: row.durationSeconds,
     analysisId: ax.analysisId,
     summary: row.summary,
+    attendees: Array.isArray(row.attendees) ? row.attendees : [],
     errorMessage: row.errorMessage,
     provider: ax.provider ?? tx.provider,
     transcriptionModel: ax.transcriptionModel ?? tx.transcriptionModel,

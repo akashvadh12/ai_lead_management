@@ -56,3 +56,24 @@ test('the model sees ids, boxes and locks', () => {
   assert.match(s, /\[a\] text/);
   assert.match(s, /\[lock\].*LOCKED/);
 });
+
+test('applyAiOps reports touchedIds for set_text', () => {
+  const r = applyAiOps(doc(), [op({ op: 'set_text', id: 'a', text: 'Hello world' })], { newId: ids });
+  assert.equal(r.changed, true);
+  assert.deepEqual(r.touchedIds, ['a']);
+  assert.equal(r.focusPageIndex, 0);
+});
+
+test('applyAiOps omits deleted ids from touchedIds', () => {
+  const r = applyAiOps(doc(), [op({ op: 'delete', id: 'b' })], { newId: ids });
+  assert.equal(r.changed, true);
+  assert.deepEqual(r.touchedIds, []);
+  assert.equal(r.focusPageIndex, 0);
+});
+
+test('add_text includes new element id and focus page', () => {
+  const r = applyAiOps(doc(), [op({ op: 'add_text', page: 1, text: 'New box' })], { newId: ids });
+  assert.equal(r.changed, true);
+  assert.equal(r.touchedIds.length, 1);
+  assert.equal(r.focusPageIndex, 0);
+});

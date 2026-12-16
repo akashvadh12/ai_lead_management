@@ -7,12 +7,17 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:20683676537:android:cb8a3f55736566638f6da8",
+        "mobilesdk_app_id": "1:20683676537:android:39467d51b6b4dc198f6da8",
         "android_client_info": {
-          "package_name": "com.resiliencesoft.leads_AI"
+          "package_name": "com.resiliencesoft.briefly_ai"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "20683676537-a1vhcmfmnqis8kbam0oc9bi1odc6qc5s.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyBFnbBDXy4btosPtUaH5Cx4fwqJC7t-Pwo"
@@ -20,7 +25,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "20683676537-a1vhcmfmnqis8kbam0oc9bi1odc6qc5s.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "20683676537-ia94r9oloea5htvr46qrimukagm37r3o.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.resiliencesoft.brieflyai"
+              }
+            }
+          ]
         }
       }
     }

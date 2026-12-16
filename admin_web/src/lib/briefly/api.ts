@@ -103,6 +103,11 @@ export const brieflyApi = {
     apiGet<{ items: SessionRecord[] }>(`${org(orgId)}/projects/${projectId}/sessions`),
   sessions: (orgId: string) => apiGet<{ items: SessionRecord[] }>(`${org(orgId)}/meetings?limit=200`),
   session: (orgId: string, meetingId: string) => apiGet<SessionRecord>(`${org(orgId)}/meetings/${meetingId}`),
+  moveSession: (
+    orgId: string,
+    meetingId: string,
+    body: { projectId: string | null } | { newProject: { name: string; leadId?: string } },
+  ) => apiPost<SessionRecord>(`${org(orgId)}/meetings/${meetingId}/move`, body),
   audioUrl: (orgId: string, meetingId: string) =>
     apiGet<{ url: string; expiresAt: string }>(`${org(orgId)}/meetings/${meetingId}/recording/download-url`),
   transcribe: (

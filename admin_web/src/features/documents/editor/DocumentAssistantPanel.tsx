@@ -58,7 +58,7 @@ export function DocumentAssistantPanel({
     setSending(true);
     try {
       const { data } = await apiRequest<{ summary: string; ops: AiOp[] }>(`${base}/assistant/edit`, { method: 'POST', json: { message, selection, page: pageNumber } });
-      const result = data.ops.length ? await onApplyAi(data.ops) : { applied: [], skipped: [], changed: false };
+      const result = data.ops.length ? await onApplyAi(data.ops) : { applied: [], skipped: [], changed: false, touchedIds: [], focusPageIndex: null };
       setTurns((current) => [...current, { id: newId('chat'), role: 'assistant', text: data.summary, result }]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The assistant could not edit the PDF.');

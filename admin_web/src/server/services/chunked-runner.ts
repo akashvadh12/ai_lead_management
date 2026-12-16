@@ -13,6 +13,7 @@ import {
 } from '../../lib/ai/chunking.ts';
 import { QUEUE_MAX_MS, isQuotaText, isRetryLater, nextDelayMs, retryWhileLimited, waitSliced } from './ai-queue.ts';
 import type { MeetingAnalysisData, TranscriptData, TranscriptSegment, VoiceAnalysisData } from '../../lib/ai/types.ts';
+import { normalizeTranscriptSpeakers } from '../../lib/speakers.ts';
 
 export type ChunkStatus = 'pending' | 'queued' | 'running' | 'done' | 'failed';
 export type JobStatus = 'queued' | 'transcribing' | 'analyzing' | 'completed' | 'failed';
@@ -381,11 +382,13 @@ export async function runChunkJob(initial: ChunkJobState, deps: RunnerDeps): Pro
     if (missing.length) throw new Error(`could not read the saved transcript of part ${missing.join(', ')}. Retry to redo them`);
     const segments = stitchChunks(state.chunks, transcripts);
     const speakers = Array.from(new Set([...transcripts.values()].flatMap((t) => t.speakers ?? [])));
+    const normalized = normalizeTranscriptSpeakers({ segments, speakers });
     const transcript: TranscriptData = {
       language,
-      speakers,
-      segments,
-      fullText: fullTextOf(segments) || 'No speech detected.',
+      speakers: normalized.speakers,
+      segments: normalized.segments,
+      fullText: fullTextOf(normalized.segments) || 'No speech detected.',
+      speakerMap: normalized.speakerMap,
       ...(transcripts.get(0)?.voiceAnalysis ? { voiceAnalysis: transcripts.get(0)!.voiceAnalysis } : {}),
     };
     let analysis: MeetingAnalysisData | null = null;

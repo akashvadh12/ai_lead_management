@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import 'json_read.dart';
+import 'speaker_person.dart';
 
 class TranscriptSegment extends Equatable {
   const TranscriptSegment({required this.text, this.speaker = '', this.start, this.end});
@@ -87,6 +88,7 @@ class Transcript extends Equatable {
     this.speakers = const [],
     this.segments = const [],
     this.voice,
+    this.speakerMap = const {},
   });
 
   /// Parses the model's JSON (or a stored Firestore map). Builds [fullText]
@@ -101,6 +103,7 @@ class Transcript extends Equatable {
     final voiceMap = readMap(m['voiceAnalysis']);
     final voice = voiceMap.isEmpty ? null : VoiceAnalysis.fromMap(voiceMap);
     final speakers = readStringList(m['speakers']);
+    final speakerMap = readSpeakerMap(m['speakerMap']);
     return Transcript(
       fullText: full,
       language: readString(m['language']),
@@ -109,6 +112,7 @@ class Transcript extends Equatable {
           : {for (final s in segments) if (s.speaker.isNotEmpty) s.speaker}.toList(),
       segments: segments,
       voice: voice == null || voice.isEmpty ? null : voice,
+      speakerMap: speakerMap,
     );
   }
 
@@ -121,8 +125,33 @@ class Transcript extends Equatable {
   final List<String> speakers;
   final List<TranscriptSegment> segments;
   final VoiceAnalysis? voice;
+  final Map<String, SpeakerMapEntry> speakerMap;
 
   bool get isEmpty => fullText.trim().isEmpty;
+
+  String displayNameFor(String speakerId) {
+    final id = speakerId.trim();
+    if (id.isEmpty) return '';
+    final e = speakerMap[id];
+    if (e == null) return id;
+    final n = e.resolvedName;
+    return n.isNotEmpty ? n : id;
+  }
+
+  bool isMe(String speakerId, String? currentUserId) {
+    if (currentUserId == null || currentUserId.isEmpty) return false;
+    final e = speakerMap[speakerId];
+    return e != null && e.type == SpeakerPersonType.user && e.refId == currentUserId;
+  }
+
+  Transcript withSpeakerMap(Map<String, SpeakerMapEntry> map) => Transcript(
+        fullText: fullText,
+        language: language,
+        speakers: speakers,
+        segments: segments,
+        voice: voice,
+        speakerMap: map,
+      );
 
   /// Text sent to the analysis model: timestamped, speaker-labelled lines
   /// when available, otherwise the plain text.
@@ -130,7 +159,8 @@ class Transcript extends Equatable {
     if (segments.isEmpty) return fullText;
     return segments.map((s) {
       final ts = formatTimestamp(s.start);
-      final who = s.speaker.isEmpty ? '' : '${s.speaker}: ';
+      final name = s.speaker.isEmpty ? '' : displayNameFor(s.speaker);
+      final who = name.isEmpty ? '' : '$name: ';
       return '${ts.isEmpty ? '' : '[$ts] '}$who${s.text}';
     }).join('\n');
   }
@@ -141,8 +171,9 @@ class Transcript extends Equatable {
         'speakers': speakers,
         'segments': [for (final s in segments) s.toMap()],
         'voiceAnalysis': voice?.toMap(),
+        'speakerMap': {for (final e in speakerMap.entries) e.key: e.value.toMap()},
       };
 
   @override
-  List<Object?> get props => [fullText, language, speakers, segments, voice];
+  List<Object?> get props => [fullText, language, speakers, segments, voice, speakerMap];
 }

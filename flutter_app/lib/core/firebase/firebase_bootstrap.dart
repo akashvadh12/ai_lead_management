@@ -61,7 +61,7 @@ class FirebaseBootstrap {
       messagingSenderId: '000000000000',
       projectId: AppConfig.emulatorProjectId,
       storageBucket: '${AppConfig.emulatorProjectId}.appspot.com',
-      iosBundleId: 'com.example.leadIntel',
+      iosBundleId: 'com.resiliencesoft.brieflyai',
     );
   }
 

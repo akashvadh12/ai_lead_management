@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CLIENT_ID</key>
+	<string>20683676537-ia94r9oloea5htvr46qrimukagm37r3o.apps.googleusercontent.com</string>
+	<key>REVERSED_CLIENT_ID</key>
+	<string>com.googleusercontent.apps.20683676537-ia94r9oloea5htvr46qrimukagm37r3o</string>
 	<key>API_KEY</key>
 	<string>AIzaSyD5u8XX3mT8wFxzCel2FXLue1K_gKbit1U</string>
 	<key>GCM_SENDER_ID</key>
@@ -9,7 +13,7 @@
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
-	<string>com.example.leadIntel</string>
+	<string>com.resiliencesoft.brieflyai</string>
 	<key>PROJECT_ID</key>
 	<string>resiliencesoft-briefly-ai</string>
 	<key>STORAGE_BUCKET</key>
@@ -25,6 +29,6 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:20683676537:ios:c4a3893cf801b2828f6da8</string>
+	<string>1:20683676537:ios:0b8559402a31df7c8f6da8</string>
 </dict>
 </plist>

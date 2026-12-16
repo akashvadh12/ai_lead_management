@@ -81,6 +81,8 @@ export interface EditorCanvasProps {
   onOpenAiUpdate?: (elementId: string) => void;
   /** Touch / coarse pointer: bigger handles; a tap selects, dragging a selected element moves it, double-tap edits text. */
   coarse?: boolean;
+  /** Element ids to tag for AI DesignCursor reveal (`data-ai-reveal` on rendered `[data-id]` nodes). */
+  revealIds?: string[];
 }
 
 /** The A4 page: print-exact rendering plus selection, drag, resize, rotate, snapping and in-place text editing. */
@@ -99,6 +101,7 @@ export function EditorCanvas({
   onTextSelectionChange,
   onOpenAiUpdate,
   coarse = false,
+  revealIds,
 }: EditorCanvasProps) {
   const pageRef = useRef<HTMLDivElement>(null);
   const staticRef = useRef<HTMLDivElement>(null);
@@ -124,6 +127,21 @@ export function EditorCanvas({
     });
     setMeasured((prev) => (sameHeights(prev, next) ? prev : next));
   }, [html]);
+
+  useLayoutEffect(() => {
+    const root = staticRef.current;
+    if (!root) return;
+    root.querySelectorAll<HTMLElement>('[data-ai-reveal]').forEach((n) => {
+      n.removeAttribute('data-ai-reveal');
+      n.removeAttribute('data-dc-name');
+    });
+    for (const id of revealIds ?? []) {
+      const node = root.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+      if (!node) continue;
+      node.setAttribute('data-ai-reveal', '1');
+      node.setAttribute('data-dc-name', 'AI');
+    }
+  }, [html, revealIds]);
 
   const heightOf = (el: PageElement) => Math.max(el.h, measured[el.id] ?? 0);
   const rectOf = (el: PageElement): Rect => ({ x: el.x, y: el.y, w: el.w, h: heightOf(el) });

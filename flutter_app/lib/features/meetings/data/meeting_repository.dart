@@ -3,6 +3,7 @@ import '../../../core/utils/firestore_utils.dart';
 import '../../ai_analysis/data/ai_analysis_repository.dart';
 import '../../ai_analysis/domain/ai_analysis_record.dart';
 import '../../ai_analysis/domain/meeting_analysis.dart';
+import '../../ai_analysis/domain/speaker_person.dart';
 import '../../ai_analysis/domain/transcript.dart';
 import '../domain/meeting.dart';
 
@@ -148,6 +149,7 @@ class MeetingRepository {
     required MeetingLink link,
     int durationSeconds = 0,
     Transcript? transcript,
+    List<SpeakerMapEntry> attendees = const [],
     MeetingStatus status = MeetingStatus.processing,
   }) async {
     final cleanTitle = title.trim().isEmpty ? 'Meeting' : title.trim();
@@ -161,6 +163,14 @@ class MeetingRepository {
       'projectId': link.projectId,
       'projectName': link.projectName,
       if (transcript != null) 'transcript': AiAnalysisRepository.transcriptForStorage(transcript),
+      'attendees': [
+        for (final a in attendees)
+          {
+            'displayName': a.displayName,
+            'type': speakerPersonTypeName(a.type),
+            'refId': a.refId,
+          },
+      ],
       'provider': 'gemini',
     });
     // Align client status if caller wants processing immediately.
@@ -220,11 +230,23 @@ class MeetingRepository {
   static Map<String, dynamic> transcriptsForStorage(Map<MeetingLanguage, Transcript> transcripts) => {
         for (final e in transcripts.entries)
           e.key.key: {
-            'fullText': _clip(e.value.fullText, maxLanguageChars),
+            ...AiAnalysisRepository.transcriptForStorage(e.value),
             'language': e.key.label,
-            'speakers': e.value.speakers,
           },
       };
+
+  Future<void> saveSpeakerMap({
+    required String orgId,
+    required String meetingId,
+    required Map<MeetingLanguage, Transcript> transcripts,
+    Transcript? primary,
+  }) async {
+    await _api.patch('/organizations/$orgId/meetings/$meetingId', {
+      if (primary != null) 'transcript': AiAnalysisRepository.transcriptForStorage(primary),
+      'transcripts': transcriptsForStorage(transcripts),
+    });
+    SqlSyncBus.instance.notify('meetings');
+  }
 
   static const maxLanguageChars = 100000;
 
@@ -286,6 +308,27 @@ class MeetingRepository {
       'projectName': link.projectName,
     });
     SqlSyncBus.instance.notify('meetings');
+  }
+
+  /// Moves the meeting into an existing project ([projectId]) or into a project created on the
+  /// spot ([newProjectName] for client [newProjectLeadId]). The server also re-points the meeting's
+  /// client, its analyses and its saved PDFs at the new project.
+  Future<Meeting> moveToProject({
+    required String orgId,
+    required String meetingId,
+    String? projectId,
+    String? newProjectName,
+    String? newProjectLeadId,
+  }) async {
+    assert((projectId == null) != (newProjectName == null), 'Pass either projectId or newProjectName.');
+    final data = await _api.post('/organizations/$orgId/meetings/$meetingId/move', {
+      if (newProjectName != null)
+        'newProject': {'name': _clip(newProjectName.trim(), 160), 'leadId': ?newProjectLeadId}
+      else
+        'projectId': projectId,
+    });
+    SqlSyncBus.instance.notifyChannels(const ['meetings', 'analyses', 'projects', 'dashboard']);
+    return _fromMap(data);
   }
 
   Future<void> delete(String orgId, String meetingId) async {

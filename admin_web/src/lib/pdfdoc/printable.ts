@@ -7,6 +7,7 @@
 
 import { pdfFontCss } from '../pdf/document.ts';
 import { renderPageDocHtml } from './render.ts';
+import { hasTranscript, withTranscripts } from './transcripts.ts';
 import type { PageDoc } from './types.ts';
 
 /** Ids of uploaded images used anywhere in [doc]. */
@@ -41,15 +42,27 @@ export interface PrintableDocument {
   pageCount: number;
   /** Uploaded images that could not be resolved (left out of the HTML). */
   missingAssets: string[];
+  /** The document has a transcript (left out of [html] unless it was asked for). */
+  hasTranscript: boolean;
+  /** The transcript is in [html]. */
+  includesTranscripts: boolean;
 }
 
-/** Printable HTML with the fonts and images given as (data or signed) URLs. */
-export function buildPrintableDocument(doc: PageDoc, opts: { fontUrls: { regular: string; bold: string }; assetUrls: Record<string, string> }): PrintableDocument {
+/**
+ * Printable HTML with the fonts and images given as (data or signed) URLs. Transcripts are left out
+ * unless [includeTranscripts] is true, whatever state the saved document is in.
+ */
+export function buildPrintableDocument(
+  saved: PageDoc,
+  opts: { fontUrls: { regular: string; bold: string }; assetUrls: Record<string, string>; includeTranscripts?: boolean },
+): PrintableDocument {
+  const includes = opts.includeTranscripts === true;
+  const doc = withTranscripts(saved, includes);
   const missing = assetIdsOf(doc).filter((id) => !opts.assetUrls[id]);
   const html = renderPageDocHtml(doc, {
     fontCss: pdfFontCss(opts.fontUrls.regular, opts.fontUrls.bold),
     resolveAsset: (id) => opts.assetUrls[id],
   });
   const title = doc.fileTitle || doc.title;
-  return { html, fileName: pdfFileName(title), title, pageCount: doc.pages.length, missingAssets: missing };
+  return { html, fileName: pdfFileName(title), title, pageCount: doc.pages.length, missingAssets: missing, hasTranscript: hasTranscript(saved), includesTranscripts: includes && hasTranscript(saved) };
 }

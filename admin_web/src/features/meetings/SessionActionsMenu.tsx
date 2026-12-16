@@ -11,14 +11,10 @@ import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/useAuth';
 import { useOrg } from '@/features/organizations/useOrg';
-import { apiDelete, apiGet, apiPatch } from '@/lib/api/client';
+import { MoveSessionDialog } from '@/features/briefly/MoveSessionDialog';
+import { apiDelete, apiPatch } from '@/lib/api/client';
+import type { SessionRecord } from '@/lib/briefly/api';
 import { notifySql } from '@/lib/sqlSync';
-
-interface ProjectOption {
-  id: string;
-  name: string;
-  leadName?: string;
-}
 
 const MENU_WIDTH = 220;
 
@@ -31,7 +27,7 @@ export function SessionActionsMenu({
   onDeleted,
 }: {
   orgId: string;
-  session: { id: string; title: string; projectId?: string | null; createdBy: string };
+  session: Pick<SessionRecord, 'id' | 'title' | 'createdBy'> & Partial<Pick<SessionRecord, 'projectId' | 'projectName' | 'leadId'>>;
   onOpen: () => void;
   onChanged: () => void;
   onDeleted: (sessionId: string) => void;
@@ -42,8 +38,6 @@ export function SessionActionsMenu({
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const [dialog, setDialog] = useState<'project' | 'rename' | 'delete' | null>(null);
   const [title, setTitle] = useState('');
-  const [projects, setProjects] = useState<ProjectOption[] | null>(null);
-  const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
 
   // Same rules as the server.
@@ -69,14 +63,6 @@ export function SessionActionsMenu({
 
   function pickProject() {
     setDialog('project');
-    setQuery('');
-    setProjects(null);
-    apiGet<{ items: ProjectOption[] }>(`/organizations/${orgId}/projects?limit=200`)
-      .then((r) => setProjects(r.items ?? []))
-      .catch((e) => {
-        setProjects([]);
-        toast(e instanceof Error ? e.message : 'Could not load projects.', 'error');
-      });
   }
 
   const item = (icon: ReactNode, label: string, run: () => void, danger = false) => (
@@ -94,11 +80,6 @@ export function SessionActionsMenu({
       {icon}
       {label}
     </button>
-  );
-
-  const q = query.trim().toLowerCase();
-  const shown = (projects ?? []).filter(
-    (p) => p.id !== session.projectId && (!q || `${p.name} ${p.leadName ?? ''}`.toLowerCase().includes(q)),
   );
 
   return (
@@ -134,7 +115,7 @@ export function SessionActionsMenu({
             >
               {item(<SquareArrowOutUpRight className="h-4 w-4" />, 'Open', onOpen)}
               {canEdit &&
-                item(<FolderInput className="h-4 w-4" />, session.projectId ? 'Move to another project' : 'Add to project', pickProject)}
+                item(<FolderInput className="h-4 w-4" />, 'Move to project', pickProject)}
               {canEdit &&
                 session.projectId &&
                 item(<FolderMinus className="h-4 w-4" />, 'Remove from project', () =>
@@ -151,29 +132,18 @@ export function SessionActionsMenu({
           document.body,
         )}
 
-      <Modal open={dialog === 'project'} onClose={() => setDialog(null)} title="Add to project" maxWidth="max-w-md">
-        <div className="space-y-2">
-          <Input placeholder="Search project or client…" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <div className="max-h-72 space-y-1 overflow-y-auto">
-            {projects === null && <p className="py-4 text-center text-sm text-[var(--text-muted)]">Loading projects…</p>}
-            {projects !== null && !shown.length && (
-              <p className="py-4 text-center text-sm text-[var(--text-muted)]">No projects found.</p>
-            )}
-            {shown.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                disabled={busy}
-                onClick={() => void change(() => apiPatch(path, { projectId: p.id }), `Added to ${p.name}`, onChanged)}
-                className="block w-full cursor-pointer rounded-lg px-3 py-2 text-left hover:bg-[var(--bg-elevated)] disabled:opacity-50"
-              >
-                <span className="block text-sm font-medium text-[var(--text-primary)]">{p.name}</span>
-                {p.leadName && <span className="block text-xs text-[var(--text-muted)]">{p.leadName}</span>}
-              </button>
-            ))}
-          </div>
-        </div>
-      </Modal>
+      {dialog === 'project' && (
+        <MoveSessionDialog
+          open
+          onClose={() => setDialog(null)}
+          orgId={orgId}
+          session={session}
+          onMoved={() => {
+            setDialog(null);
+            onChanged();
+          }}
+        />
+      )}
 
       <Modal open={dialog === 'rename'} onClose={() => setDialog(null)} title="Rename session" maxWidth="max-w-md">
         <form

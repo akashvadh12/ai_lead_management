@@ -12,6 +12,7 @@ const doc: PageDoc = meetingPageDoc({
   language: 'en',
   brand: 'Briefly',
   title: 'Kickoff',
+  showTranscripts: true,
   content: {
     analysis: { summary: 'Hospital app.', decisions: ['Use Flutter', 'Weekly demos'], risks: ['Tight deadline'], actionItems: [{ task: 'Send quote', owner: 'Asha' }] },
     transcriptText: 'Hello there.',

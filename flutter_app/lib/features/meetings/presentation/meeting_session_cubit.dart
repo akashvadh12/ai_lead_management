@@ -8,6 +8,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../ai_analysis/data/ai_service.dart';
 import '../../ai_analysis/domain/ai_analysis_record.dart';
+import '../../ai_analysis/domain/speaker_person.dart';
 import '../../ai_analysis/domain/transcript.dart';
 import '../data/meeting_audio_store.dart';
 import '../data/meeting_processor.dart';
@@ -158,7 +159,11 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
 
   /// Stops recording and saves the audio on this device as a meeting that
   /// has no transcript yet. Transcription is a separate, explicit step.
-  Future<void> stopAndSave({required String title, required MeetingLink link}) async {
+  Future<void> stopAndSave({
+    required String title,
+    required MeetingLink link,
+    List<SpeakerMapEntry> attendees = const [],
+  }) async {
     if (state.phase != SessionPhase.recording) return;
     final seconds = state.elapsed.inSeconds;
     await _stopTimers();
@@ -175,6 +180,7 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
         language: MeetingLanguage.auto,
         link: link,
         durationSeconds: seconds,
+        attendees: attendees,
         status: MeetingStatus.recorded,
       );
       await audioStore.remember(id, path, durationSeconds: seconds);
@@ -193,7 +199,12 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
 
   /// Saves a picked audio file on this device as a meeting without a
   /// transcript yet.
-  Future<void> saveFile({required AudioInput audio, required String title, required MeetingLink link}) async {
+  Future<void> saveFile({
+    required AudioInput audio,
+    required String title,
+    required MeetingLink link,
+    List<SpeakerMapEntry> attendees = const [],
+  }) async {
     if (state.isBusy) return;
     emit(const MeetingSessionState(phase: SessionPhase.processing, progress: AiProgress.saving));
     try {
@@ -208,6 +219,7 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
         source: MeetingSource.audio,
         language: MeetingLanguage.auto,
         link: link,
+        attendees: attendees,
         status: MeetingStatus.recorded,
       );
       await audioStore.remember(id, path);
@@ -231,6 +243,7 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
     required MeetingLanguage language,
     required MeetingLink link,
     required ProjectAiContext aiContext,
+    List<SpeakerMapEntry> attendees = const [],
   }) async {
     if (state.isBusy) return;
     emit(const MeetingSessionState(phase: SessionPhase.processing, progress: AiProgress.analyzing));
@@ -245,6 +258,7 @@ class MeetingSessionCubit extends Cubit<MeetingSessionState> {
         language: language,
         link: link,
         transcript: transcript,
+        attendees: attendees,
       );
       emit(state.copyWith(meetingId: id));
       await _process(id, title: title, language: language, link: link, aiContext: aiContext, transcript: transcript);

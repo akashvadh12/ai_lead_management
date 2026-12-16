@@ -31,6 +31,13 @@ import { AnalysisDetailSections } from './AnalysisDetailSections';
 import { ClientAsksSection } from './ClientAsksSection';
 import { LongMeetingProgress } from './LongMeetingProgress';
 import { MeetingInsightsPanel } from './MeetingInsightsPanel';
+import { SpeakerChatTranscript } from './SpeakerChatTranscript';
+import {
+  mergeSpeakers,
+  normalizeTranscriptSpeakers,
+  resolveSpeakerDisplayName,
+  type SpeakerMap,
+} from '@/lib/speakers';
 
 export interface MeetingDetailModel {
   id: string;
@@ -324,6 +331,92 @@ export function MeetingStudioDrawer({
     }
   }
 
+  async function handleManageSpeakers() {
+    if (!activeMeeting || !shownTranscript?.segments?.length) return;
+    const base = normalizeTranscriptSpeakers({
+      segments: shownTranscript.segments,
+      speakers: shownTranscript.speakers,
+      speakerMap: (shownTranscript.speakerMap ?? {}) as SpeakerMap,
+    });
+    const lines = base.speakers
+      .map((id) => `${id}: ${resolveSpeakerDisplayName(base.speakerMap, id)}`)
+      .join('\n');
+    const speakerId = window.prompt(`Speaker id to assign (spk_1, spk_2, …)\n\n${lines}`);
+    if (!speakerId || !base.speakerMap[speakerId]) return;
+    const action = window.prompt('Type: me | custom | merge', 'me');
+    if (!action) return;
+    let nextMap = { ...base.speakerMap };
+    let nextSegments = base.segments;
+    let nextSpeakers = base.speakers;
+    if (action === 'me' && user?.uid) {
+      nextMap[speakerId] = {
+        label: nextMap[speakerId]?.label ?? speakerId,
+        displayName: user.displayName || user.email || 'Me',
+        type: 'user',
+        refId: user.uid,
+      };
+    } else if (action === 'merge') {
+      const target = window.prompt('Merge into speaker id');
+      if (!target || !nextMap[target]) return;
+      const merged = mergeSpeakers(nextMap, nextSegments, speakerId, target);
+      nextMap = merged.speakerMap;
+      nextSegments = merged.segments;
+      nextSpeakers = Array.from(new Set(nextSegments.map((s) => s.speaker).filter(Boolean)));
+    } else if (action === 'custom') {
+      const name = window.prompt('Display name');
+      if (!name?.trim()) return;
+      nextMap[speakerId] = {
+        label: nextMap[speakerId]?.label ?? speakerId,
+        displayName: name.trim(),
+        type: 'custom',
+        refId: null,
+      };
+    } else {
+      return;
+    }
+    const nextTx: TranscriptData = {
+      ...shownTranscript,
+      speakers: nextSpeakers,
+      segments: nextSegments,
+      speakerMap: nextMap as TranscriptData['speakerMap'],
+      fullText: nextSegments
+        .map((s) => `[${s.start ?? ''}] ${resolveSpeakerDisplayName(nextMap, s.speaker)}: ${s.text ?? ''}`)
+        .join('\n'),
+    };
+    const transcripts = { ...(activeMeeting.transcripts ?? {}) };
+    for (const key of Object.keys(transcripts)) {
+      const row = transcripts[key as keyof typeof transcripts];
+      if (row && typeof row === 'object') {
+        transcripts[key as keyof typeof transcripts] = {
+          ...row,
+          speakerMap: nextMap as TranscriptData['speakerMap'],
+        };
+      }
+    }
+    if (availableViewLang && availableViewLang !== 'auto') {
+      transcripts[availableViewLang] = nextTx;
+    }
+    setBusyMsg('Saving speakers…');
+    try {
+      const updated = await apiPatch<MeetingDetailModel>(
+        `/organizations/${activeMeeting.organizationId}/meetings/${activeMeeting.id}`,
+        {
+          transcript: nextTx,
+          transcripts,
+        },
+      );
+      if (!mountedRef.current) return;
+      setLiveOverride({ key: propKey, model: updated });
+      notifySql('meetings');
+      toast('Speakers updated', 'success');
+      onChanged?.();
+    } catch (err) {
+      if (mountedRef.current) toast(err instanceof Error ? err.message : 'Save failed', 'error');
+    } finally {
+      if (mountedRef.current) setBusyMsg(null);
+    }
+  }
+
   async function handleDeleteConfirmed() {
     if (!activeMeeting) return;
     setDeleting(true);
@@ -370,7 +463,7 @@ export function MeetingStudioDrawer({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  async function printPdfReport(language: DocLanguage) {
+  async function printPdfReport(language: DocLanguage, { includeTranscripts }: { includeTranscripts: boolean }) {
     if (!activeMeeting) return;
     setPdfBusy(true);
     try {
@@ -382,6 +475,7 @@ export function MeetingStudioDrawer({
         summary: activeMeeting.summary,
         primaryTranscript: activeMeeting.transcript,
         transcripts: activeMeeting.transcripts,
+        includeTranscripts,
       });
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not prepare the PDF.', 'error');
@@ -418,7 +512,7 @@ export function MeetingStudioDrawer({
             </Select>
             <EditPdfButton
               orgId={activeMeeting.organizationId}
-              full={{ run: printPdfReport, busy: pdfBusy }}
+              full={{ run: printPdfReport, busy: pdfBusy, hasTranscript: Boolean(activeMeeting.transcript?.fullText || Object.keys(activeMeeting.transcripts ?? {}).length) }}
               scope={{ kind: 'meeting', id: activeMeeting.id }}
               disabled={!analysis}
               disabledReason="Analyse the session first"
@@ -699,34 +793,41 @@ export function MeetingStudioDrawer({
                       </Button>
                     ))}
                 </div>
-                {shownTranscript && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(shownTranscript.fullText);
-                      toast('Transcript copied', 'success');
-                    }}
-                  >
-                    <Copy className="h-3.5 w-3.5" /> Copy
-                  </Button>
-                )}
+                <div className="flex gap-1.5">
+                  {canEdit && shownTranscript?.segments?.length ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={Boolean(busyMsg)}
+                      onClick={() => void handleManageSpeakers()}
+                    >
+                      Manage speakers
+                    </Button>
+                  ) : null}
+                  {shownTranscript && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(shownTranscript.fullText);
+                        toast('Transcript copied', 'success');
+                      }}
+                    >
+                      <Copy className="h-3.5 w-3.5" /> Copy
+                    </Button>
+                  )}
+                </div>
               </div>
 
               {!shownTranscript ? (
                 <p className="py-6 text-center text-sm text-[var(--text-muted)]">No transcript generated yet.</p>
               ) : shownTranscript.segments?.length > 0 ? (
-                <div className="space-y-2">
-                  {shownTranscript.segments.map((seg, idx) => (
-                    <div key={idx} className="rounded-xl border border-[var(--border-subtle)] p-3 text-sm">
-                      <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-                        <span className="font-mono font-semibold text-brand">{seg.start}</span>
-                        <span className="font-semibold text-[var(--text-primary)]">{seg.speaker}</span>
-                      </div>
-                      <p className="mt-1 text-[var(--text-primary)]">{seg.text}</p>
-                    </div>
-                  ))}
-                </div>
+                <SpeakerChatTranscript
+                  segments={shownTranscript.segments}
+                  speakerMap={(shownTranscript.speakerMap ?? {}) as SpeakerMap}
+                  currentUserId={user?.uid}
+                  onSpeakerClick={canEdit ? () => void handleManageSpeakers() : undefined}
+                />
               ) : (
                 <pre className="whitespace-pre-wrap rounded-xl border border-[var(--border-subtle)] p-4 text-sm">
                   {shownTranscript.fullText}

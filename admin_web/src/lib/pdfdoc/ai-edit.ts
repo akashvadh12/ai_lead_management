@@ -66,6 +66,10 @@ export interface AiEditResult {
   applied: string[];
   skipped: string[];
   changed: boolean;
+  /** Element ids created or mutated (excludes deletes and page-only ops). */
+  touchedIds: string[];
+  /** 0-based page of first touch/delete/page op; null if nothing applied. */
+  focusPageIndex: number | null;
 }
 
 const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -129,6 +133,16 @@ export function applyAiOps(current: PageDoc, ops: ReadonlyArray<AiOp>, opts: { m
   const doc = structuredClone(current);
   const applied: string[] = [];
   const skipped: string[] = [];
+  const touched: string[] = [];
+  const focusPages: number[] = [];
+  const noteFocus = (page: Found['page'] | PageDoc['pages'][number]) => {
+    const i = doc.pages.indexOf(page);
+    if (i >= 0) focusPages.push(i);
+  };
+  const noteTouch = (id: string, page: Found['page'] | PageDoc['pages'][number]) => {
+    touched.push(id);
+    noteFocus(page);
+  };
 
   const find = (id?: string): Found | null => {
     for (const page of doc.pages) {
@@ -183,6 +197,7 @@ export function applyAiOps(current: PageDoc, ops: ReadonlyArray<AiOp>, opts: { m
         if (bound) el.userEdited = true;
         Object.assign(el, withEditFlags(el));
         regrow(page, el, oldH);
+        noteTouch(el.id, page);
         return `Rewrote text ${el.id}`;
       }
       case 'style_text': {
@@ -191,6 +206,7 @@ export function applyAiOps(current: PageDoc, ops: ReadonlyArray<AiOp>, opts: { m
         const oldH = el.h;
         el.style = styleOf(op, el.style);
         if (el.type === 'text') regrow(page, el, oldH);
+        noteTouch(el.id, page);
         return `Restyled ${el.id}`;
       }
       case 'move': {
@@ -201,11 +217,13 @@ export function applyAiOps(current: PageDoc, ops: ReadonlyArray<AiOp>, opts: { m
         if (op.w !== undefined) el.w = roundMm(clamp(op.w, 0.2, page.w));
         if (op.h !== undefined) el.h = roundMm(clamp(op.h, 0.2, page.h));
         if (el.type === 'text' && op.w !== undefined && op.h === undefined) regrow(page, el, oldH);
+        noteTouch(el.id, page);
         return `Moved ${el.id}`;
       }
       case 'delete': {
         const { page, el } = needEl();
         page.elements = page.elements.filter((e) => e !== el);
+        noteFocus(page);
         return `Deleted ${el.id}`;
       }
       case 'add_text': {
@@ -218,6 +236,7 @@ export function applyAiOps(current: PageDoc, ops: ReadonlyArray<AiOp>, opts: { m
         el.style = styleOf(op, el.style);
         el.h = measure(el, ctx);
         page.elements.push(el);
+        noteTouch(el.id, page);
         return `Added text on page ${doc.pages.indexOf(page) + 1}`;
       }
       case 'add_shape': {
@@ -230,15 +249,17 @@ export function applyAiOps(current: PageDoc, ops: ReadonlyArray<AiOp>, opts: { m
         if (op.strokeWidth !== undefined) el.strokeWidth = clamp(op.strokeWidth, 0, 20);
         if (op.radius !== undefined && el.shape === 'rect') el.radius = clamp(op.radius, 0, 50);
         page.elements.push(el);
+        noteTouch(el.id, page);
         return `Added ${el.shape} on page ${doc.pages.indexOf(page) + 1}`;
       }
       case 'style_shape': {
-        const { el } = needEl();
+        const { page, el } = needEl();
         if (el.type !== 'shape') throw new Error('style_shape needs a shape');
         if (op.fill) el.fill = colour(op.fill);
         if (op.stroke) el.stroke = colour(op.stroke);
         if (op.strokeWidth !== undefined) el.strokeWidth = clamp(op.strokeWidth, 0, 20);
         if (op.radius !== undefined) el.radius = clamp(op.radius, 0, 50);
+        noteTouch(el.id, page);
         return `Restyled shape ${el.id}`;
       }
       case 'add_table': {
@@ -252,10 +273,11 @@ export function applyAiOps(current: PageDoc, ops: ReadonlyArray<AiOp>, opts: { m
         el.rows = rows.map((r) => ({ id: mk('row'), cells: Array.from({ length: cols }, (_, c) => ({ runs: [{ text: r[c] ?? '' }] })) }));
         if (colour(op.headerFill)) el.headerFill = op.headerFill;
         page.elements.push(el);
+        noteTouch(el.id, page);
         return `Added table on page ${doc.pages.indexOf(page) + 1}`;
       }
       case 'set_table': {
-        const { el } = needEl();
+        const { page, el } = needEl();
         const rows = op.rows?.filter((r) => r.length);
         if (el.type !== 'table' || !rows?.length) throw new Error('set_table needs a table and rows');
         const cols = Math.max(...rows.map((r) => r.length));
@@ -263,6 +285,7 @@ export function applyAiOps(current: PageDoc, ops: ReadonlyArray<AiOp>, opts: { m
         el.rows = rows.map((r) => ({ id: mk('row'), cells: Array.from({ length: cols }, (_, c) => ({ runs: [{ text: r[c] ?? '' }] })) }));
         el.h = Math.max(el.h, rows.length * 8);
         if (colour(op.headerFill)) el.headerFill = op.headerFill;
+        noteTouch(el.id, page);
         return `Updated table ${el.id}`;
       }
       case 'add_page': {
@@ -270,13 +293,16 @@ export function applyAiOps(current: PageDoc, ops: ReadonlyArray<AiOp>, opts: { m
         const at = clamp(op.page ?? doc.pages.length, 0, doc.pages.length);
         const first = doc.pages[0]!;
         doc.pages.splice(at, 0, { ...blankPage(mk('page')), w: first.w, h: first.h });
+        focusPages.push(at);
         return `Added page ${at + 1}`;
       }
       case 'delete_page': {
         if (doc.pages.length <= 1) throw new Error('cannot delete the only page');
         const page = pageOf(op.page);
         if (page.elements.some((e) => e.locked)) throw new Error('page has locked elements');
-        doc.pages.splice(doc.pages.indexOf(page), 1);
+        const idx = doc.pages.indexOf(page);
+        doc.pages.splice(idx, 1);
+        focusPages.push(Math.min(idx, doc.pages.length - 1));
         return `Deleted page ${op.page}`;
       }
       case 'move_page': {
@@ -284,6 +310,7 @@ export function applyAiOps(current: PageDoc, ops: ReadonlyArray<AiOp>, opts: { m
         const to = clamp((op.to ?? 1) - 1, 0, doc.pages.length - 1);
         doc.pages.splice(doc.pages.indexOf(page), 1);
         doc.pages.splice(to, 0, page);
+        focusPages.push(to);
         return `Moved page ${op.page} to ${to + 1}`;
       }
       case 'page_background': {
@@ -291,6 +318,7 @@ export function applyAiOps(current: PageDoc, ops: ReadonlyArray<AiOp>, opts: { m
         const c = colour(op.background);
         if (!c) throw new Error('bad colour');
         page.background = c;
+        noteFocus(page);
         return `Set background of page ${op.page}`;
       }
       case 'set_title': {
@@ -298,6 +326,7 @@ export function applyAiOps(current: PageDoc, ops: ReadonlyArray<AiOp>, opts: { m
         if (!title) throw new Error('set_title needs text');
         doc.title = title;
         doc.fileTitle = title;
+        if (doc.pages[0]) noteFocus(doc.pages[0]);
         return 'Renamed the document';
       }
     }
@@ -310,13 +339,27 @@ export function applyAiOps(current: PageDoc, ops: ReadonlyArray<AiOp>, opts: { m
       skipped.push(`${op.op}: ${err instanceof Error ? err.message : 'failed'}`);
     }
   }
-  if (!applied.length) return { doc: current, applied, skipped, changed: false };
+  if (!applied.length) return { doc: current, applied, skipped, changed: false, touchedIds: [], focusPageIndex: null };
 
   for (let i = 0; i < doc.pages.length; i += 1) flowOverflow(doc, i, ctx);
   const next = withTombstones(current, doc);
   const parsed = safeParsePageDoc(next);
   if (!parsed.success) {
-    return { doc: current, applied: [], skipped: [...skipped, `The AI result was not a valid document (${parsed.error.issues[0]?.path.join('.') ?? ''}).`], changed: false };
+    return {
+      doc: current,
+      applied: [],
+      skipped: [...skipped, `The AI result was not a valid document (${parsed.error.issues[0]?.path.join('.') ?? ''}).`],
+      changed: false,
+      touchedIds: [],
+      focusPageIndex: null,
+    };
   }
-  return { doc: next, applied, skipped, changed: true };
+  return {
+    doc: next,
+    applied,
+    skipped,
+    changed: true,
+    touchedIds: [...new Set(touched)],
+    focusPageIndex: focusPages.length ? focusPages[0]! : null,
+  };
 }

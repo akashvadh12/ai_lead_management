@@ -220,7 +220,7 @@ bash scripts/test_firebase.sh      # functions unit + rules (37) + functions e2e
 
 ## Connecting Firebase (project `resiliencesoft-briefly-ai`)
 
-Android (`com.resiliencesoft.leads_AI`), iOS (`com.example.leadIntel`) and web
+Android (`com.resiliencesoft.briefly_ai`), iOS (`com.resiliencesoft.brieflyai`) and web
 apps are registered in this project. Their generated SDK settings are in
 `flutter_app/android/app/google-services.json`,
 `flutter_app/ios/Runner/GoogleService-Info.plist`,

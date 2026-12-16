@@ -26,8 +26,10 @@ import '../data/meeting_processor.dart';
 import '../data/meeting_recorder.dart';
 import '../data/meeting_repository.dart';
 import '../data/meeting_storage_service.dart';
+import '../../ai_analysis/domain/speaker_person.dart';
 import '../domain/meeting.dart';
 import 'meeting_session_cubit.dart';
+import 'widgets/meeting_attendees_picker.dart';
 import 'widgets/meeting_ui.dart';
 
 T? _tryRead<T>(BuildContext context) {
@@ -104,10 +106,22 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
   bool _loadingProject = false;
   bool _picking = false;
   bool? _aiConfigured;
+  late List<SpeakerMapEntry> _attendees;
 
   @override
   void initState() {
     super.initState();
+    final org = context.read<OrganizationCubit>().state;
+    final session = context.read<SessionCubit>().state;
+    final meName = org.member?.displayName ?? session.displayName;
+    _attendees = [
+      if (org.uid != null && meName.trim().isNotEmpty)
+        SpeakerMapEntry.attendee(
+          displayName: meName.trim(),
+          type: SpeakerPersonType.user,
+          refId: org.uid,
+        ),
+    ];
     _checkAi();
     if (widget.leadId != null && widget.projectId != null) _loadProject(widget.leadId!, widget.projectId!);
     if (widget.autostart && widget.initialTitle.trim().isNotEmpty) {
@@ -187,6 +201,7 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
   Future<void> _stop() => context.read<MeetingSessionCubit>().stopAndSave(
         title: _name.isEmpty ? 'Meeting' : _name,
         link: _link,
+        attendees: _attendees,
       );
 
   Future<void> _discard() async {
@@ -223,7 +238,12 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
       final audio = AiService.audioInput(bytes: await file.readAsBytes(), fileName: file.name);
       if (!mounted) return;
       setState(() => _picking = false);
-      await context.read<MeetingSessionCubit>().saveFile(audio: audio, title: _name, link: _link);
+      await context.read<MeetingSessionCubit>().saveFile(
+            audio: audio,
+            title: _name,
+            link: _link,
+            attendees: _attendees,
+          );
     } catch (e) {
       if (mounted) showSnack(context, describeError(e), isError: true);
     } finally {
@@ -241,6 +261,7 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
           language: MeetingLanguage.auto,
           link: _link,
           aiContext: _aiContext,
+          attendees: _attendees,
         );
   }
 
@@ -384,6 +405,14 @@ class _StartMeetingViewState extends State<_StartMeetingView> {
             loading: _loadingProject,
             onPick: _pickProject,
             onClear: () => setState(() => _project = null),
+          ),
+          const SizedBox(height: 16),
+          MeetingAttendeesPicker(
+            attendees: _attendees,
+            onChanged: (next) => setState(() => _attendees = next),
+            currentUserId: context.read<OrganizationCubit>().state.uid ?? '',
+            currentUserName: context.read<OrganizationCubit>().state.member?.displayName ??
+                context.read<SessionCubit>().state.displayName,
           ),
               ],
             ),

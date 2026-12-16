@@ -26,8 +26,15 @@ class DocumentViewerScreen extends StatefulWidget {
 class _DocumentViewerScreenState extends State<DocumentViewerScreen> {
   late Future<({Uint8List bytes, PrintableDocument doc})> _future = _load();
 
+  /// Off until switched on here: the preview, and what is shared or printed from it, has no transcript.
+  bool _includeTranscripts = false;
+
+  /// The document has a transcript to offer (kept while the preview reloads).
+  bool _hasTranscript = false;
+
   Future<({Uint8List bytes, PrintableDocument doc})> _load() async {
-    final doc = await widget.repository.printable(widget.orgId, widget.docId);
+    final doc = await widget.repository.printable(widget.orgId, widget.docId, includeTranscripts: _includeTranscripts);
+    if (mounted && doc.hasTranscript != _hasTranscript) setState(() => _hasTranscript = doc.hasTranscript);
     return (bytes: await pdfFromPrintable(doc), doc: doc);
   }
 
@@ -50,6 +57,7 @@ class _DocumentViewerScreenState extends State<DocumentViewerScreen> {
                   orgId: widget.orgId,
                   docId: widget.docId,
                   title: data?.doc.title ?? widget.title,
+                  hasTranscript: _hasTranscript,
                 ),
               ),
               if (widget.onEdit != null)
@@ -63,7 +71,30 @@ class _DocumentViewerScreenState extends State<DocumentViewerScreen> {
                 ),
             ],
           ),
-          body: snap.hasError
+          body: Column(children: [
+            if (_hasTranscript)
+              SwitchListTile(
+                key: const ValueKey('include-transcripts'),
+                dense: true,
+                title: const Text('Include transcripts'),
+                subtitle: const Text('Off by default. Applies to the PDF you share or print from here.'),
+                value: _includeTranscripts,
+                onChanged: snap.connectionState == ConnectionState.waiting
+                    ? null
+                    : (v) => setState(() {
+                          _includeTranscripts = v;
+                          _future = _load();
+                        }),
+              ),
+            Expanded(child: _content(snap, data)),
+          ]),
+        );
+      },
+    );
+  }
+
+  Widget _content(AsyncSnapshot<({Uint8List bytes, PrintableDocument doc})> snap, ({Uint8List bytes, PrintableDocument doc})? data) {
+    return snap.hasError
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
@@ -87,9 +118,6 @@ class _DocumentViewerScreenState extends State<DocumentViewerScreen> {
                       canDebug: false,
                       allowPrinting: true,
                       allowSharing: true,
-                    ),
-        );
-      },
-    );
+                    );
   }
 }
