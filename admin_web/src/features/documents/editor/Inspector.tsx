@@ -123,6 +123,7 @@ export function Inspector({
   onReplaceImage,
   onCompareAi,
   onRewrite,
+  onReveal,
 }: {
   doc: PageDoc;
   page: DocPage;
@@ -134,6 +135,8 @@ export function Inspector({
   onCompareAi?: (elementId: string) => void;
   /** AI rewrite (server AI); the panel is hidden when absent. */
   onRewrite?: DocumentPersistence['rewrite'];
+  /** Canvas AI design-cursor reveal after rewrite apply. */
+  onReveal?: (elementId: string) => void;
 }) {
   const update = (el: PageElement, key = `inspector:${el.id}`) => dispatch({ type: 'updateElement', id: el.id, element: el, key });
   const patch = (id: string, p: ElementPatch) => dispatch({ type: 'patchElements', patches: { [id]: p }, key: `inspector:${id}` });
@@ -270,7 +273,7 @@ export function Inspector({
 
       {el.type === 'text' && onRewrite && !locked && (
         <Section title="AI rewrite">
-          <RewritePanel key={el.id} el={el} language={doc.language} rewrite={onRewrite} dispatch={dispatch} />
+          <RewritePanel key={el.id} el={el} language={doc.language} rewrite={onRewrite} dispatch={dispatch} onReveal={onReveal} />
         </Section>
       )}
       <Section title="Position & size (mm)">

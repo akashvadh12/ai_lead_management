@@ -60,7 +60,9 @@ import { hasTranscript, withTranscripts } from '@/lib/pdfdoc/transcripts';
 import { pendingUpdates } from '@/lib/pdfdoc/sync';
 import { hasEmbedHost, postEmbedEvent, type EmbedBridgeApi } from '@/lib/pdfdoc/editor/embed';
 import type { DocAudience, PageDoc, PageElement } from '@/lib/pdfdoc/types';
+import { prefersReducedMotion } from '@/lib/ui/prefers-reduced-motion';
 import { cn } from '@/lib/utils';
+import { AiDesignReveal } from './AiDesignReveal';
 import { AiUpdatesDialog } from './AiUpdatesDialog';
 import { BrandingDialog } from './BrandingDialog';
 import { InsertBlockDialog, type InsertBlockKind } from './InsertBlockDialog';
@@ -200,10 +202,13 @@ export function DocumentEditor({
   const [drawer, setDrawer] = useState<'pages' | 'panel' | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [copyNotice, setCopyNotice] = useState<{ targetId: string; targetAudience: DocAudience; message: string } | null>(null);
+  const [aiRevealIds, setAiRevealIds] = useState<string[]>([]);
   const editableRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const replaceTargetRef = useRef<string | null>(null);
+  const pageIndexRef = useRef(pageIndex);
+  pageIndexRef.current = pageIndex;
 
   const zoom = zoomMode === 'fit' ? fitZoom : zoomMode;
   // Editing ends by itself when the edited box disappears (undo, delete, page change).
@@ -438,10 +443,29 @@ export function DocumentEditor({
     if (message) toast(message, 'success');
   };
 
+  const clearAiReveal = useCallback(() => setAiRevealIds([]), []);
+
+  const startAiReveal = useCallback(
+    (ids: string[], focusPageIndex: number | null) => {
+      if (!ids.length || prefersReducedMotion()) {
+        setAiRevealIds([]);
+        return;
+      }
+      if (focusPageIndex !== null && focusPageIndex !== pageIndexRef.current) {
+        dispatch({ type: 'setPage', index: focusPageIndex });
+      }
+      requestAnimationFrame(() => setAiRevealIds(ids.slice(0, 14)));
+    },
+    [dispatch],
+  );
+
   /** Runs AI edit operations with the real font and commits them as one undoable step. */
   const applyAiEdit = async (ops: AiOp[]) => {
     const result = await withFontMeasurer((measurer) => applyAiOps(doc, ops, { measurer }));
-    if (result.changed) applyWholeDoc(result.doc);
+    if (result.changed) {
+      applyWholeDoc(result.doc);
+      startAiReveal(result.touchedIds, result.focusPageIndex);
+    }
     return result;
   };
 
@@ -522,6 +546,7 @@ export function DocumentEditor({
       if (isTypingTarget(e.target)) return;
       if (mod && key === 'z') {
         e.preventDefault();
+        setAiRevealIds([]);
         dispatch({ type: e.shiftKey ? 'redo' : 'undo' });
         return;
       }
@@ -717,7 +742,7 @@ export function DocumentEditor({
           </>
         )}
         <span className="mx-1.5 h-6 w-px bg-[var(--border-subtle)]" />
-        <ToolBtn label="Undo (Ctrl+Z)" onClick={() => { setEditingId(null); dispatch({ type: 'undo' }); }} disabled={!canUndo}>
+        <ToolBtn label="Undo (Ctrl+Z)" onClick={() => { setAiRevealIds([]); setEditingId(null); dispatch({ type: 'undo' }); }} disabled={!canUndo}>
           <Undo2 className="h-4 w-4" />
         </ToolBtn>
         <ToolBtn label="Redo (Ctrl+Y)" onClick={() => { setEditingId(null); dispatch({ type: 'redo' }); }} disabled={!canRedo}>
@@ -911,24 +936,28 @@ export function DocumentEditor({
               }
             }}
           >
-            <div data-canvas-pad="1" className={cn('m-auto', compact ? 'p-3' : 'p-8')}>
-              <EditorCanvas
-                doc={doc}
-                page={page}
-                selection={selection}
-                dispatch={dispatch}
-                zoom={zoom}
-                readOnly={readOnly}
-                showMarkers={showMarkers}
-                resolveAsset={resolveAsset}
-                editingId={editingId}
-                setEditingId={setEditingId}
-                editableRef={editableRef}
-                onTextSelectionChange={refreshFormat}
-                onOpenAiUpdate={(id) => setAiReview({ focusId: id })}
-                coarse={coarse}
-              />
-            </div>
+            <AiDesignReveal active={aiRevealIds.length > 0} onComplete={clearAiReveal}>
+              <div data-canvas-pad="1" className={cn('m-auto', compact ? 'p-3' : 'p-8')}>
+                <EditorCanvas
+                  doc={doc}
+                  page={page}
+                  selection={selection}
+                  dispatch={dispatch}
+                  zoom={zoom}
+                  readOnly={readOnly}
+                  showMarkers={showMarkers}
+                  resolveAsset={resolveAsset}
+                  editingId={editingId}
+                  setEditingId={setEditingId}
+                  editableRef={editableRef}
+                  onTextSelectionChange={refreshFormat}
+                  onOpenAiUpdate={(id) => setAiReview({ focusId: id })}
+                  coarse={coarse}
+                  revealIds={aiRevealIds}
+                />
+              </div>
+            </AiDesignReveal>
+            {aiRevealIds.length > 0 && <div className="absolute inset-0 z-20 cursor-wait" aria-hidden />}
           </div>
           {copyNotice && (
             <div role="status" className="absolute bottom-14 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-2.5 text-[12px] shadow-xl">
@@ -1057,6 +1086,7 @@ export function DocumentEditor({
               }}
               onCompareAi={(id) => setAiReview({ focusId: id })}
               onRewrite={persistence.rewrite ? (req) => persistence.rewrite!(req) : undefined}
+              onReveal={(id) => startAiReveal([id], pageIndex)}
             />
           )}
         </aside>
