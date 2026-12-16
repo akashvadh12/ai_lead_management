@@ -4,6 +4,9 @@ import { chatWithDocumentAssistant } from '@/server/services/document_assistant.
 
 type Params = { params: Promise<{ orgId: string; docId: string }> };
 
+/** LangGraph assistant + Gemini; needs the same ceiling as other long AI routes. */
+export const maxDuration = 300;
+
 export const POST = withApiRoute<Params>(async (req, { params }, requestId) => {
   const ctx = await requireAuth(req);
   const { orgId, docId } = await params;

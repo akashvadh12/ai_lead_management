@@ -4,6 +4,8 @@ import { rewriteDocumentText, rewriteRequestSchema } from '@/server/services/pdf
 
 type Params = { params: Promise<{ orgId: string; docId: string }> };
 
+export const maxDuration = 120;
+
 /** AI rewrite of a passage: shorten, formal, expand, translate (en ↔ hi), bullets or a custom instruction. */
 export const POST = withApiRoute<Params>(async (req, { params }, requestId) => {
   const ctx = await requireAuth(req);

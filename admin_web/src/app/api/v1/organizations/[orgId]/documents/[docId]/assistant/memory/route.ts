@@ -4,6 +4,9 @@ import { saveDocumentEditToMemory } from '@/server/services/document_assistant.s
 
 type Params = { params: Promise<{ orgId: string; docId: string }> };
 
+export const maxDuration = 120;
+
+
 export const POST = withApiRoute<Params>(async (req, { params }, requestId) => {
   const ctx = await requireAuth(req);
   const { orgId, docId } = await params;

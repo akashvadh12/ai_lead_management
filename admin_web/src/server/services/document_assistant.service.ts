@@ -51,14 +51,19 @@ async function loadMemory(orgId: string, projectId: string): Promise<ProjectMemo
     loadLocalMemories();
     return structuredClone(localMemories.get(`${orgId}:${projectId}`) ?? EMPTY_MEMORY);
   }
-  const res = await gqlRead<{ projectAiMemory: { summary: string; entries: unknown; revision: number } | null }>(
-    `query PdfAssistantMemory($projectId: UUID!) { projectAiMemory(id: $projectId) { summary entries revision } }`,
-    { projectId },
-  );
-  const row = res.projectAiMemory;
-  if (!row) return { ...EMPTY_MEMORY };
-  const entries = z.array(z.object({ summary: z.string(), prompt: z.string(), documentId: z.string(), revision: z.number(), at: z.string() })).safeParse(row.entries);
-  return { summary: row.summary ?? '', entries: entries.success ? entries.data.slice(-30) : [], revision: row.revision ?? 0 };
+  try {
+    const res = await gqlRead<{ projectAiMemory: { summary: string; entries: unknown; revision: number } | null }>(
+      `query PdfAssistantMemory($projectId: UUID!) { projectAiMemory(id: $projectId) { summary entries revision } }`,
+      { projectId },
+    );
+    const row = res.projectAiMemory;
+    if (!row) return { ...EMPTY_MEMORY };
+    const entries = z.array(z.object({ summary: z.string(), prompt: z.string(), documentId: z.string(), revision: z.number(), at: z.string() })).safeParse(row.entries);
+    return { summary: row.summary ?? '', entries: entries.success ? entries.data.slice(-30) : [], revision: row.revision ?? 0 };
+  } catch {
+    // Missing table / transient FDC errors must not block PDF AI edits.
+    return { ...EMPTY_MEMORY };
+  }
 }
 
 async function writeMemory(orgId: string, projectId: string, uid: string, memory: ProjectMemory) {

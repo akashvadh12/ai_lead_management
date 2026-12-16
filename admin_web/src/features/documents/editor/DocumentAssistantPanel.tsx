@@ -47,6 +47,9 @@ export function DocumentAssistantPanel({
   )));
   const savedAfterApply = Boolean(pendingMemory && appliedTextStillPresent && save.status === 'saved' && save.revision > pendingMemory.baseRevision);
 
+  /** Client abort slightly under server maxDuration so the spinner never sticks forever. */
+  const assistantSignal = () => AbortSignal.timeout(290_000);
+
   /** Edit mode: the AI plans operations, the editor applies them at once (Undo reverts the whole command). */
   const sendEdit = async (message: string) => {
     if (!orgId) {
@@ -57,11 +60,16 @@ export function DocumentAssistantPanel({
     setTurns((current) => [...current, { id: newId('chat'), role: 'user', text: message }]);
     setSending(true);
     try {
-      const { data } = await apiRequest<{ summary: string; ops: AiOp[] }>(`${base}/assistant/edit`, { method: 'POST', json: { message, selection, page: pageNumber } });
+      const { data } = await apiRequest<{ summary: string; ops: AiOp[] }>(`${base}/assistant/edit`, {
+        method: 'POST',
+        json: { message, selection, page: pageNumber },
+        signal: assistantSignal(),
+      });
       const result = data.ops.length ? await onApplyAi(data.ops) : { applied: [], skipped: [], changed: false, touchedIds: [], focusPageIndex: null };
       setTurns((current) => [...current, { id: newId('chat'), role: 'assistant', text: data.summary, result }]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The assistant could not edit the PDF.');
+      const timedOut = err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      setError(timedOut ? 'The PDF edit took too long. Try a smaller change, then retry.' : err instanceof Error ? err.message : 'The assistant could not edit the PDF.');
     } finally {
       setSending(false);
     }
@@ -80,10 +88,15 @@ export function DocumentAssistantPanel({
     setTurns((current) => [...current, userTurn]);
     setSending(true);
     try {
-      const { data } = await apiRequest<{ answer: string; edits: Proposal[]; followUps: string[] }>(`${base}/assistant`, { method: 'POST', json: { message } });
+      const { data } = await apiRequest<{ answer: string; edits: Proposal[]; followUps: string[] }>(`${base}/assistant`, {
+        method: 'POST',
+        json: { message },
+        signal: assistantSignal(),
+      });
       setTurns((current) => [...current, { id: newId('chat'), role: 'assistant', text: data.answer, edits: data.edits, followUps: data.followUps }]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The assistant could not respond.');
+      const timedOut = err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      setError(timedOut ? 'The assistant took too long. Please try again with a shorter question.' : err instanceof Error ? err.message : 'The assistant could not respond.');
     } finally {
       setSending(false);
     }
