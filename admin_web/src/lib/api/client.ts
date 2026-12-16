@@ -64,14 +64,37 @@ export function readApiCache<T>(path: string): T | null {
   return entry.data as T;
 }
 
+function authNetworkMessage(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/NAME_NOT_RESOLVED|Failed to fetch|NetworkError|ERR_NETWORK|timed out/i.test(msg)) {
+    return 'Cannot reach Google Auth (securetoken.googleapis.com). Check DNS / VPN / internet, then refresh and try again.';
+  }
+  return msg || 'Could not refresh sign-in. Refresh the page and try again.';
+}
+
 async function idToken(user: NonNullable<typeof auth.currentUser>, forceRefresh: boolean): Promise<string> {
-  // Firebase Auth can hang on getIdToken in rare IndexedDB lock cases; never block the UI forever.
-  return await Promise.race([
-    user.getIdToken(forceRefresh),
-    new Promise<string>((_, reject) => {
-      globalThis.setTimeout(() => reject(new Error('Auth token timed out. Refresh the page and try again.')), 12_000);
-    }),
-  ]);
+  // Prefer a still-valid cached token so a temporary DNS blip does not block every request.
+  if (!forceRefresh) {
+    try {
+      const cached = await user.getIdTokenResult(false);
+      if (new Date(cached.expirationTime).getTime() - Date.now() > 60_000) {
+        return cached.token;
+      }
+    } catch {
+      // Fall through to getIdToken.
+    }
+  }
+  // Firebase Auth can hang when DNS fails; never block the UI forever.
+  try {
+    return await Promise.race([
+      user.getIdToken(forceRefresh),
+      new Promise<string>((_, reject) => {
+        globalThis.setTimeout(() => reject(new Error('Auth token timed out. Refresh the page and try again.')), 8_000);
+      }),
+    ]);
+  } catch (err) {
+    throw new Error(authNetworkMessage(err));
+  }
 }
 
 export async function apiRequest<T>(
@@ -84,10 +107,16 @@ export async function apiRequest<T>(
   const send = async (forceRefresh: boolean) => {
     const headers = new Headers(rest.headers);
     if (json !== undefined) headers.set('Content-Type', 'application/json');
+    headers.delete('Authorization');
+    // Prefer Bearer when Google Auth is reachable; on DNS/network failure fall back to
+    // the HttpOnly __session cookie (same-origin) so the UI is not stuck forever.
     if (currentUser) {
-      headers.set('Authorization', `Bearer ${await idToken(currentUser, forceRefresh)}`);
-    } else {
-      headers.delete('Authorization');
+      try {
+        headers.set('Authorization', `Bearer ${await idToken(currentUser, forceRefresh)}`);
+      } catch (err) {
+        if (forceRefresh) throw err instanceof Error ? err : new Error(authNetworkMessage(err));
+        // First attempt: continue without Bearer and rely on session cookie.
+      }
     }
     return fetch(url, {
       ...rest,
