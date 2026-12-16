@@ -64,25 +64,36 @@ export function readApiCache<T>(path: string): T | null {
   return entry.data as T;
 }
 
+async function idToken(user: NonNullable<typeof auth.currentUser>, forceRefresh: boolean): Promise<string> {
+  // Firebase Auth can hang on getIdToken in rare IndexedDB lock cases; never block the UI forever.
+  return await Promise.race([
+    user.getIdToken(forceRefresh),
+    new Promise<string>((_, reject) => {
+      globalThis.setTimeout(() => reject(new Error('Auth token timed out. Refresh the page and try again.')), 12_000);
+    }),
+  ]);
+}
+
 export async function apiRequest<T>(
   path: string,
   init: RequestInit & { json?: unknown } = {},
 ): Promise<{ data: T; meta: { requestId?: string; nextCursor?: string | null; total?: number } }> {
   const currentUser = auth.currentUser;
   const url = normalizeUrl(path);
+  const { json, ...rest } = init;
   const send = async (forceRefresh: boolean) => {
-    const headers = new Headers(init.headers);
-    if (init.json !== undefined) headers.set('Content-Type', 'application/json');
+    const headers = new Headers(rest.headers);
+    if (json !== undefined) headers.set('Content-Type', 'application/json');
     if (currentUser) {
-      headers.set('Authorization', `Bearer ${await currentUser.getIdToken(forceRefresh)}`);
+      headers.set('Authorization', `Bearer ${await idToken(currentUser, forceRefresh)}`);
     } else {
       headers.delete('Authorization');
     }
     return fetch(url, {
-      ...init,
+      ...rest,
       headers,
       credentials: 'same-origin',
-      body: init.json !== undefined ? JSON.stringify(init.json) : init.body,
+      body: json !== undefined ? JSON.stringify(json) : rest.body,
     });
   };
   let res = await send(false);

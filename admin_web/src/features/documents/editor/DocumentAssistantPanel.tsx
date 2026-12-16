@@ -48,7 +48,15 @@ export function DocumentAssistantPanel({
   const savedAfterApply = Boolean(pendingMemory && appliedTextStillPresent && save.status === 'saved' && save.revision > pendingMemory.baseRevision);
 
   /** Client abort slightly under server maxDuration so the spinner never sticks forever. */
-  const assistantSignal = () => AbortSignal.timeout(290_000);
+  const assistantSignal = (): AbortSignal | undefined => {
+    try {
+      return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(290_000)
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  };
 
   /** Edit mode: the AI plans operations, the editor applies them at once (Undo reverts the whole command). */
   const sendEdit = async (message: string) => {
