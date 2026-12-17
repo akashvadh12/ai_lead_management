@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../../shared/widgets/motion.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../shared/widgets/scroll_padding.dart';
@@ -8,6 +7,8 @@ import '../../../app/app_stage.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/fade_in_list.dart';
+import '../../../shared/widgets/motion.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/meeting_repository.dart';
@@ -52,14 +53,14 @@ class MeetingsScreen extends StatelessWidget {
                         : 'Meetings recorded by your team will appear here.',
                   )
                 : ContentWidth(
-                    child: ListView.separated(
+                    child: FadeInListView(
                       padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 8, 16, 80)),
                       itemCount: meetings.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      separatorHeight: 8,
                       itemBuilder: (_, i) {
                         final m = meetings[i];
                         final canDelete = m.createdBy == org.uid || org.permissions.can(AppPermission.projectsManage);
-                        final tile = StaggerIn(index: i, child: MeetingTile(meeting: m));
+                        final tile = MeetingTile(meeting: m);
                         if (!canDelete) return tile;
                         return Dismissible(
                           key: ValueKey('meeting-${m.id}'),

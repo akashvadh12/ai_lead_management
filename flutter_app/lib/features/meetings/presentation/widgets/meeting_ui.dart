@@ -101,6 +101,14 @@ class MeetingTile extends StatelessWidget {
                 if (m.summary.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(m.summary, style: theme.textTheme.bodyMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
+                ] else if (m.status == MeetingStatus.processing || m.isStale()) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'AI is generating the speaker-diarized transcript…',
+                    style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ] else if (m.status == MeetingStatus.failed && m.errorMessage.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(m.errorMessage,

@@ -7,6 +7,7 @@ import '../../../core/errors/app_exception.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/utils/firestore_utils.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/fade_in_list.dart';
 import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
@@ -76,10 +77,10 @@ class _ProjectPlansScreenState extends State<ProjectPlansScreen> {
               return RefreshIndicator(
                 onRefresh: () async => SqlSyncBus.instance.notify('plans'),
                 child: ContentWidth(
-                  child: ListView.separated(
+                  child: FadeInListView(
                     padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 16, 16, 96)),
                     itemCount: plans.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    separatorHeight: 8,
                     itemBuilder: (context, i) {
                       final p = plans[i];
                       return Card(

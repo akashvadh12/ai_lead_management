@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import '../../../shared/widgets/motion.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/fade_in_list.dart';
+import '../../../shared/widgets/motion.dart';
 import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
@@ -37,11 +38,15 @@ class ActivityScreen extends StatelessWidget {
             data: (logs) => logs.isEmpty
                 ? const EmptyState(icon: Icons.history, title: 'No activity yet', message: 'Changes to leads, projects and members appear here.')
                 : ContentWidth(
-                    child: ListView.separated(
+                    child: FadeInListView(
                       padding: scrollPadding(context, const EdgeInsets.symmetric(vertical: 8)),
                       itemCount: logs.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (_, i) => StaggerIn(index: i, child: ActivityTile(log: logs[i])),
+                      itemBuilder: (_, i) => Column(
+                        children: [
+                          ActivityTile(log: logs[i]),
+                          if (i < logs.length - 1) const Divider(height: 1),
+                        ],
+                      ),
                     ),
                   ),
           ),

@@ -11,6 +11,7 @@ import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/fade_in_list.dart';
 import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../ai_analysis/data/ai_analysis_repository.dart';
@@ -123,11 +124,6 @@ class _ProjectDetailsView extends StatelessWidget {
           ),
         ),
         actions: [
-          IconButton(
-            tooltip: 'Project details & team',
-            icon: const Icon(Icons.info_outline),
-            onPressed: () => _openDetailsSheet(context),
-          ),
           if (p.can('documents.view'))
             EditPdfButton(
               orgId: context.read<OrganizationCubit>().state.orgId,
@@ -141,20 +137,29 @@ class _ProjectDetailsView extends StatelessWidget {
               AppRoutes.projectPlans(project.leadId, project.id),
             ),
           ),
-          if (p.can(AppPermission.projectsUpdate))
-            IconButton(
-              tooltip: 'Edit project',
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: () => context.push(
-                AppRoutes.editProject(project.leadId, project.id),
+          // The rest sit in a menu so the project name keeps room on phones.
+          PopupMenuButton<VoidCallback>(
+            tooltip: 'More',
+            onSelected: (action) => action(),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: () => _openDetailsSheet(context),
+                child: const Text('Project details & team'),
               ),
-            ),
-          if (p.can(AppPermission.projectsDelete))
-            IconButton(
-              tooltip: 'Delete project',
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () => _delete(context),
-            ),
+              if (p.can(AppPermission.projectsUpdate))
+                PopupMenuItem(
+                  value: () => context.push(
+                    AppRoutes.editProject(project.leadId, project.id),
+                  ),
+                  child: const Text('Edit project'),
+                ),
+              if (p.can(AppPermission.projectsDelete))
+                PopupMenuItem(
+                  value: () => _delete(context),
+                  child: const Text('Delete project'),
+                ),
+            ],
+          ),
         ],
       ),
       floatingActionButton: canRecord
@@ -205,14 +210,12 @@ class _ProjectDetailsView extends StatelessWidget {
                                 : 'Sessions recorded for this project will appear here.',
                             compact: true,
                           )
-                        : Column(
-                            children: [
-                              for (final m in meetings)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
-                                  child: MeetingTile(meeting: m),
-                                ),
-                            ],
+                        : FadeInListView(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: meetings.length,
+                            separatorHeight: 8,
+                            itemBuilder: (_, i) => MeetingTile(meeting: meetings[i]),
                           ),
                 },
               ],

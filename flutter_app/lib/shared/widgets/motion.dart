@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../../app/theme/app_motion.dart';
@@ -22,10 +20,9 @@ class PressScale extends StatelessWidget {
   );
 }
 
-/// Fade + slide-up entrance (web ai-section-in, without the blur). The delay
-/// grows by one step per [index] and is capped at [AppMotion.maxStagger] - 1
-/// steps. Rows scrolled in later and reduced-motion users get the child
-/// immediately. Plays once.
+/// Fade + slide-up entrance when a list row is first built (including rows
+/// that appear only after scrolling). Delay grows by [index] and is capped.
+/// Reduced-motion users get the child immediately. Plays once per mount.
 class StaggerIn extends StatefulWidget {
   const StaggerIn({super.key, required this.child, this.index = 0});
 
@@ -47,10 +44,8 @@ class _StaggerInState extends State<StaggerIn> with SingleTickerProviderStateMix
     if (_started) return;
     _started = true;
     if (AppMotion.reduced(context)) return;
-    // Rows that scroll into view later appear instantly; only the first screenful animates.
-    final position = Scrollable.maybeOf(context)?.position;
-    if (position != null && position.hasPixels && position.pixels > 1) return;
-    final delay = AppMotion.staggerStep * math.min(widget.index, AppMotion.maxStagger - 1);
+    // Modulo keeps scroll-in rows snappy while still fading one-by-one.
+    final delay = AppMotion.staggerStep * (widget.index % AppMotion.maxStagger);
     final total = AppMotion.reveal + delay;
     final c = AnimationController(vsync: this, duration: total);
     _t = CurvedAnimation(

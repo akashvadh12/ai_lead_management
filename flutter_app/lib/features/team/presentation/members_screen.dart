@@ -9,6 +9,7 @@ import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/fade_in_list.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/domain/invitation.dart';
 import '../../organizations/domain/org_member.dart';
@@ -56,24 +57,35 @@ class MembersScreen extends StatelessWidget {
                 state: state,
                 onRetry: context.read<MembersCubit>().retry,
                 data: (members) => ContentWidth(
-                  child: ListView(
+                  child: FadeInListView(
                     padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 16, 16, 80)),
-                    children: [
-                      if (canInvite) const _PendingInvitations(),
-                      if (!AppConfig.cloudFunctionsEnabled && orgState.permissions.can(AppPermission.membersInvite))
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 16),
-                          child: InfoBanner(
-                            icon: Icons.info_outline,
-                            message: 'Inviting teammates and changing roles need Cloud Functions, which require the '
-                                'Firebase Blaze plan. They will appear here once the functions are deployed.',
-                          ),
-                        ),
-                      Text('${members.length} member${members.length == 1 ? '' : 's'}',
-                          style: Theme.of(context).textTheme.titleMedium),
-                      const SizedBox(height: 8),
-                      for (final m in members) _MemberTile(member: m, isMe: m.userId == orgState.uid),
-                    ],
+                    itemCount: members.length + 1,
+                    itemBuilder: (context, i) {
+                      if (i == 0) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (canInvite) const _PendingInvitations(),
+                            if (!AppConfig.cloudFunctionsEnabled && orgState.permissions.can(AppPermission.membersInvite))
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 16),
+                                child: InfoBanner(
+                                  icon: Icons.info_outline,
+                                  message: 'Inviting teammates and changing roles need Cloud Functions, which require the '
+                                      'Firebase Blaze plan. They will appear here once the functions are deployed.',
+                                ),
+                              ),
+                            Text(
+                              '${members.length} member${members.length == 1 ? '' : 's'}',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                        );
+                      }
+                      final m = members[i - 1];
+                      return _MemberTile(member: m, isMe: m.userId == orgState.uid);
+                    },
                   ),
                 ),
               ),

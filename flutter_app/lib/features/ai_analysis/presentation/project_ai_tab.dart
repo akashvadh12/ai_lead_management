@@ -8,6 +8,7 @@ import '../../../core/permissions/app_permissions.dart';
 import '../../../core/state/view_state.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/fade_in_list.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../../projects/domain/project.dart';
@@ -50,13 +51,22 @@ class ProjectAiTab extends StatelessWidget {
               );
             }
             return ContentWidth(
-              child: ListView(
+              child: FadeInListView(
                 padding: scrollPadding(context, const EdgeInsets.all(16)),
-                children: [
-                  if (canRun) Align(alignment: Alignment.centerLeft, child: newButton),
-                  if (canRun) const SizedBox(height: 12),
-                  for (final a in items) _AnalysisCard(record: a, project: project),
-                ],
+                itemCount: items.length + (canRun ? 1 : 0),
+                itemBuilder: (context, i) {
+                  if (canRun && i == 0) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Align(alignment: Alignment.centerLeft, child: newButton),
+                    );
+                  }
+                  final a = items[canRun ? i - 1 : i];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _AnalysisCard(record: a, project: project),
+                  );
+                },
               ),
             );
           },

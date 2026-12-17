@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../../shared/widgets/motion.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../shared/widgets/scroll_padding.dart';
@@ -8,6 +7,8 @@ import '../../../app/app_stage.dart';
 import '../../../app/theme/neo.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/fade_in_list.dart';
+import '../../../shared/widgets/motion.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../../team/presentation/team_cubits.dart';
@@ -143,7 +144,7 @@ class _LeadsViewState extends State<_LeadsView> {
                     );
                   }
                   return ContentWidth(
-                    child: ListView.builder(
+                    child: FadeInListView(
                       padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 4, 16, 80)),
                       itemCount: leads.length + (state.mayHaveMore ? 1 : 0),
                       itemBuilder: (context, i) {
@@ -158,13 +159,10 @@ class _LeadsViewState extends State<_LeadsView> {
                           );
                         }
                         final lead = leads[i];
-                        final card = StaggerIn(
-                          index: i,
-                          child: LeadCard(
-                            lead: lead,
-                            onEdit: canUpdate ? () => context.push(AppRoutes.editLead(lead.id)) : null,
-                            onDelete: canDelete ? () => _confirmDeleteLead(context, lead) : null,
-                          ),
+                        final card = LeadCard(
+                          lead: lead,
+                          onEdit: canUpdate ? () => context.push(AppRoutes.editLead(lead.id)) : null,
+                          onDelete: canDelete ? () => _confirmDeleteLead(context, lead) : null,
                         );
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 8),

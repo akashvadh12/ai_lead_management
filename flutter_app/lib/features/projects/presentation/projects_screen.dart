@@ -6,12 +6,13 @@ import '../../../shared/widgets/scroll_padding.dart';
 import '../../../app/app_stage.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/fade_in_list.dart';
+import '../../../shared/widgets/motion.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../../organizations/presentation/organization_cubit.dart';
 import '../data/project_repository.dart';
 import '../domain/project.dart';
 import 'project_cubits.dart';
-import '../../../shared/widgets/motion.dart';
 import 'widgets/project_card.dart';
 
 class ProjectsScreen extends StatelessWidget {
@@ -170,7 +171,7 @@ class _ProjectsViewState extends State<_ProjectsView> {
                       );
                     }
                     return ContentWidth(
-                      child: ListView.builder(
+                      child: FadeInListView(
                         padding: scrollPadding(context, const EdgeInsets.fromLTRB(16, 4, 16, 80)),
                         itemCount: projects.length + (state.mayHaveMore && _query.isEmpty ? 1 : 0),
                         itemBuilder: (context, i) {
@@ -178,13 +179,10 @@ class _ProjectsViewState extends State<_ProjectsView> {
                             return AppButton.secondary(onPressed: cubit.loadMore, icon: Icons.expand_more_rounded, label: 'Load more');
                           }
                           final project = projects[i];
-                          final card = StaggerIn(
-                            index: i,
-                            child: ProjectCard(
-                              project: project,
-                              onEdit: canUpdate ? () => context.push(AppRoutes.editProject(project.leadId, project.id)) : null,
-                              onDelete: canDelete ? () => _confirmDeleteProject(context, project) : null,
-                            ),
+                          final card = ProjectCard(
+                            project: project,
+                            onEdit: canUpdate ? () => context.push(AppRoutes.editProject(project.leadId, project.id)) : null,
+                            onDelete: canDelete ? () => _confirmDeleteProject(context, project) : null,
                           );
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 8),

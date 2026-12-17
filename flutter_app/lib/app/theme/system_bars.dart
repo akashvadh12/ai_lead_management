@@ -27,16 +27,33 @@ SystemUiOverlayStyle systemBarsFor(
 }
 
 /// Applies [systemBarsFor] to everything below it.
+///
+/// Android 15 draws the app behind the system buttons, so this also paints the
+/// page background there to stop page content showing through them.
 class AppSystemBars extends StatelessWidget {
   const AppSystemBars({super.key, required this.child});
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
-    value: systemBarsFor(
-      Theme.of(context).colorScheme,
-      background: Theme.of(context).scaffoldBackgroundColor,
-    ),
-    child: child,
-  );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // Zero while the keyboard is open. iOS content scrolls under its home bar.
+    final inset = theme.platform == TargetPlatform.android ? MediaQuery.paddingOf(context).bottom : 0.0;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: systemBarsFor(theme.colorScheme, background: theme.scaffoldBackgroundColor),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          child,
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: inset,
+            child: IgnorePointer(child: ColoredBox(color: theme.scaffoldBackgroundColor)),
+          ),
+        ],
+      ),
+    );
+  }
 }
