@@ -151,7 +151,7 @@ export async function rewriteDocumentText(ctx: AuthContext, orgId: string, id: s
     import('./ai.service.ts'),
     import('../ai/provider.ts'),
   ]);
-  const cfg = await resolveServerAiConfigForUser(ctx.uid);
+  const cfg = await resolveServerAiConfigForUser(ctx.uid, { organizationId: orgId });
   const { system, prompt } = buildRewritePrompt(body);
   const res = await rewriteTextServer({ cfg, system, prompt });
   const items = parseRewriteOutput(res.text);
@@ -390,11 +390,11 @@ async function loadProjectSource(orgId: string, projectId: string) {
 }
 
 /** Translates with the AI settings of [uid] (only text missing from a document's translation memory). */
-function serverTranslator(uid: string | null): import('../../lib/pdfdoc/fresh.ts').Translator | undefined {
+function serverTranslator(uid: string | null, organizationId: string): import('../../lib/pdfdoc/fresh.ts').Translator | undefined {
   if (!uid) return undefined;
   return async (texts, target) => {
     const [{ resolveServerAiConfigForUser }, { translateTextsServer }] = await Promise.all([import('./ai.service.ts'), import('../ai/provider.ts')]);
-    const cfg = await resolveServerAiConfigForUser(uid);
+    const cfg = await resolveServerAiConfigForUser(uid, { organizationId });
     const out = await translateTextsServer({ cfg, items: Object.entries(texts).map(([id, text]) => ({ id, text })), targetLanguage: target });
     return Object.fromEntries(out.map((t) => [t.id, t.text]));
   };
@@ -412,7 +412,7 @@ async function syncOne(orgId: string, row: import('../documents/store.ts').PdfDo
   const actor = uid ?? row.updatedByUid ?? row.createdByUid ?? 'system';
   let report: import('../../lib/pdfdoc/sync.ts').SyncReport | null = null;
   const res = await core().applyUpdate(orgId, actor, row.id, async (doc) => {
-    const next = await fresh.freshContentFor(doc, sources, serverTranslator(uid ?? row.updatedByUid ?? row.createdByUid));
+    const next = await fresh.freshContentFor(doc, sources, serverTranslator(uid ?? row.updatedByUid ?? row.createdByUid, orgId));
     if (!next) return null;
     const synced = syncPageDoc(doc, next.content, { now: new Date().toISOString(), source: sources.meeting?.id });
     report = synced.report;

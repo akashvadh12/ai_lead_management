@@ -178,6 +178,18 @@ export function LoginPage() {
               </button>
             )}
           </div>
+
+          <div className="mt-5 border-t border-[var(--border-subtle)] pt-3 text-center text-[11px] text-[var(--text-muted)]">
+            <a href="/privacy-policy" className="hover:text-[var(--text-primary)] hover:underline">
+              Privacy Policy
+            </a>
+            <span aria-hidden="true" className="mx-2">
+              ·
+            </span>
+            <a href="/terms-and-conditions" className="hover:text-[var(--text-primary)] hover:underline">
+              Terms &amp; Conditions
+            </a>
+          </div>
         </CardContent>
       </Card>
     </div>

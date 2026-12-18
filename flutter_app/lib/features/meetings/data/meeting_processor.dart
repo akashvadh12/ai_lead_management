@@ -140,6 +140,9 @@ class MeetingProcessor {
           asyncMode: !onlyMissing,
         );
       } catch (e) {
+        if (e is AppException && e.statusCode != null && e.statusCode! >= 400 && e.statusCode! < 500) {
+          rethrow;
+        }
         // Recover from proxy timeouts (e.g. Cloudflare 502/524) if the server
         // is still processing or already saved the result in the background.
         Meeting? latest;

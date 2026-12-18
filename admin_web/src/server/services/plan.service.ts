@@ -69,7 +69,7 @@ export const updatePlanSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   status: z.enum(['draft', 'final', 'sent', 'archived']).optional(),
   /** Edited plan content: saved as a NEW version (the old one is kept). */
-  plan: z.record(z.unknown()).optional(),
+  plan: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const sendPlanSchema = z.object({
@@ -349,7 +349,7 @@ export async function generateProjectPlan(
       }`,
       { orgId: organizationId },
     ),
-    resolveServerAiConfigForUser(ctx.uid),
+    resolveServerAiConfigForUser(ctx.uid, { organizationId }),
   ]);
 
   let meetings = (meetingsRes.meetings ?? []).filter((m) => m.aiAnalyses_on_meeting?.[0]?.analysis != null);

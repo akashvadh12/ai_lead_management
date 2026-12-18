@@ -13,7 +13,7 @@
  */
 import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
 import { z } from 'zod';
-import type { CanonicalMeetingLanguage } from '../../../lib/ai/gemini-models.ts';
+import { GEMINI_FAST_MODEL, type CanonicalMeetingLanguage } from '../../../lib/ai/gemini-models.ts';
 import type { MeetingAnalysisData, TranscriptData } from '../../../lib/ai/types.ts';
 import type { AudioPreFlightDecision } from '../gemini/decisions-core.ts';
 import { resolveLanguagePlan } from '../../services/meeting-pipeline.ts';
@@ -120,7 +120,10 @@ async function defaultVerifyAnalysis(
   const { data: patch } = await invokeLangChainJson({
     keys,
     model,
+    fallbackModels: [GEMINI_FAST_MODEL],
     temperature: 0.1,
+    thinkingLevel: 'minimal',
+    attemptTimeoutMs: 25_000,
     trace,
     traceName: `meeting.verify_pass_${pass}`,
     system:
@@ -277,6 +280,10 @@ export async function runMeetingLangGraph(deps: MeetingGraphDeps): Promise<{
       const nextPass = state.verifyPass + 1;
       const isRefinementPass = nextPass > 1;
 
+      const isFastEligible =
+        state.complexity !== 'dense' && (state.transcript.fullText?.length ?? 0) <= 24_000;
+      const reviewModel = isFastEligible ? GEMINI_FAST_MODEL : deps.model;
+
       advanceStage({
         pipeline: 'meeting',
         entityId: deps.meetingId,
@@ -288,7 +295,7 @@ export async function runMeetingLangGraph(deps: MeetingGraphDeps): Promise<{
           ? `Resolving ${state.issuesFound.length || 'flagged'} review items`
           : 'Cross-checking claims while finding missing scope & client questions',
         nextUp: 'Save verified meeting report',
-        model: deps.model,
+        model: reviewModel,
       });
 
       const verifyPromise = (async () => {
@@ -307,7 +314,7 @@ export async function runMeetingLangGraph(deps: MeetingGraphDeps): Promise<{
           state.transcript!,
           state.analysis!,
           deps.geminiKeys ?? [],
-          deps.model,
+          reviewModel,
           trace,
           nextPass,
           state.issuesFound,
@@ -323,7 +330,8 @@ export async function runMeetingLangGraph(deps: MeetingGraphDeps): Promise<{
                   transcript: state.transcript,
                   analysis: state.analysis,
                   keys: deps.geminiKeys ?? [],
-                  model: deps.model,
+                  model: reviewModel,
+                  thinkingLevel: 'minimal',
                 })
             ).catch(() => undefined)
           : Promise.resolve(state.analysis.insights);

@@ -143,7 +143,7 @@ export async function transcribeMeeting(
   const [meeting, member, cfg] = await Promise.all([
     getMeetingDetail(ctx, organizationId, meetingId),
     requireOrgMembership(ctx, organizationId),
-    resolveServerAiConfigForUser(ctx.uid),
+    resolveServerAiConfigForUser(ctx.uid, { organizationId }),
   ]);
   if (!member.permissions.includes('meetings.record') && meeting.createdBy !== ctx.uid) {
     throw new ApiError(403, 'FORBIDDEN', 'Missing meetings.record permission.');
@@ -330,7 +330,7 @@ export async function transcribeMeeting(
             return { ...tx, language: primaryLang };
           },
           analyzeTranscript: async (tx, routing) => {
-            const useFast = routing.complexity !== 'dense' && tx.fullText.length <= 12_000;
+            const useFast = routing.complexity !== 'dense' && tx.fullText.length <= 24_000;
             const modelOverride = useFast ? GEMINI_FAST_MODEL : cfg.analysisModel;
             const thinkingLevel = useFast ? 'minimal' : 'low';
             return analyzeTranscriptServer({
@@ -598,7 +598,7 @@ export async function analyzeMeeting(
   const [meeting, member, cfg] = await Promise.all([
     getMeetingDetail(ctx, organizationId, meetingId),
     requireOrgMembership(ctx, organizationId),
-    resolveServerAiConfigForUser(ctx.uid),
+    resolveServerAiConfigForUser(ctx.uid, { organizationId }),
   ]);
   if (!member.permissions.includes('meetings.record') && meeting.createdBy !== ctx.uid) {
     throw new ApiError(403, 'FORBIDDEN', 'Missing meetings.record permission.');
@@ -620,7 +620,7 @@ export async function analyzeMeeting(
       transcriptText: transcript.fullText,
       requestedLanguage: language,
     });
-    const useFast = routing.useFastModel || (routing.complexity !== 'dense' && transcript.fullText.length <= 12_000);
+    const useFast = routing.useFastModel || (routing.complexity !== 'dense' && transcript.fullText.length <= 24_000);
     const modelOverride = useFast ? GEMINI_FAST_MODEL : cfg.analysisModel;
     const analysis = await analyzeTranscriptServer({
       cfg,

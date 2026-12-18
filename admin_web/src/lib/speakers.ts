@@ -115,6 +115,45 @@ export function resolveSpeakerDisplayName(map: SpeakerMap | undefined, speakerId
   return name || id;
 }
 
+export function formatTranscriptFullText(
+  segments: ReadonlyArray<{ start?: string | number; speaker: string; text?: string }>,
+  speakerMap?: SpeakerMap,
+): string {
+  return segments
+    .map((s) => {
+      const label = resolveSpeakerDisplayName(speakerMap, s.speaker) || s.speaker || 'Speaker';
+      const ts = s.start != null && String(s.start) !== '' ? `[${String(s.start)}] ` : '';
+      return `${ts}${label}: ${s.text ?? ''}`;
+    })
+    .join('\n');
+}
+
+export function applySpeakerMapToTranscript<
+  T extends {
+    speakers?: string[];
+    segments: Array<{ start?: string | number; speaker: string; text?: string }>;
+    fullText?: string;
+    speakerMap?: SpeakerMap;
+  },
+>(
+  transcript: T,
+  speakerMap: SpeakerMap,
+  overrides?: { segments?: T['segments']; speakers?: string[] },
+): T & { speakers: string[]; segments: T['segments']; speakerMap: SpeakerMap; fullText: string } {
+  const segments = overrides?.segments ?? transcript.segments;
+  const speakers =
+    overrides?.speakers ??
+    Array.from(new Set(segments.map((s) => s.speaker).filter(Boolean)));
+  const fullText = formatTranscriptFullText(segments, speakerMap) || transcript.fullText || '';
+  return {
+    ...transcript,
+    speakers,
+    segments,
+    speakerMap,
+    fullText,
+  };
+}
+
 export function mergeSpeakers<T extends SpeakerSeg>(
   map: SpeakerMap,
   segments: T[],

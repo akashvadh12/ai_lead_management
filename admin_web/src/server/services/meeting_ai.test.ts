@@ -123,7 +123,7 @@ test('runStage1Pipeline produces primary transcript + report immediately and sch
 test('runBackgroundTranslations runs remaining languages in parallel and isolates partial failures', async () => {
   const active = new Set<string>();
   let maxConcurrent = 0;
-  const upserted: string[] = [];
+  const upserted: Array<{ lang: string; speakerMap?: unknown; fullText: string }> = [];
   let finalizedMeta: { pendingLanguages: string[]; errors?: Record<string, string> } | undefined;
   let archived = false;
 
@@ -131,9 +131,12 @@ test('runBackgroundTranslations runs remaining languages in parallel and isolate
     primaryLanguage: 'en',
     primaryTranscript: {
       language: 'en',
-      speakers: ['Speaker 1'],
-      segments: [{ start: '00:01', speaker: 'Speaker 1', text: 'Hello' }],
-      fullText: '[00:01] Speaker 1: Hello',
+      speakers: ['spk_1'],
+      speakerMap: {
+        spk_1: { label: 'Speaker 1', displayName: 'Akash', type: 'user', refId: 'u1' },
+      },
+      segments: [{ start: '00:01', speaker: 'spk_1', text: 'Hello' }],
+      fullText: '[00:01] Akash: Hello',
     },
     targets: ['hi', 'hinglish'],
     convertLanguage: async (_segments, target) => {
@@ -142,10 +145,10 @@ test('runBackgroundTranslations runs remaining languages in parallel and isolate
       await new Promise((r) => setTimeout(r, 15));
       active.delete(target);
       if (target === 'hinglish') throw new Error('rate limited');
-      return [{ start: '00:01', speaker: 'Speaker 1', text: 'Namaste' }];
+      return [{ start: '00:01', speaker: 'spk_1', text: 'Namaste' }];
     },
-    upsertLanguageRow: async (lang) => {
-      upserted.push(lang);
+    upsertLanguageRow: async (lang, tx) => {
+      upserted.push({ lang, speakerMap: tx.speakerMap, fullText: tx.fullText });
     },
     updatePrimaryBgMeta: async (meta) => {
       finalizedMeta = meta;
@@ -156,7 +159,11 @@ test('runBackgroundTranslations runs remaining languages in parallel and isolate
   });
 
   assert.equal(maxConcurrent, 2);
-  assert.deepEqual(upserted, ['hi']);
+  assert.deepEqual(upserted.map((u) => u.lang), ['hi']);
+  assert.equal(upserted[0]?.fullText, '[00:01] Akash: Namaste');
+  assert.deepEqual(upserted[0]?.speakerMap, {
+    spk_1: { label: 'Speaker 1', displayName: 'Akash', type: 'user', refId: 'u1' },
+  });
   assert.deepEqual(finalizedMeta?.pendingLanguages, []);
   assert.equal(finalizedMeta?.errors?.hinglish, 'rate limited');
   assert.equal(archived, true);

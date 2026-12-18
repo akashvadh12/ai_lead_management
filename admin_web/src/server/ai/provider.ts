@@ -30,7 +30,7 @@ import { recordAiKeyUsage } from './key-usage.ts';
 import { geminiCallJson, geminiGenerate as geminiGenerateWithFailover, type GeminiAudioInput } from './gemini/client.ts';
 import { extractJson } from './gemini/extract-json.ts';
 import { chunkItems } from './gemini/generate-core.ts';
-import { normalizeTranscriptSpeakers } from '../../lib/speakers.ts';
+import { formatTranscriptFullText, normalizeTranscriptSpeakers } from '../../lib/speakers.ts';
 
 export interface ResolvedAiExecutionConfig {
   provider: 'gemini';
@@ -46,17 +46,30 @@ export interface ResolvedAiExecutionConfig {
   /** User-owned key chain only; environment keys are intentionally not reported in user settings. */
   userUid?: string;
   userGeminiKeys?: string[];
+  /** Maps each BYOK Gemini key to its owning userUid for accurate usage tracking. */
+  keyOwners?: Record<string, string>;
 }
 
-function keyUsageObserver(cfg: Pick<ResolvedAiExecutionConfig, 'userUid' | 'userGeminiKeys'>) {
-  const events = new Map<string, 'used' | 'rate_limited'>();
+function keyUsageObserver(cfg: Pick<ResolvedAiExecutionConfig, 'userUid' | 'userGeminiKeys' | 'keyOwners'>) {
+  const eventsByOwner = new Map<string, Map<string, 'used' | 'rate_limited'>>();
   return {
     onKeyOutcome(key: string, status: 'used' | 'rate_limited') {
-      if (cfg.userUid && cfg.userGeminiKeys?.includes(key)) events.set(key, status);
+      const ownerUid = cfg.keyOwners?.[key] ?? (cfg.userGeminiKeys?.includes(key) ? cfg.userUid : undefined);
+      if (!ownerUid) return;
+      let events = eventsByOwner.get(ownerUid);
+      if (!events) {
+        events = new Map();
+        eventsByOwner.set(ownerUid, events);
+      }
+      events.set(key, status);
     },
     async flush() {
-      if (!cfg.userUid || !events.size) return;
-      await recordAiKeyUsage(cfg.userUid, [...events].map(([key, status]) => ({ key, status }))).catch(() => undefined);
+      if (!eventsByOwner.size) return;
+      await Promise.all(
+        [...eventsByOwner.entries()].map(([uid, events]) =>
+          recordAiKeyUsage(uid, [...events].map(([key, status]) => ({ key, status }))).catch(() => undefined),
+        ),
+      );
     },
   };
 }
@@ -81,7 +94,7 @@ function parseJsonObject<T>(raw: string): T {
  * for large audio (with cleanup), structured output via responseSchema.
  */
 async function geminiGenerate(opts: {
-  cfg: Pick<ResolvedAiExecutionConfig, 'apiKey' | 'geminiKeys' | 'userUid' | 'userGeminiKeys'>;
+  cfg: Pick<ResolvedAiExecutionConfig, 'apiKey' | 'geminiKeys' | 'userUid' | 'userGeminiKeys' | 'keyOwners'>;
   model: string;
   system?: string;
   prompt: string;
@@ -91,6 +104,7 @@ async function geminiGenerate(opts: {
   temperature?: number;
   thinkingLevel?: GeminiThinkingLevel;
   maxOutputTokens?: number;
+  attemptTimeoutMs?: number;
 }): Promise<{ text: string; model: string }> {
   const usage = keyUsageObserver(opts.cfg);
   let res;
@@ -107,6 +121,7 @@ async function geminiGenerate(opts: {
       temperature: opts.temperature,
       thinkingLevel: opts.thinkingLevel,
       maxOutputTokens: opts.maxOutputTokens,
+      attemptTimeoutMs: opts.attemptTimeoutMs,
     });
   } finally {
     await usage.flush();
@@ -164,6 +179,8 @@ export async function transcribeBufferServer(opts: {
     responseSchema: GEMINI_TRANSCRIPTION_SCHEMA,
     temperature: 0,
     thinkingLevel: 'minimal',
+    maxOutputTokens: 65_536,
+    attemptTimeoutMs: 120_000,
   });
   const parsed = parseJsonObject<Omit<TranscriptData, 'fullText'>>(res.text);
   const segments = Array.isArray(parsed.segments) ? parsed.segments : [];
@@ -171,9 +188,7 @@ export async function transcribeBufferServer(opts: {
     segments,
     speakers: parsed.speakers ?? [],
   });
-  const fullText = normalized.segments
-    .map((s) => `[${s.start ?? ''}] ${s.speaker}: ${s.text ?? ''}`)
-    .join('\n');
+  const fullText = formatTranscriptFullText(normalized.segments, normalized.speakerMap);
   return {
     language: parsed.language ?? language,
     speakers: normalized.speakers,
@@ -208,6 +223,7 @@ export async function analyzeTranscriptServer(opts: {
     }),
     responseSchema: GEMINI_ANALYSIS_SCHEMA,
     thinkingLevel: opts.thinkingLevel ?? 'low',
+    attemptTimeoutMs: 45_000,
   });
   return parseJsonObject<MeetingAnalysisData>(res.text);
 }

@@ -11,6 +11,7 @@ import {
   subscribeStageRun,
 } from './stage-tracker.ts';
 import { runMeetingLangGraph } from './meeting-graph.ts';
+import { buildLangChainModelParams, runLangChainAttempts } from './model-runner.ts';
 import { runPlanVerifyLangGraph } from './plan-graph.ts';
 import { normalizeMeetingInsights } from './insights-generator.ts';
 import { buildMeetingPdfSections } from '../../../lib/pdf/meeting.ts';
@@ -334,4 +335,48 @@ test('runMeetingLangGraph quality-gate loops once when confidence < 80 and runs 
   assert.ok(events.includes('verify_and_refine'));
   assert.ok(listRecentAiRuns().some((r) => r.entityId === id && r.confidence === 94));
   clearStageRun('meeting', id);
+});
+
+test('buildLangChainModelParams disables retries, omits temperature on Gemini 3.6+, and sets minimal thinkingConfig', () => {
+  const g38 = buildLangChainModelParams({
+    apiKey: 'k1',
+    modelName: 'gemini-3.8-flash',
+    temperature: 0.2,
+    maxOutputTokens: 4096,
+    thinkingLevel: 'minimal',
+  });
+  assert.equal(g38.maxRetries, 0);
+  assert.equal('temperature' in g38, false);
+  assert.deepEqual(g38.thinkingConfig, { thinkingLevel: 'LOW', includeThoughts: false });
+
+  const g35 = buildLangChainModelParams({
+    apiKey: 'k1',
+    modelName: 'gemini-3.5-flash-lite',
+    temperature: 0.1,
+    maxOutputTokens: 4096,
+    thinkingLevel: 'minimal',
+  });
+  assert.equal(g35.maxRetries, 0);
+  assert.equal(g35.temperature, 0.1);
+  assert.deepEqual(g35.thinkingConfig, { thinkingLevel: 'LOW', includeThoughts: false });
+});
+
+test('runLangChainAttempts times out stalled models fast and fails over to next healthy model', async () => {
+  const tried: string[] = [];
+  const result = await runLangChainAttempts({
+    keys: ['key-1', 'key-2'],
+    models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
+    attemptTimeoutMs: 40,
+    invoke: async ({ apiKey, modelName }) => {
+      tried.push(`${apiKey}:${modelName}`);
+      if (modelName === 'gemini-3.8-flash') {
+        await new Promise((r) => setTimeout(r, 200));
+        return { ok: false };
+      }
+      return { ok: true };
+    },
+  });
+
+  assert.deepEqual(result, { data: { ok: true }, model: 'gemini-3.5-flash-lite' });
+  assert.deepEqual(tried, ['key-1:gemini-3.8-flash', 'key-1:gemini-3.5-flash-lite']);
 });

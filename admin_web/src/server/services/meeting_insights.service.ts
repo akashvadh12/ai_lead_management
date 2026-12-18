@@ -191,7 +191,7 @@ export async function generateMeetingInsightsForMeeting(
     throw new ApiError(400, 'BAD_REQUEST', 'Meeting transcript is required to identify gaps and improvements.');
   }
 
-  const cfg = await resolveServerAiConfigForUser(ctx.uid);
+  const cfg = await resolveServerAiConfigForUser(ctx.uid, { organizationId });
   const keys = cfg.geminiKeys?.length ? cfg.geminiKeys : [cfg.apiKey];
   const prev = normalizeMeetingInsights(row.analysis.insights);
 

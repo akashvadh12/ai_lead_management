@@ -4,11 +4,16 @@ import { splitKeyList } from './gemini/key-chain.ts';
 
 export const ALLOWED_AI_PROVIDERS: readonly AiProviderKey[] = ['gemini'];
 
+export type MaskedKeySource = 'personal' | 'organization' | 'server';
+
 export interface MaskedProviderKeyInfo {
   configured: boolean;
   masked: string;
   maskedList: string[];
   keyCount: number;
+  personalKeyCount?: number;
+  sharedKeyCount?: number;
+  keySources?: MaskedKeySource[];
   keyVersion: number;
   updatedAt?: string;
   keyUsage?: Array<{ status: 'unused' | 'used' | 'rate_limited'; lastUsedAt?: string; rateLimitedAt?: string }>;
@@ -30,6 +35,7 @@ export function buildMaskedAiSettings(input: {
     plaintext: string;
     keyVersion: number;
     updatedAt?: string;
+    source?: MaskedKeySource;
   }>;
 }): MaskedAiSettingsResponse {
   const provider = ALLOWED_AI_PROVIDERS.includes(input.provider as AiProviderKey)
@@ -38,22 +44,75 @@ export function buildMaskedAiSettings(input: {
 
   const keys = {} as Record<AiProviderKey, MaskedProviderKeyInfo>;
   for (const p of ALLOWED_AI_PROVIDERS) {
-    keys[p] = { configured: false, masked: '', maskedList: [], keyCount: 0, keyVersion: 1 };
+    keys[p] = {
+      configured: false,
+      masked: '',
+      maskedList: [],
+      keyCount: 0,
+      personalKeyCount: 0,
+      sharedKeyCount: 0,
+      keySources: [],
+      keyVersion: 1,
+    };
   }
+
+  const perProvider = new Map<
+    AiProviderKey,
+    {
+      seen: Set<string>;
+      maskedList: string[];
+      keySources: MaskedKeySource[];
+      personalKeyCount: number;
+      sharedKeyCount: number;
+      keyVersion: number;
+      updatedAt?: string;
+    }
+  >();
 
   for (const row of input.decryptedKeys) {
     if (!ALLOWED_AI_PROVIDERS.includes(row.provider as AiProviderKey)) continue;
     const p = row.provider as AiProviderKey;
+    const source: MaskedKeySource = row.source ?? 'personal';
     const rawKeys = splitKeyList(row.plaintext);
-    const maskedList = rawKeys.map((k) => maskSecret(k)).filter(Boolean);
-    const masked = maskedList[0] ?? '';
+    let acc = perProvider.get(p);
+    if (!acc) {
+      acc = {
+        seen: new Set<string>(),
+        maskedList: [],
+        keySources: [],
+        personalKeyCount: 0,
+        sharedKeyCount: 0,
+        keyVersion: row.keyVersion,
+        updatedAt: row.updatedAt,
+      };
+      perProvider.set(p, acc);
+    }
+    for (const k of rawKeys) {
+      if (acc.seen.has(k)) continue;
+      const m = maskSecret(k);
+      if (!m) continue;
+      acc.seen.add(k);
+      acc.maskedList.push(m);
+      acc.keySources.push(source);
+      if (source === 'personal') acc.personalKeyCount++;
+      else if (source === 'organization') acc.sharedKeyCount++;
+    }
+    if (row.updatedAt && (!acc.updatedAt || row.updatedAt > acc.updatedAt)) {
+      acc.updatedAt = row.updatedAt;
+    }
+  }
+
+  for (const [p, acc] of perProvider.entries()) {
     keys[p] = {
-      configured: maskedList.length > 0,
-      masked,
-      maskedList,
-      keyCount: maskedList.length,
-      keyVersion: row.keyVersion,
-      ...(row.updatedAt ? { updatedAt: row.updatedAt } : {}),
+      configured: acc.maskedList.length > 0,
+      masked: acc.maskedList[0] ?? '',
+      maskedList: acc.maskedList,
+      keyCount: acc.maskedList.length,
+      personalKeyCount: acc.personalKeyCount,
+      sharedKeyCount: acc.sharedKeyCount,
+      keySources: acc.keySources,
+      keyVersion: acc.keyVersion,
+      ...(acc.updatedAt ? { updatedAt: acc.updatedAt } : {}),
     };
   }
 

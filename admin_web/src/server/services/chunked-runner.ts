@@ -13,7 +13,7 @@ import {
 } from '../../lib/ai/chunking.ts';
 import { QUEUE_MAX_MS, isQuotaText, isRetryLater, nextDelayMs, retryWhileLimited, waitSliced } from './ai-queue.ts';
 import type { MeetingAnalysisData, TranscriptData, TranscriptSegment, VoiceAnalysisData } from '../../lib/ai/types.ts';
-import { normalizeTranscriptSpeakers } from '../../lib/speakers.ts';
+import { formatTranscriptFullText, normalizeTranscriptSpeakers } from '../../lib/speakers.ts';
 
 export type ChunkStatus = 'pending' | 'queued' | 'running' | 'done' | 'failed';
 export type JobStatus = 'queued' | 'transcribing' | 'analyzing' | 'completed' | 'failed';
@@ -387,7 +387,7 @@ export async function runChunkJob(initial: ChunkJobState, deps: RunnerDeps): Pro
       language,
       speakers: normalized.speakers,
       segments: normalized.segments,
-      fullText: fullTextOf(normalized.segments) || 'No speech detected.',
+      fullText: formatTranscriptFullText(normalized.segments, normalized.speakerMap) || 'No speech detected.',
       speakerMap: normalized.speakerMap,
       ...(transcripts.get(0)?.voiceAnalysis ? { voiceAnalysis: transcripts.get(0)!.voiceAnalysis } : {}),
     };

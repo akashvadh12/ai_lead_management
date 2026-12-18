@@ -2,6 +2,7 @@ import {
   normalizeLanguageKey,
   type CanonicalMeetingLanguage,
 } from '../../lib/ai/gemini-models.ts';
+import { formatTranscriptFullText, type SpeakerMap } from '../../lib/speakers.ts';
 import type { MeetingAnalysisData, TranscriptData, TranscriptSegment } from '../../lib/ai/types.ts';
 import type { AudioPreFlightDecision } from '../ai/gemini/decisions-core.ts';
 
@@ -168,11 +169,13 @@ export async function runBackgroundTranslations(opts: {
       opts.targets.map(async (target) => {
         try {
           const segments = await opts.convertLanguage(opts.primaryTranscript.segments, target);
+          const speakerMap = opts.primaryTranscript.speakerMap;
           const translated: TranscriptData = {
             language: target,
             speakers: opts.primaryTranscript.speakers,
             segments,
-            fullText: segments.map((s) => `[${s.start}] ${s.speaker}: ${s.text}`).join('\n'),
+            ...(speakerMap ? { speakerMap } : {}),
+            fullText: formatTranscriptFullText(segments, speakerMap as SpeakerMap | undefined),
           };
           await opts.upsertLanguageRow(target, translated);
           await opts.onLanguageCompleted?.(target);

@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { GEMINI_FAST_MODEL, type GeminiThinkingLevel } from '../../../lib/ai/gemini-models.ts';
 import type {
   MeetingAnalysisData,
   MeetingInsightsData,
@@ -132,6 +133,8 @@ export async function generateMeetingInsights(opts: {
   analysis: MeetingAnalysisData;
   keys: string[];
   model?: string;
+  thinkingLevel?: GeminiThinkingLevel;
+  attemptTimeoutMs?: number;
 }): Promise<MeetingInsightsData> {
   const transcriptText = (opts.transcript.fullText || '').trim().slice(0, MAX_TRANSCRIPT_CHARS);
   if (!opts.keys.length || !transcriptText) {
@@ -141,7 +144,10 @@ export async function generateMeetingInsights(opts: {
   const { data } = await invokeLangChainJson({
     keys: opts.keys,
     model: opts.model,
+    fallbackModels: [GEMINI_FAST_MODEL],
     temperature: 0.25,
+    thinkingLevel: opts.thinkingLevel ?? 'minimal',
+    attemptTimeoutMs: opts.attemptTimeoutMs ?? 25_000,
     system:
       'You are a senior product strategist & technical consultant reviewing a client discovery/project meeting transcript and its analysis. ' +
       'Identify (1) concrete GAPS / missing details (budget, deadlines, user roles, integrations, security/compliance, acceptance criteria, hosting, etc.), ' +

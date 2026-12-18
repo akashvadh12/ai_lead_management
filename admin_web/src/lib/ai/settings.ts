@@ -6,6 +6,9 @@ export interface MaskedKeyMeta {
   masked: string;
   maskedList?: string[];
   keyCount?: number;
+  personalKeyCount?: number;
+  sharedKeyCount?: number;
+  keySources?: Array<'personal' | 'organization' | 'server'>;
   keyVersion: number;
   updatedAt?: string;
   keyUsage?: Array<{ status: 'unused' | 'used' | 'rate_limited'; lastUsedAt?: string; rateLimitedAt?: string }>;

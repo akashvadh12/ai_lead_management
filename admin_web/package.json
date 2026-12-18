@@ -5,14 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "next dev --turbopack",
-    "build": "next build && node scripts/package-build.mjs",
+    "build": "next build --webpack && node scripts/package-build.mjs",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",
     "test": "NODE_ENV=test node --experimental-strip-types --test \"src/**/*.test.ts\""
   },
   "dependencies": {
-    "@google-cloud/storage": "^7.22.0",
+    "@google-cloud/storage": "^9.1.0",
     "@google/genai": "^3.9.0",
     "@langchain/core": "^1.5.4",
     "@langchain/google-genai": "^2.3.9",
@@ -22,18 +22,18 @@
     "@vercel/speed-insights": "^2.1.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "firebase": "^13.4.0",
+    "firebase": "^13.5.1",
     "firebase-admin": "^14.6.0",
     "langfuse": "^3.39.2",
     "lucide-react": "^1.89.0",
-    "next": "^15.5.29",
-    "puppeteer-core": "^24.43.1",
+    "next": "^16.5.3",
+    "puppeteer-core": "^26.3.0",
     "react": "^19.3.1",
     "react-design-cursor": "^1.0.7",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
     "tailwind-merge": "^3.7.3",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

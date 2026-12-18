@@ -78,7 +78,7 @@ function launch(state: PlanJobState): Promise<PlanJobState> {
     });
     const input = await getJson<PlanPromptInput>(`${prefix(state.organizationId, state.planId)}/input.json`);
     if (!input) throw new Error('The plan job input is missing.');
-    const cfg = await resolveServerAiConfigForUser(state.uid);
+    const cfg = await resolveServerAiConfigForUser(state.uid, { organizationId: state.organizationId });
     const chain = cfg.geminiKeys?.length ? cfg.geminiKeys : [cfg.apiKey];
     const basePrompt = buildPlanUserPrompt(input);
     // Devanagari takes roughly 2-3x the tokens of English, Roman Hinglish a bit more.

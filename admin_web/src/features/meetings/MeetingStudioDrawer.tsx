@@ -30,12 +30,11 @@ import { isAsksGenerating } from '@/lib/ai/client-asks-state';
 import { AnalysisDetailSections } from './AnalysisDetailSections';
 import { ClientAsksSection } from './ClientAsksSection';
 import { LongMeetingProgress } from './LongMeetingProgress';
+import { ManageSpeakersModal } from './ManageSpeakersModal';
 import { MeetingInsightsPanel } from './MeetingInsightsPanel';
 import { SpeakerChatTranscript } from './SpeakerChatTranscript';
 import {
-  mergeSpeakers,
-  normalizeTranscriptSpeakers,
-  resolveSpeakerDisplayName,
+  applySpeakerMapToTranscript,
   type SpeakerMap,
 } from '@/lib/speakers';
 
@@ -104,6 +103,8 @@ export function MeetingStudioDrawer({
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [speakersModalOpen, setSpeakersModalOpen] = useState(false);
+  const [selectedSpeakerId, setSelectedSpeakerId] = useState<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement>(null);
   const mountedRef = useRef(true);
@@ -331,67 +332,44 @@ export function MeetingStudioDrawer({
     }
   }
 
-  async function handleManageSpeakers() {
+  function openManageSpeakers(speakerId?: string) {
     if (!activeMeeting || !shownTranscript?.segments?.length) return;
-    const base = normalizeTranscriptSpeakers({
-      segments: shownTranscript.segments,
-      speakers: shownTranscript.speakers,
-      speakerMap: (shownTranscript.speakerMap ?? {}) as SpeakerMap,
-    });
-    const lines = base.speakers
-      .map((id) => `${id}: ${resolveSpeakerDisplayName(base.speakerMap, id)}`)
-      .join('\n');
-    const speakerId = window.prompt(`Speaker id to assign (spk_1, spk_2, …)\n\n${lines}`);
-    if (!speakerId || !base.speakerMap[speakerId]) return;
-    const action = window.prompt('Type: me | custom | merge', 'me');
-    if (!action) return;
-    let nextMap = { ...base.speakerMap };
-    let nextSegments = base.segments;
-    let nextSpeakers = base.speakers;
-    if (action === 'me' && user?.uid) {
-      nextMap[speakerId] = {
-        label: nextMap[speakerId]?.label ?? speakerId,
-        displayName: user.displayName || user.email || 'Me',
-        type: 'user',
-        refId: user.uid,
-      };
-    } else if (action === 'merge') {
-      const target = window.prompt('Merge into speaker id');
-      if (!target || !nextMap[target]) return;
-      const merged = mergeSpeakers(nextMap, nextSegments, speakerId, target);
-      nextMap = merged.speakerMap;
-      nextSegments = merged.segments;
-      nextSpeakers = Array.from(new Set(nextSegments.map((s) => s.speaker).filter(Boolean)));
-    } else if (action === 'custom') {
-      const name = window.prompt('Display name');
-      if (!name?.trim()) return;
-      nextMap[speakerId] = {
-        label: nextMap[speakerId]?.label ?? speakerId,
-        displayName: name.trim(),
-        type: 'custom',
-        refId: null,
-      };
-    } else {
-      return;
-    }
-    const nextTx: TranscriptData = {
-      ...shownTranscript,
-      speakers: nextSpeakers,
-      segments: nextSegments,
-      speakerMap: nextMap as TranscriptData['speakerMap'],
-      fullText: nextSegments
-        .map((s) => `[${s.start ?? ''}] ${resolveSpeakerDisplayName(nextMap, s.speaker)}: ${s.text ?? ''}`)
-        .join('\n'),
-    };
+    setSelectedSpeakerId(speakerId ?? null);
+    setSpeakersModalOpen(true);
+  }
+
+  async function handleSaveSpeakers(next: {
+    speakerMap: SpeakerMap;
+    segments: TranscriptData['segments'];
+    speakers: string[];
+  }) {
+    if (!activeMeeting || !shownTranscript) return;
+    const nextTx: TranscriptData = applySpeakerMapToTranscript(
+      shownTranscript,
+      next.speakerMap,
+      { segments: next.segments, speakers: next.speakers },
+    );
     const transcripts = { ...(activeMeeting.transcripts ?? {}) };
     for (const key of Object.keys(transcripts)) {
       const row = transcripts[key as keyof typeof transcripts];
-      if (row && typeof row === 'object') {
-        transcripts[key as keyof typeof transcripts] = {
-          ...row,
-          speakerMap: nextMap as TranscriptData['speakerMap'],
-        };
+      if (!row || typeof row !== 'object') continue;
+      if (key === availableViewLang) {
+        transcripts[key as keyof typeof transcripts] = nextTx;
+        continue;
       }
+      const rawSegments = row.segments ?? [];
+      const siblingSegments =
+        rawSegments.length === next.segments.length
+          ? rawSegments.map((seg, idx) => ({
+              ...seg,
+              speaker: next.segments[idx]?.speaker ?? seg.speaker,
+            }))
+          : rawSegments;
+      transcripts[key as keyof typeof transcripts] = applySpeakerMapToTranscript(
+        row,
+        next.speakerMap,
+        { segments: siblingSegments, speakers: next.speakers },
+      );
     }
     if (availableViewLang && availableViewLang !== 'auto') {
       transcripts[availableViewLang] = nextTx;
@@ -407,6 +385,7 @@ export function MeetingStudioDrawer({
       );
       if (!mountedRef.current) return;
       setLiveOverride({ key: propKey, model: updated });
+      setSpeakersModalOpen(false);
       notifySql('meetings');
       toast('Speakers updated', 'success');
       onChanged?.();
@@ -799,7 +778,7 @@ export function MeetingStudioDrawer({
                       size="sm"
                       variant="outline"
                       disabled={Boolean(busyMsg)}
-                      onClick={() => void handleManageSpeakers()}
+                      onClick={() => openManageSpeakers()}
                     >
                       Manage speakers
                     </Button>
@@ -826,7 +805,7 @@ export function MeetingStudioDrawer({
                   segments={shownTranscript.segments}
                   speakerMap={(shownTranscript.speakerMap ?? {}) as SpeakerMap}
                   currentUserId={user?.uid}
-                  onSpeakerClick={canEdit ? () => void handleManageSpeakers() : undefined}
+                  onSpeakerClick={canEdit ? (speakerId) => openManageSpeakers(speakerId) : undefined}
                 />
               ) : (
                 <pre className="whitespace-pre-wrap rounded-xl border border-[var(--border-subtle)] p-4 text-sm">
@@ -891,6 +870,21 @@ export function MeetingStudioDrawer({
         confirmLabel="Delete session"
         busy={deleting}
         onConfirm={handleDeleteConfirmed}
+      />
+
+      <ManageSpeakersModal
+        open={speakersModalOpen}
+        onClose={() => setSpeakersModalOpen(false)}
+        organizationId={activeMeeting.organizationId}
+        transcript={shownTranscript}
+        initialSpeakerId={selectedSpeakerId}
+        currentUser={
+          user?.uid
+            ? { uid: user.uid, name: user.displayName || user.email || 'Me' }
+            : null
+        }
+        saving={busyMsg === 'Saving speakers…'}
+        onSave={handleSaveSpeakers}
       />
     </>
   );

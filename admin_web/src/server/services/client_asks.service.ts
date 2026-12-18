@@ -98,6 +98,6 @@ export async function generateClientAsksForMeeting(
     meeting.projectName ? `Project: ${meeting.projectName}` : '',
     meeting.leadName ? `Client / lead: ${meeting.leadName}` : '',
   ].filter(Boolean).join('\n');
-  const cfg = await resolveServerAiConfigForUser(ctx.uid);
+  const cfg = await resolveServerAiConfigForUser(ctx.uid, { organizationId });
   return { clientAsks: await buildClientAsks({ organizationId, meetingId, uid: ctx.uid, cfg, transcript, context }) };
 }

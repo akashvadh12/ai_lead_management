@@ -472,7 +472,7 @@ function launch(state: ChunkJobState, meeting: MeetingDto): Promise<ChunkJobStat
   const existing = running.get(meeting.id);
   if (existing) return existing;
   const p = (async () => {
-    const cfg = await resolveServerAiConfigForUser(state.uid);
+    const cfg = await resolveServerAiConfigForUser(state.uid, { organizationId: meeting.organizationId });
     const project = state.analyze ? await loadProject(meeting).catch(() => null) : null;
     let sourcePromise: Promise<string> | null = null;
     const sourceFile = () => (sourcePromise ??= ensureSourceAudio(meeting));

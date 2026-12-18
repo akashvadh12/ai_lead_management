@@ -1,18 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { isPublicPath } from '@/lib/auth/public-paths';
+
 const SESSION_COOKIE_NAME = '__session';
-
-// /embed/auth signs the embedded editor in (Flutter WebView) before a session cookie exists.
-// /share/<token> is the read-only client view of a shared PDF.
-const PUBLIC_PATHS = ['/login', '/embed/auth', '/share'];
-
-function isPublicPath(pathname: string): boolean {
-  if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;
-  if (pathname.startsWith('/api/')) return true;
-  if (pathname.startsWith('/_next/')) return true;
-  if (/\.[a-zA-Z0-9]+$/.test(pathname)) return true;
-  return false;
-}
 
 /** `/documents/<id>?embed=1` is served by the chrome-less embedded editor (same URL). */
 function embedRewrite(req: NextRequest): URL | null {

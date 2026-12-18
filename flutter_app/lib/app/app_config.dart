@@ -47,7 +47,7 @@ class AppConfig {
   /// Base URL for the unified Next.js `/api/v1` backend.
   /// Override with `--dart-define=API_BASE_URL=https://...` when building.
   static const String apiBaseUrlOverride = String.fromEnvironment('API_BASE_URL');
-  static const String defaultApiBaseUrl = 'https://resiliencesoft-briefly-ai.vercel.app';
+  static const String defaultApiBaseUrl = 'https://brieflyai.resiliencesoft.com';
 
   static String resolvedApiBaseUrl({bool isAndroid = false}) {
     if (apiBaseUrlOverride.isNotEmpty) {

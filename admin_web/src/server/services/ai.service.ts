@@ -6,11 +6,12 @@ import { decryptSecret, encryptSecret, maskSecret } from '../crypto/secrets.ts';
 import { ensureUserProfileRow, gqlRead, gqlWrite } from '../firebase/admin.ts';
 import { ApiError } from '../http/errors.ts';
 import { scheduleRealtimeSignal } from '../realtime/signals.ts';
-import { buildMaskedAiSettings } from '../ai/mask.ts';
-import { getAiKeyUsage } from '../ai/key-usage.ts';
+import { buildMaskedAiSettings, type MaskedKeySource } from '../ai/mask.ts';
+import { getAiKeyUsageByOwners } from '../ai/key-usage.ts';
 import { decideOverviewRefresh, decideTranscriptRouting } from '../ai/gemini/decisions.ts';
-import { geminiKeyChain } from '../ai/gemini/client.ts';
+import { envGeminiKeys, geminiKeyChain } from '../ai/gemini/client.ts';
 import { splitKeyList } from '../ai/gemini/key-chain.ts';
+import { mergeOrgGeminiKeys, type OrgMemberKeyBundle } from '../ai/org-keys.ts';
 import { GEMINI_FAST_MODEL, normalizeGeminiModel } from '../../lib/ai/gemini-models.ts';
 import {
   analyzeTranscriptServer,
@@ -101,69 +102,224 @@ export const analyzeAiSchema = z.discriminatedUnion('task', [
   }),
   z.object({
     task: z.literal('project_overview'),
-    project: z.record(z.unknown()),
-    analyses: z.array(z.record(z.unknown())),
+    project: z.record(z.string(), z.unknown()),
+    analyses: z.array(z.record(z.string(), z.unknown())),
   }),
 ]);
+
+interface SecretKeyRow {
+  provider: string;
+  encryptedKey: string;
+  iv: string;
+  salt: string;
+  authTag: string;
+  keyVersion: number;
+  updatedAt: string;
+}
 
 interface SqlAiUserRow {
   userProfile: {
     aiProvider: string;
     aiTranscriptionModel: string;
     aiAnalysisModel: string;
+    activeOrganizationId?: string | null;
   } | null;
-  userSecretKeys: Array<{
-    provider: string;
-    encryptedKey: string;
-    iv: string;
-    salt: string;
-    authTag: string;
-    keyVersion: number;
-    updatedAt: string;
+  userSecretKeys: SecretKeyRow[];
+  organizationMembers?: Array<{
+    organizationId: string;
+    role: string;
+    joinedAt: string;
   }>;
+}
+
+interface SqlOrgKeysRow {
+  organization: {
+    id: string;
+    ownerUid: string;
+    organizationMembers_on_organization: Array<{
+      userUid: string;
+      role: string;
+      status: string;
+      joinedAt: string;
+      user: {
+        userSecretKeys_on_user: SecretKeyRow[];
+      } | null;
+    }>;
+  } | null;
 }
 
 async function loadProfileAndSecrets(uid: string): Promise<SqlAiUserRow> {
   return gqlRead<SqlAiUserRow>(
     `query ServerLoadAiProfile($uid: String!) {
       userProfile(key: { uid: $uid }) {
-        aiProvider aiTranscriptionModel aiAnalysisModel
+        aiProvider aiTranscriptionModel aiAnalysisModel activeOrganizationId
       }
       userSecretKeys(where: { userUid: { eq: $uid } }) {
         provider encryptedKey iv salt authTag keyVersion updatedAt
+      }
+      organizationMembers(where: { userUid: { eq: $uid }, status: { eq: "active" } }, limit: 5) {
+        organizationId role joinedAt
       }
     }`,
     { uid },
   );
 }
 
+async function loadOrgKeyBundles(
+  uid: string,
+  profileRes: SqlAiUserRow,
+  explicitOrgId?: string,
+): Promise<{ bundles: OrgMemberKeyBundle[]; activeMemberUids: string[]; latestOrgUpdatedAt?: string }> {
+  const orgId =
+    explicitOrgId ||
+    profileRes.userProfile?.activeOrganizationId ||
+    profileRes.organizationMembers?.[0]?.organizationId ||
+    '';
+
+  const personalRow = (profileRes.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
+  let personalKeys: string[] = [];
+  if (personalRow) {
+    try {
+      personalKeys = splitKeyList(decryptSecret(personalRow, uid));
+    } catch {
+      personalKeys = [];
+    }
+  }
+  const personalBundle: OrgMemberKeyBundle = {
+    uid,
+    role: 'member',
+    joinedAt: '',
+    keys: personalKeys,
+  };
+  if (!orgId) {
+    return { bundles: [personalBundle], activeMemberUids: [uid] };
+  }
+
+  let orgRes: SqlOrgKeysRow | null = null;
+  try {
+    orgRes = await gqlRead<SqlOrgKeysRow>(
+      `query ServerLoadOrgAiKeys($orgId: UUID!) {
+        organization(id: $orgId) {
+          id
+          ownerUid
+          organizationMembers_on_organization {
+            userUid
+            role
+            status
+            joinedAt
+            user {
+              userSecretKeys_on_user {
+                provider encryptedKey iv salt authTag keyVersion updatedAt
+              }
+            }
+          }
+        }
+      }`,
+      { orgId },
+    );
+  } catch {
+    return { bundles: [personalBundle], activeMemberUids: [uid] };
+  }
+
+  const org = orgRes?.organization;
+  if (!org) return { bundles: [personalBundle], activeMemberUids: [uid] };
+
+  const activeMembers = (org.organizationMembers_on_organization ?? []).filter((m) => m.status === 'active');
+  const activeMemberUids = Array.from(new Set([uid, ...activeMembers.map((m) => m.userUid).filter(Boolean)]));
+  const bundles: OrgMemberKeyBundle[] = [];
+  let latestOrgUpdatedAt: string | undefined;
+
+  for (const m of activeMembers) {
+    if (m.userUid === uid) {
+      bundles.push({
+        uid,
+        role: m.role,
+        isOwner: m.userUid === org.ownerUid,
+        joinedAt: m.joinedAt,
+        keys: personalKeys,
+      });
+      continue;
+    }
+    const row = (m.user?.userSecretKeys_on_user ?? []).find((r) => r.provider === 'gemini');
+    if (!row) continue;
+    try {
+      const keys = splitKeyList(decryptSecret(row, m.userUid));
+      if (!keys.length) continue;
+      bundles.push({
+        uid: m.userUid,
+        role: m.role,
+        isOwner: m.userUid === org.ownerUid,
+        joinedAt: m.joinedAt,
+        keys,
+      });
+      if (!latestOrgUpdatedAt || row.updatedAt > latestOrgUpdatedAt) {
+        latestOrgUpdatedAt = row.updatedAt;
+      }
+    } catch {
+      // Ignore unreadable member secret rows gracefully
+    }
+  }
+
+  if (!bundles.some((b) => b.uid === uid)) {
+    bundles.unshift(personalBundle);
+  }
+  return { bundles, activeMemberUids, latestOrgUpdatedAt };
+}
+
+async function resolveTargetUidsForOrgSignal(uid: string): Promise<string[]> {
+  try {
+    const profileRes = await loadProfileAndSecrets(uid);
+    const { activeMemberUids } = await loadOrgKeyBundles(uid, profileRes);
+    return activeMemberUids;
+  } catch {
+    return [uid];
+  }
+}
+
 export async function getAiSettingsMasked(ctx: AuthContext) {
   await ensureUserProfileRow(ctx.uid, { email: ctx.email, name: ctx.name });
   const res = await loadProfileAndSecrets(ctx.uid);
+  const personalRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
+  const { bundles, latestOrgUpdatedAt } = await loadOrgKeyBundles(ctx.uid, res);
+  const merged = mergeOrgGeminiKeys({
+    callerUid: ctx.uid,
+    bundles,
+    envKeys: [],
+  });
+
   const decrypted: Array<{
     provider: string;
     plaintext: string;
     keyVersion: number;
     updatedAt?: string;
+    source?: MaskedKeySource;
   }> = [];
 
-  for (const row of res.userSecretKeys ?? []) {
-    try {
-      decrypted.push({
-        provider: row.provider,
-        plaintext: decryptSecret(row, ctx.uid),
-        keyVersion: row.keyVersion,
-        updatedAt: row.updatedAt,
-      });
-    } catch {
-      // Ignore unreadable rows gracefully
-    }
-  }
-  if (!decrypted.some((row) => row.provider === 'gemini') && process.env.GEMINI_API_KEY?.trim()) {
+  if (merged.personalKeys.length > 0) {
     decrypted.push({
       provider: 'gemini',
-      plaintext: process.env.GEMINI_API_KEY.trim(),
+      plaintext: merged.personalKeys.join('\n'),
+      keyVersion: personalRow?.keyVersion ?? 1,
+      updatedAt: personalRow?.updatedAt,
+      source: 'personal',
+    });
+  }
+  if (merged.orgSharedKeys.length > 0) {
+    decrypted.push({
+      provider: 'gemini',
+      plaintext: merged.orgSharedKeys.join('\n'),
       keyVersion: 1,
+      updatedAt: latestOrgUpdatedAt,
+      source: 'organization',
+    });
+  }
+  const envBackup = envGeminiKeys();
+  if (merged.byokKeys.length === 0 && envBackup.length > 0) {
+    decrypted.push({
+      provider: 'gemini',
+      plaintext: envBackup.join('\n'),
+      keyVersion: 1,
+      source: 'server',
     });
   }
 
@@ -173,8 +329,8 @@ export async function getAiSettingsMasked(ctx: AuthContext) {
     analysisModel: normalizeGeminiModel(res.userProfile?.aiAnalysisModel || AI_PROVIDERS.gemini.defaultModel),
     decryptedKeys: decrypted,
   });
-  const savedKeys = splitKeyList(decrypted.find((row) => row.provider === 'gemini')?.plaintext);
-  masked.keys.gemini.keyUsage = await getAiKeyUsage(ctx.uid, savedKeys);
+  const displayKeys = merged.byokKeys.length > 0 ? merged.byokKeys : envBackup;
+  masked.keys.gemini.keyUsage = await getAiKeyUsageByOwners(displayKeys, merged.keyOwners, ctx.uid);
   return masked;
 }
 
@@ -260,8 +416,9 @@ export async function saveEncryptedProviderKey(
     },
   );
 
+  const targetUids = await resolveTargetUidsForOrgSignal(ctx.uid);
   scheduleRealtimeSignal({
-    targetUids: [ctx.uid],
+    targetUids,
     channels: ['profile'],
     entityType: 'profile',
     entityId: ctx.uid,
@@ -362,8 +519,9 @@ export async function deleteProviderKey(ctx: AuthContext, providerRaw: string) {
       { uid: ctx.uid, provider: 'gemini_usage_v1' },
     ).catch(() => undefined);
   }
+  const targetUids = await resolveTargetUidsForOrgSignal(ctx.uid);
   scheduleRealtimeSignal({
-    targetUids: [ctx.uid],
+    targetUids,
     channels: ['profile'],
     entityType: 'profile',
     entityId: ctx.uid,
@@ -375,30 +533,38 @@ export async function deleteProviderKey(ctx: AuthContext, providerRaw: string) {
 
 export async function resolveServerAiConfigForUser(
   uid: string,
-  overrides: { candidateApiKey?: string; model?: string } = {},
+  overrides: { candidateApiKey?: string; model?: string; organizationId?: string } = {},
 ): Promise<ResolvedAiExecutionConfig> {
   const res = await loadProfileAndSecrets(uid);
-  let savedUserKey = '';
+  const candidate = overrides.candidateApiKey?.trim() || '';
   const secretRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
-  if (secretRow && !overrides.candidateApiKey?.trim()) {
+  let personalDecryptFailed = false;
+  if (secretRow && !candidate) {
     try {
-      savedUserKey = decryptSecret(secretRow, uid);
+      decryptSecret(secretRow, uid);
     } catch {
-      // Fall back to the server key chain when the saved key cannot be decrypted.
-      if (geminiKeyChain('').length === 0) {
-        throw new ApiError(
-          409,
-          'CONFLICT',
-          'Your saved Gemini key can no longer be read on this server. Please open AI Settings and save your key again.',
-        );
-      }
+      personalDecryptFailed = true;
     }
   }
-  const userGeminiKeys = splitKeyList(savedUserKey);
-  const userKey = overrides.candidateApiKey?.trim() || savedUserKey;
-  // Gemini key chain (SkillMark-style): user key first, then every comma-separated
-  // GEMINI_API_KEY entry; calls fail over across keys on quota/key errors.
-  const geminiKeys = geminiKeyChain(userKey);
+
+  const { bundles } = await loadOrgKeyBundles(uid, res, overrides.organizationId);
+  const merged = mergeOrgGeminiKeys({
+    callerUid: uid,
+    bundles: candidate
+      ? [{ uid, role: 'member', keys: splitKeyList(candidate) }, ...bundles]
+      : bundles,
+    envKeys: envGeminiKeys(),
+  });
+
+  if (personalDecryptFailed && merged.keys.length === 0) {
+    throw new ApiError(
+      409,
+      'CONFLICT',
+      'Your saved Gemini key can no longer be read on this server. Please open AI Settings and save your key again.',
+    );
+  }
+
+  const geminiKeys = candidate ? geminiKeyChain(merged.keys.join('\n')) : merged.keys;
   const apiKey = geminiKeys[0] ?? '';
   if (!apiKey) {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Configure a Gemini API key in AI settings first.');
@@ -414,7 +580,8 @@ export async function resolveServerAiConfigForUser(
     ),
     geminiKeys,
     userUid: uid,
-    userGeminiKeys,
+    userGeminiKeys: merged.byokKeys,
+    keyOwners: merged.keyOwners,
   };
 }
 

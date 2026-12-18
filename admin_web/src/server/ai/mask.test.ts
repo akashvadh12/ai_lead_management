@@ -38,3 +38,27 @@ test('buildMaskedAiSettings masks multiple backup keys individually', () => {
   assert.equal(res.keys.gemini.masked, 'AIza••••1111');
   assert.deepEqual(res.keys.gemini.maskedList, ['AIza••••1111', 'AIza••••2222']);
 });
+
+test('buildMaskedAiSettings merges personal and organization-shared keys without exposing raw secrets', () => {
+  const personal = 'AIzaSyPersonalKey1111';
+  const orgOwner = 'AIzaSyOrgOwnerKey2222';
+  const res = buildMaskedAiSettings({
+    provider: 'gemini',
+    transcriptionModel: 'gemini-3.5-flash-lite',
+    analysisModel: 'gemini-3.8-flash',
+    decryptedKeys: [
+      { provider: 'gemini', plaintext: personal, keyVersion: 1, source: 'personal' },
+      { provider: 'gemini', plaintext: `${personal}\n${orgOwner}`, keyVersion: 1, source: 'organization' },
+    ],
+  });
+
+  const serialized = JSON.stringify(res);
+  assert.equal(serialized.includes(personal), false);
+  assert.equal(serialized.includes(orgOwner), false);
+  assert.equal(res.keys.gemini.configured, true);
+  assert.equal(res.keys.gemini.keyCount, 2);
+  assert.equal(res.keys.gemini.personalKeyCount, 1);
+  assert.equal(res.keys.gemini.sharedKeyCount, 1);
+  assert.deepEqual(res.keys.gemini.keySources, ['personal', 'organization']);
+  assert.deepEqual(res.keys.gemini.maskedList, ['AIza••••1111', 'AIza••••2222']);
+});

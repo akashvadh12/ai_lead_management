@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  applySpeakerMapToTranscript,
   normalizeTranscriptSpeakers,
   resolveSpeakerDisplayName,
   mergeSpeakers,
@@ -99,4 +100,24 @@ test('empty speakers → empty map', () => {
   const out = normalizeTranscriptSpeakers({ segments: [{ speaker: '', text: 'x' }] });
   assert.deepEqual(out.speakers, []);
   assert.deepEqual(out.speakerMap, {});
+});
+
+test('applySpeakerMapToTranscript updates fullText with resolved speaker names across translations', () => {
+  const updated = applySpeakerMapToTranscript(
+    {
+      language: 'hi',
+      speakers: ['spk_1', 'spk_2'],
+      segments: [
+        { start: '00:01', speaker: 'spk_1', text: 'Namaste' },
+        { start: '00:04', speaker: 'spk_2', text: 'Kaise ho' },
+      ],
+      fullText: '[00:01] spk_1: Namaste',
+    },
+    {
+      spk_1: { label: 'Speaker 1', displayName: 'Dewashish', type: 'user', refId: 'u1' },
+      spk_2: { label: 'Speaker 2', displayName: '', type: 'custom', refId: null },
+    },
+  );
+  assert.equal(updated.fullText, '[00:01] Dewashish: Namaste\n[00:04] Speaker 2: Kaise ho');
+  assert.equal(updated.speakerMap?.spk_1?.displayName, 'Dewashish');
 });

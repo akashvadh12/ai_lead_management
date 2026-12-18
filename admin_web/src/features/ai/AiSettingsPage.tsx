@@ -124,6 +124,9 @@ export function AiSettingsPage() {
 
   const keyMeta = settings.maskedKeys.gemini;
   const maskedKeys = keyMeta?.maskedList?.length ? keyMeta.maskedList : keyMeta?.masked ? [keyMeta.masked] : [];
+  const keySources = keyMeta?.keySources ?? [];
+  const personalKeyCount = keyMeta?.personalKeyCount ?? maskedKeys.filter((_, idx) => (keySources[idx] ?? 'personal') === 'personal').length;
+  const sharedKeyCount = keyMeta?.sharedKeyCount ?? maskedKeys.filter((_, idx) => keySources[idx] === 'organization').length;
   const configured = hasConfiguredApiKey(settings);
   const connectionLabel = testResult?.startsWith('Connected')
     ? 'Connection verified'
@@ -171,9 +174,10 @@ export function AiSettingsPage() {
 
   async function handleReorderKeys(fromIndex: number, toIndex: number) {
     if (fromIndex === toIndex) return;
+    if (fromIndex >= personalKeyCount || toIndex >= personalKeyCount) return;
     setMutatingKey(true);
     try {
-      const order = maskedKeys.map((_, index) => index);
+      const order = Array.from({ length: personalKeyCount }, (_, index) => index);
       const [moved] = order.splice(fromIndex, 1);
       order.splice(toIndex, 0, moved!);
       const synced = await reorderAiApiKeys('gemini', order);
@@ -284,20 +288,28 @@ export function AiSettingsPage() {
                 </div>
                 <div className="divide-y divide-[var(--border-subtle)]">
                   {maskedKeys.map((masked, index) => {
+                    const source = keySources[index] ?? 'personal';
+                    const isPersonal = source === 'personal';
+                    const isShared = source === 'organization';
+                    const isServer = source === 'server';
                     const usage = keyMeta?.keyUsage?.[index];
                     const status = usage?.status ?? 'unused';
                     const statusLabel = status === 'rate_limited' ? 'Rate limit reached' : status === 'used' ? 'Used' : 'Never used';
                     const statusColor = status === 'rate_limited' ? 'bg-red-500' : status === 'used' ? 'bg-amber-400' : 'bg-emerald-500';
                     const statusDate = usage?.lastUsedAt ? ` · Last used ${new Date(usage.lastUsedAt).toLocaleString()}` : '';
-                    return <div key={`${masked}-${index}`} draggable={!mutatingKey} onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(index)); setDraggingKeyIndex(index); }} onDragOver={(event) => { event.preventDefault(); setDropKeyIndex(index); }} onDragLeave={() => setDropKeyIndex((current) => current === index ? null : current)} onDrop={(event) => { event.preventDefault(); const from = Number(event.dataTransfer.getData('text/plain')); if (Number.isInteger(from)) void handleReorderKeys(from, index); setDropKeyIndex(null); }} onDragEnd={() => { setDraggingKeyIndex(null); setDropKeyIndex(null); }} className={`grid grid-cols-1 items-center gap-2 px-3 py-2.5 transition-colors sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-3 ${draggingKeyIndex === index ? 'bg-blue-50 opacity-50 dark:bg-blue-950/30' : dropKeyIndex === index ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-400 dark:bg-emerald-950/30' : 'hover:bg-[var(--bg-elevated)]/45'}`}>
+                    return <div key={`${masked}-${index}`} draggable={isPersonal && !mutatingKey} onDragStart={(event) => { if (!isPersonal) return; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(index)); setDraggingKeyIndex(index); }} onDragOver={(event) => { if (!isPersonal) return; event.preventDefault(); setDropKeyIndex(index); }} onDragLeave={() => setDropKeyIndex((current) => current === index ? null : current)} onDrop={(event) => { if (!isPersonal) return; event.preventDefault(); const from = Number(event.dataTransfer.getData('text/plain')); if (Number.isInteger(from)) void handleReorderKeys(from, index); setDropKeyIndex(null); }} onDragEnd={() => { setDraggingKeyIndex(null); setDropKeyIndex(null); }} className={`grid grid-cols-1 items-center gap-2 px-3 py-2.5 transition-colors sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-3 ${draggingKeyIndex === index ? 'bg-blue-50 opacity-50 dark:bg-blue-950/30' : dropKeyIndex === index ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-400 dark:bg-emerald-950/30' : 'hover:bg-[var(--bg-elevated)]/45'}`}>
                       <span className="flex min-w-0 items-center gap-2">
-                        <button type="button" draggable={false} aria-label={`Drag to reorder key ${index + 1}`} title="Drag this row to reorder keys" className="cursor-grab touch-none text-[var(--text-muted)] active:cursor-grabbing"><GripVertical className="h-4 w-4" /></button>
+                        {isPersonal ? <button type="button" draggable={false} aria-label={`Drag to reorder key ${index + 1}`} title="Drag this row to reorder keys" className="cursor-grab touch-none text-[var(--text-muted)] active:cursor-grabbing"><GripVertical className="h-4 w-4" /></button> : <span className="w-4 shrink-0" />}
                         <span className="min-w-0 truncate font-mono text-xs text-[var(--text-primary)]">{masked}</span>
                         <span role="img" aria-label={statusLabel} title={`${statusLabel}${statusDate}`} className={`h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white dark:ring-slate-900 ${statusColor}`} />
                       </span>
-                      <Badge tone={index === 0 ? 'success' : 'neutral'}>{index === 0 ? 'Primary' : `Backup ${index}`}</Badge>
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={index === 0 ? 'success' : 'neutral'}>{index === 0 ? 'Primary' : `Backup ${index}`}</Badge>
+                        {isShared && <Badge tone="brand">Org shared</Badge>}
+                        {isServer && <Badge tone="neutral">Server backup</Badge>}
+                      </span>
                       <span className="flex items-center justify-end gap-1">
-                        <Button type="button" size="icon" variant="ghost" disabled={mutatingKey} aria-label={`Remove ${index === 0 ? 'primary' : `backup ${index}`} Gemini API key`} onClick={() => maskedKeys.length === 1 ? setConfirmClearKey(true) : void handleRemoveKeyAt(index)} title="Remove key"><Trash2 className="h-4 w-4 text-red-500" /></Button>
+                        {isPersonal ? <Button type="button" size="icon" variant="ghost" disabled={mutatingKey} aria-label={`Remove ${index === 0 ? 'primary' : `backup ${index}`} Gemini API key`} onClick={() => personalKeyCount === 1 ? setConfirmClearKey(true) : void handleRemoveKeyAt(index)} title="Remove key"><Trash2 className="h-4 w-4 text-red-500" /></Button> : <span className="text-[11px] text-[var(--text-muted)]">{isShared ? 'Shared in org' : 'Env backup'}</span>}
                       </span>
                     </div>;
                   })}
@@ -314,9 +326,9 @@ export function AiSettingsPage() {
                     <button type="button" aria-label={showKey ? 'Hide API key' : 'Show API key'} onClick={() => setShowKey((value) => !value)} className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]">{showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
                   </div>
                   <Button type="button" variant="solid" disabled={!keyDraft.trim() || mutatingKey} onClick={() => void handleAddKey()}><Plus className="h-4 w-4" />{mutatingKey ? 'Adding…' : 'Add key'}</Button>
-                  {maskedKeys.length > 0 && <Button type="button" variant="ghost" disabled={mutatingKey} onClick={() => setConfirmClearKey(true)}>Remove all</Button>}
+                  {personalKeyCount > 0 && <Button type="button" variant="ghost" disabled={mutatingKey} onClick={() => setConfirmClearKey(true)}>Remove my keys</Button>}
                 </div>
-                <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">Keys stay on the server and never return to the browser in full. Add backup keys to keep AI tasks available if a key reaches its quota.</p>
+                <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">Keys added here are encrypted on the server and automatically shared across your active organization so every team member can transcribe and analyze meetings.{sharedKeyCount > 0 && personalKeyCount === 0 ? ' Your workspace is currently using organization-shared keys; add your own key anytime as a primary or backup.' : ''}</p>
               </div>
               {maskedKeys.length > 1 && <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-medium text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"><CheckCircle2 className="h-3 w-3" />Automatic failover ready across {maskedKeys.length} keys</div>}
             </CardContent>

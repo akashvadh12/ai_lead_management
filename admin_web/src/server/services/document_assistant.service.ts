@@ -156,7 +156,7 @@ export async function chatWithDocumentAssistant(ctx: AuthContext, orgId: string,
   const projectId = await resolveProjectId(orgId, record);
   const memory = projectId ? await loadMemory(orgId, projectId) : EMPTY_MEMORY;
   const projectContext = await loadProjectContext(orgId, projectId);
-  const cfg = await resolveServerAiConfigForUser(ctx.uid);
+  const cfg = await resolveServerAiConfigForUser(ctx.uid, { organizationId: orgId });
   const trace = startAiTrace({ name: 'pdf.document.assistant', entityId: projectId ?? documentId, pipeline: 'document_chat', metadata: { orgId, documentId, projectId } });
   const blank = { message, title: record.doc.title, documentText: '', projectMemory: memory.summary, projectContext, toolCalls: [] as z.infer<typeof ToolCallSchema>[], toolResults: '', answer: null, keys: cfg.geminiKeys ?? [], model: cfg.analysisModel, trace };
   const compiled = new StateGraph(AssistantState)
@@ -224,7 +224,7 @@ export async function saveDocumentEditToMemory(ctx: AuthContext, orgId: string, 
   const projectId = await resolveProjectId(orgId, record);
   if (!projectId) throw new ApiError(400, 'VALIDATION_ERROR', 'This document is not linked to a project, so project memory is unavailable.');
   const memory = await loadMemory(orgId, projectId);
-  const cfg = await resolveServerAiConfigForUser(ctx.uid);
+  const cfg = await resolveServerAiConfigForUser(ctx.uid, { organizationId: orgId });
   const trace = startAiTrace({ name: 'pdf.document.memory_compaction', entityId: projectId, pipeline: 'document_chat', metadata: { orgId, documentId, savedRevision: body.savedRevision } });
   try {
     const { data } = await invokeLangChainJson({
@@ -280,7 +280,7 @@ export async function planDocumentEdit(ctx: AuthContext, orgId: string, document
   const projectId = await resolveProjectId(orgId, record);
   const memory = projectId ? await loadMemory(orgId, projectId) : EMPTY_MEMORY;
   const projectContext = await loadProjectContext(orgId, projectId);
-  const cfg = await resolveServerAiConfigForUser(ctx.uid);
+  const cfg = await resolveServerAiConfigForUser(ctx.uid, { organizationId: orgId });
   const trace = startAiTrace({ name: 'pdf.document.ai_edit', entityId: projectId ?? documentId, pipeline: 'document_chat', metadata: { orgId, documentId, projectId } });
   try {
     const { data } = await invokeLangChainJson({

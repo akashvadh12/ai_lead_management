@@ -48,6 +48,29 @@ export async function getAiKeyUsage(uid: string, keys: string[]): Promise<AiKeyU
   return [...new Set(keys.map((key) => key.trim()).filter(Boolean))].map((key) => stored[fingerprint(key)] ?? { status: 'unused' });
 }
 
+export async function getAiKeyUsageByOwners(
+  keys: string[],
+  keyOwners: Record<string, string>,
+  fallbackUid: string,
+): Promise<AiKeyUsage[]> {
+  const uniqueKeys = [...new Set(keys.map((key) => key.trim()).filter(Boolean))];
+  const uniqueUids = [...new Set(uniqueKeys.map((key) => keyOwners[key] || fallbackUid).filter(Boolean))];
+  const usageByUid = new Map<string, Record<string, AiKeyUsage>>();
+  await Promise.all(
+    uniqueUids.map(async (uid) => {
+      try {
+        usageByUid.set(uid, await readUsage(uid));
+      } catch {
+        usageByUid.set(uid, {});
+      }
+    }),
+  );
+  return uniqueKeys.map((key) => {
+    const owner = keyOwners[key] || fallbackUid;
+    return usageByUid.get(owner)?.[fingerprint(key)] ?? { status: 'unused' };
+  });
+}
+
 export async function recordAiKeyUsage(
   uid: string,
   events: Array<{ key: string; status: Exclude<AiKeyUsageStatus, 'unused'> }>,

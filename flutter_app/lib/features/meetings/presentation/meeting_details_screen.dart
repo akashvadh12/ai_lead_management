@@ -233,7 +233,6 @@ class _MeetingViewState extends State<_MeetingView> {
   Future<void> _transcribe(List<MeetingLanguage> languages, {bool onlyMissing = false}) async {
     final who = _who();
     final processor = context.read<MeetingProcessor>();
-    final repo = context.read<MeetingRepository>();
 
     if (onlyMissing) {
       try {
@@ -274,7 +273,6 @@ class _MeetingViewState extends State<_MeetingView> {
 
     setState(() => _retrying = AiProgress.preparing);
     try {
-      if (m.analysis == null) await repo.markProcessing(orgId: who.orgId, meetingId: m.id, uid: who.uid);
       final updated = await processor.transcribeMeeting(
         orgId: who.orgId,
         meetingId: m.id,
