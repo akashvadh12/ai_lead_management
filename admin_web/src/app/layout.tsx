@@ -43,7 +43,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             </AuthProvider>
           </ToastProvider>
         </ThemeProvider>
-        <SpeedInsights />
+        {process.env.VERCEL === '1' && <SpeedInsights />}
       </body>
     </html>
   );
