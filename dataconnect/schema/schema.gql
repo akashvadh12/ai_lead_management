@@ -33,6 +33,19 @@ type UserSecretKey @table(key: ["user", "provider"]) {
   updatedAt: Timestamp! @default(expr: "request.time")
 }
 
+"Organization-scoped encrypted AI provider API keys shared by all active members."
+type OrganizationSecretKey @table(key: ["organization", "provider"]) {
+  organization: Organization!
+  provider: String!
+  encryptedKey: String!
+  iv: String!
+  salt: String!
+  authTag: String!
+  keyVersion: Int! @default(value: 1)
+  updatedByUid: String
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
+
 type Organization
   @table(key: "id")
   @index(fields: ["ownerUid"])

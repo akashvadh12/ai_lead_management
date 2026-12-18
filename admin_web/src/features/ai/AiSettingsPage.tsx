@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  Activity, AlertCircle, Check, CheckCircle2, ChevronDown, CircleHelp, Eye, EyeOff, ExternalLink,
+  Activity, AlertCircle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, CircleHelp, Eye, EyeOff, ExternalLink,
   GripVertical, KeyRound, Plus, RefreshCw, RotateCcw, Save, ShieldCheck, Sparkles, Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
+import { useOrg } from '@/features/organizations/useOrg';
 import { fetchProviderModels, testAiConnection } from '@/lib/ai/client';
 import {
   addAiBackupKey,
@@ -102,6 +103,7 @@ function ModelPicker({ id, label, value, options, onChange }: {
 
 export function AiSettingsPage() {
   const { toast } = useToast();
+  const { activeOrgId } = useOrg();
   const [settings, setSettings] = useState<MaskedAiSettings>(() => loadAiSettings());
   const [keyDraft, setKeyDraft] = useState('');
   const [showKey, setShowKey] = useState(false);
@@ -118,15 +120,14 @@ export function AiSettingsPage() {
 
   useEffect(() => {
     let mounted = true;
-    void syncAiSettingsFromSql().then((synced) => { if (mounted) setSettings(synced); });
+    void syncAiSettingsFromSql(activeOrgId).then((synced) => { if (mounted) setSettings(synced); });
     return () => { mounted = false; };
-  }, []);
+  }, [activeOrgId]);
 
   const keyMeta = settings.maskedKeys.gemini;
   const maskedKeys = keyMeta?.maskedList?.length ? keyMeta.maskedList : keyMeta?.masked ? [keyMeta.masked] : [];
   const keySources = keyMeta?.keySources ?? [];
-  const personalKeyCount = keyMeta?.personalKeyCount ?? maskedKeys.filter((_, idx) => (keySources[idx] ?? 'personal') === 'personal').length;
-  const sharedKeyCount = keyMeta?.sharedKeyCount ?? maskedKeys.filter((_, idx) => keySources[idx] === 'organization').length;
+  const manageableKeyCount = keyMeta?.manageableKeyCount ?? maskedKeys.filter((_, idx) => (keySources[idx] ?? 'personal') !== 'server').length;
   const configured = hasConfiguredApiKey(settings);
   const connectionLabel = testResult?.startsWith('Connected')
     ? 'Connection verified'
@@ -138,7 +139,7 @@ export function AiSettingsPage() {
     e.preventDefault();
     setSaving(true);
     try {
-      const synced = await saveAiSettings(settings, keyDraft);
+      const synced = await saveAiSettings(settings, keyDraft, activeOrgId);
       setSettings(synced);
       setKeyDraft('');
       toast('Gemini settings saved securely', 'success');
@@ -152,10 +153,10 @@ export function AiSettingsPage() {
     if (!clean) return;
     setMutatingKey(true);
     try {
-      const synced = await addAiBackupKey('gemini', clean);
+      const synced = await addAiBackupKey('gemini', clean, activeOrgId);
       setSettings(synced);
       setKeyDraft('');
-      toast(configured ? 'Backup Gemini API key added' : 'Primary Gemini API key saved', 'success');
+      toast(configured ? 'Backup Gemini API key added for organization' : 'Primary Gemini API key saved for organization', 'success');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not add Gemini API key', 'error');
     } finally { setMutatingKey(false); }
@@ -164,7 +165,7 @@ export function AiSettingsPage() {
   async function handleRemoveKeyAt(index: number) {
     setMutatingKey(true);
     try {
-      const synced = await removeAiApiKeyAt('gemini', index);
+      const synced = await removeAiApiKeyAt('gemini', index, activeOrgId);
       setSettings(synced); setTestResult(null);
       toast('Gemini API key removed', 'info');
     } catch (err) {
@@ -174,13 +175,13 @@ export function AiSettingsPage() {
 
   async function handleReorderKeys(fromIndex: number, toIndex: number) {
     if (fromIndex === toIndex) return;
-    if (fromIndex >= personalKeyCount || toIndex >= personalKeyCount) return;
+    if (fromIndex < 0 || toIndex < 0 || fromIndex >= manageableKeyCount || toIndex >= manageableKeyCount) return;
     setMutatingKey(true);
     try {
-      const order = Array.from({ length: personalKeyCount }, (_, index) => index);
+      const order = Array.from({ length: manageableKeyCount }, (_, index) => index);
       const [moved] = order.splice(fromIndex, 1);
       order.splice(toIndex, 0, moved!);
-      const synced = await reorderAiApiKeys('gemini', order);
+      const synced = await reorderAiApiKeys('gemini', order, activeOrgId);
       setSettings(synced);
       toast('API key order updated', 'success');
     } catch (err) {
@@ -192,7 +193,7 @@ export function AiSettingsPage() {
     setSyncing(true);
     try {
       const [synced, list] = await Promise.all([
-        syncAiSettingsFromSql(),
+        syncAiSettingsFromSql(activeOrgId),
         fetchProviderModels({ candidateApiKey: keyDraft.trim() || undefined }),
       ]);
       setSettings(synced); setModels(list);
@@ -212,7 +213,7 @@ export function AiSettingsPage() {
       const message = err instanceof Error ? err.message : 'Connection failed';
       setTestResult(`Error: ${message}`); toast(message, 'error');
     } finally {
-      const synced = await syncAiSettingsFromSql();
+      const synced = await syncAiSettingsFromSql(activeOrgId);
       setSettings(synced);
       setTesting(false);
     }
@@ -221,9 +222,9 @@ export function AiSettingsPage() {
   async function handleClearKey() {
     setClearingKey(true);
     try {
-      const synced = await deleteAiApiKey('gemini');
+      const synced = await deleteAiApiKey('gemini', activeOrgId);
       setSettings(synced); setKeyDraft(''); setTestResult(null); setConfirmClearKey(false);
-      toast('All Gemini API keys removed', 'info');
+      toast('All organization Gemini API keys removed', 'info');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not remove keys', 'error');
     } finally { setClearingKey(false); }
@@ -288,28 +289,33 @@ export function AiSettingsPage() {
                 </div>
                 <div className="divide-y divide-[var(--border-subtle)]">
                   {maskedKeys.map((masked, index) => {
-                    const source = keySources[index] ?? 'personal';
-                    const isPersonal = source === 'personal';
-                    const isShared = source === 'organization';
+                    const source = keySources[index] ?? 'organization';
                     const isServer = source === 'server';
+                    const isManageable = !isServer && index < manageableKeyCount;
                     const usage = keyMeta?.keyUsage?.[index];
                     const status = usage?.status ?? 'unused';
                     const statusLabel = status === 'rate_limited' ? 'Rate limit reached' : status === 'used' ? 'Used' : 'Never used';
                     const statusColor = status === 'rate_limited' ? 'bg-red-500' : status === 'used' ? 'bg-amber-400' : 'bg-emerald-500';
                     const statusDate = usage?.lastUsedAt ? ` · Last used ${new Date(usage.lastUsedAt).toLocaleString()}` : '';
-                    return <div key={`${masked}-${index}`} draggable={isPersonal && !mutatingKey} onDragStart={(event) => { if (!isPersonal) return; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(index)); setDraggingKeyIndex(index); }} onDragOver={(event) => { if (!isPersonal) return; event.preventDefault(); setDropKeyIndex(index); }} onDragLeave={() => setDropKeyIndex((current) => current === index ? null : current)} onDrop={(event) => { if (!isPersonal) return; event.preventDefault(); const from = Number(event.dataTransfer.getData('text/plain')); if (Number.isInteger(from)) void handleReorderKeys(from, index); setDropKeyIndex(null); }} onDragEnd={() => { setDraggingKeyIndex(null); setDropKeyIndex(null); }} className={`grid grid-cols-1 items-center gap-2 px-3 py-2.5 transition-colors sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-3 ${draggingKeyIndex === index ? 'bg-blue-50 opacity-50 dark:bg-blue-950/30' : dropKeyIndex === index ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-400 dark:bg-emerald-950/30' : 'hover:bg-[var(--bg-elevated)]/45'}`}>
+                    return <div key={`${masked}-${index}`} draggable={isManageable && !mutatingKey} onDragStart={(event) => { if (!isManageable) return; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(index)); setDraggingKeyIndex(index); }} onDragOver={(event) => { if (!isManageable) return; event.preventDefault(); setDropKeyIndex(index); }} onDragLeave={() => setDropKeyIndex((current) => current === index ? null : current)} onDrop={(event) => { if (!isManageable) return; event.preventDefault(); const from = Number(event.dataTransfer.getData('text/plain')); if (Number.isInteger(from)) void handleReorderKeys(from, index); setDropKeyIndex(null); }} onDragEnd={() => { setDraggingKeyIndex(null); setDropKeyIndex(null); }} className={`grid grid-cols-1 items-center gap-2 px-3 py-2.5 transition-colors sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-3 ${draggingKeyIndex === index ? 'bg-blue-50 opacity-50 dark:bg-blue-950/30' : dropKeyIndex === index ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-400 dark:bg-emerald-950/30' : 'hover:bg-[var(--bg-elevated)]/45'}`}>
                       <span className="flex min-w-0 items-center gap-2">
-                        {isPersonal ? <button type="button" draggable={false} aria-label={`Drag to reorder key ${index + 1}`} title="Drag this row to reorder keys" className="cursor-grab touch-none text-[var(--text-muted)] active:cursor-grabbing"><GripVertical className="h-4 w-4" /></button> : <span className="w-4 shrink-0" />}
+                        {isManageable ? <button type="button" draggable={false} aria-label={`Drag to reorder key ${index + 1}`} title="Drag this row to reorder keys" className="cursor-grab touch-none text-[var(--text-muted)] active:cursor-grabbing"><GripVertical className="h-4 w-4" /></button> : <span className="w-4 shrink-0" />}
                         <span className="min-w-0 truncate font-mono text-xs text-[var(--text-primary)]">{masked}</span>
                         <span role="img" aria-label={statusLabel} title={`${statusLabel}${statusDate}`} className={`h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white dark:ring-slate-900 ${statusColor}`} />
                       </span>
                       <span className="flex flex-wrap items-center gap-1.5">
                         <Badge tone={index === 0 ? 'success' : 'neutral'}>{index === 0 ? 'Primary' : `Backup ${index}`}</Badge>
-                        {isShared && <Badge tone="brand">Org shared</Badge>}
+                        {source === 'organization' && <Badge tone="brand">Organization</Badge>}
                         {isServer && <Badge tone="neutral">Server backup</Badge>}
                       </span>
                       <span className="flex items-center justify-end gap-1">
-                        {isPersonal ? <Button type="button" size="icon" variant="ghost" disabled={mutatingKey} aria-label={`Remove ${index === 0 ? 'primary' : `backup ${index}`} Gemini API key`} onClick={() => personalKeyCount === 1 ? setConfirmClearKey(true) : void handleRemoveKeyAt(index)} title="Remove key"><Trash2 className="h-4 w-4 text-red-500" /></Button> : <span className="text-[11px] text-[var(--text-muted)]">{isShared ? 'Shared in org' : 'Env backup'}</span>}
+                        {isManageable ? <>
+                          {manageableKeyCount > 1 && <>
+                            <Button type="button" size="icon" variant="ghost" disabled={mutatingKey || index === 0} aria-label={`Move key ${index + 1} up`} title="Move up" onClick={() => void handleReorderKeys(index, index - 1)}><ArrowUp className="h-3.5 w-3.5" /></Button>
+                            <Button type="button" size="icon" variant="ghost" disabled={mutatingKey || index >= manageableKeyCount - 1} aria-label={`Move key ${index + 1} down`} title="Move down" onClick={() => void handleReorderKeys(index, index + 1)}><ArrowDown className="h-3.5 w-3.5" /></Button>
+                          </>}
+                          <Button type="button" size="icon" variant="ghost" disabled={mutatingKey} aria-label={`Remove ${index === 0 ? 'primary' : `backup ${index}`} Gemini API key`} onClick={() => manageableKeyCount === 1 ? setConfirmClearKey(true) : void handleRemoveKeyAt(index)} title="Remove key"><Trash2 className="h-4 w-4 text-red-500" /></Button>
+                        </> : <span className="text-[11px] text-[var(--text-muted)]">Env backup</span>}
                       </span>
                     </div>;
                   })}
@@ -326,9 +332,9 @@ export function AiSettingsPage() {
                     <button type="button" aria-label={showKey ? 'Hide API key' : 'Show API key'} onClick={() => setShowKey((value) => !value)} className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]">{showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
                   </div>
                   <Button type="button" variant="solid" disabled={!keyDraft.trim() || mutatingKey} onClick={() => void handleAddKey()}><Plus className="h-4 w-4" />{mutatingKey ? 'Adding…' : 'Add key'}</Button>
-                  {personalKeyCount > 0 && <Button type="button" variant="ghost" disabled={mutatingKey} onClick={() => setConfirmClearKey(true)}>Remove my keys</Button>}
+                  {manageableKeyCount > 0 && <Button type="button" variant="ghost" disabled={mutatingKey} onClick={() => setConfirmClearKey(true)}>Remove all keys</Button>}
                 </div>
-                <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">Keys added here are encrypted on the server and automatically shared across your active organization so every team member can transcribe and analyze meetings.{sharedKeyCount > 0 && personalKeyCount === 0 ? ' Your workspace is currently using organization-shared keys; add your own key anytime as a primary or backup.' : ''}</p>
+                <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">Keys added here are encrypted on the server and saved to your active organization so every member on web and mobile can use, add, and reorder them.</p>
               </div>
               {maskedKeys.length > 1 && <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-medium text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"><CheckCircle2 className="h-3 w-3" />Automatic failover ready across {maskedKeys.length} keys</div>}
             </CardContent>

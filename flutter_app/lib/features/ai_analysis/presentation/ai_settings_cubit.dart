@@ -11,6 +11,7 @@ class AiSettingsState extends Equatable {
     this.settings = const AiSettings(),
     this.activeKey = const ActiveAiKey.none(),
     this.loaded = false,
+    this.mutatingKey = false,
     this.models = const [],
     this.loadingModels = false,
     this.modelsError,
@@ -24,6 +25,7 @@ class AiSettingsState extends Equatable {
   final AiSettings settings;
   final ActiveAiKey activeKey;
   final bool loaded;
+  final bool mutatingKey;
   final List<AiModelInfo> models;
   final bool loadingModels;
   final String? modelsError;
@@ -46,6 +48,7 @@ class AiSettingsState extends Equatable {
     AiSettings? settings,
     ActiveAiKey? activeKey,
     bool? loaded,
+    bool? mutatingKey,
     List<AiModelInfo>? models,
     List<AiModelInfo>? speechModels,
     List<AiModelInfo>? geminiModels,
@@ -64,6 +67,7 @@ class AiSettingsState extends Equatable {
         settings: settings ?? this.settings,
         activeKey: activeKey ?? this.activeKey,
         loaded: loaded ?? this.loaded,
+        mutatingKey: mutatingKey ?? this.mutatingKey,
         models: models ?? this.models,
         loadingModels: loadingModels ?? this.loadingModels,
         modelsError: modelsError != null ? modelsError() : this.modelsError,
@@ -75,7 +79,7 @@ class AiSettingsState extends Equatable {
       );
 
   @override
-  List<Object?> get props => [settings, activeKey, loaded, models, loadingModels, modelsError, testingModels, autoSelectedAnalysis, autoSelectedSpeech, modelTests, geminiSpeechTests];
+  List<Object?> get props => [settings, activeKey, loaded, mutatingKey, models, loadingModels, modelsError, testingModels, autoSelectedAnalysis, autoSelectedSpeech, modelTests, geminiSpeechTests];
 }
 
 class AiSettingsCubit extends Cubit<AiSettingsState> {
@@ -130,19 +134,66 @@ class AiSettingsCubit extends Cubit<AiSettingsState> {
   Future<String> saveGeminiKey(String key) async {
     final value = key.trim();
     if (value.isEmpty) throw const AppException('Enter a Gemini API key.');
-    final result = await _service.testConnection(apiKey: value);
-    await _repository.saveUserKey(AiProvider.gemini, value);
-    final next = state.settings.copyWith(
-      analysisModel: result.modelId.isEmpty ? state.settings.analysisModel : result.modelId,
-    );
-    await _repository.saveSettings(next);
-    await load();
-    return 'Gemini API key saved securely. ${result.message}';
+    emit(state.copyWith(mutatingKey: true));
+    try {
+      final result = await _service.testConnection(apiKey: value);
+      await _repository.addUserKey(AiProvider.gemini, value);
+      final next = state.settings.copyWith(
+        analysisModel: result.modelId.isEmpty ? state.settings.analysisModel : result.modelId,
+      );
+      await _repository.saveSettings(next);
+      await load();
+      return 'Gemini API key added for your organization. ${result.message}';
+    } finally {
+      if (!isClosed) emit(state.copyWith(mutatingKey: false));
+    }
+  }
+
+  Future<void> removeKeyAt(int index) async {
+    emit(state.copyWith(mutatingKey: true));
+    try {
+      await _repository.removeUserKeyAt(AiProvider.gemini, index);
+      await load();
+    } finally {
+      if (!isClosed) emit(state.copyWith(mutatingKey: false));
+    }
+  }
+
+  Future<void> moveKeyUp(int index) async {
+    final count = state.activeKey.manageableKeyCount;
+    if (index <= 0 || index >= count) return;
+    await _reorderKeys(index, index - 1);
+  }
+
+  Future<void> moveKeyDown(int index) async {
+    final count = state.activeKey.manageableKeyCount;
+    if (index < 0 || index >= count - 1) return;
+    await _reorderKeys(index, index + 1);
+  }
+
+  Future<void> _reorderKeys(int fromIndex, int toIndex) async {
+    final count = state.activeKey.manageableKeyCount;
+    if (fromIndex == toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= count || toIndex >= count) return;
+    emit(state.copyWith(mutatingKey: true));
+    try {
+      final order = List<int>.generate(count, (i) => i);
+      final moved = order.removeAt(fromIndex);
+      order.insert(toIndex, moved);
+      await _repository.reorderUserKeys(AiProvider.gemini, order);
+      await load();
+    } finally {
+      if (!isClosed) emit(state.copyWith(mutatingKey: false));
+    }
   }
 
   Future<void> removeUserKey() async {
-    await _repository.removeUserKey(AiProvider.gemini);
-    if (!isClosed) emit(state.copyWith(activeKey: const ActiveAiKey.none(), models: const []));
+    emit(state.copyWith(mutatingKey: true));
+    try {
+      await _repository.removeUserKey(AiProvider.gemini);
+      if (!isClosed) emit(state.copyWith(activeKey: const ActiveAiKey.none(), models: const []));
+    } finally {
+      if (!isClosed) emit(state.copyWith(mutatingKey: false));
+    }
   }
 
   Future<String> testConnection() async => (await _service.testConnection()).message;

@@ -28,19 +28,53 @@ enum AiKeySource {
 }
 
 class ActiveAiKey extends Equatable {
-  const ActiveAiKey({required this.key, required this.source, this.maskedOverride});
-  const ActiveAiKey.none() : key = '', source = AiKeySource.none, maskedOverride = null;
-  const ActiveAiKey.configuredMasked({required String masked, this.source = AiKeySource.user})
-      : key = '', maskedOverride = masked;
+  const ActiveAiKey({
+    required this.key,
+    required this.source,
+    this.maskedOverride,
+    this.maskedKeys = const [],
+    this.manageableKeyCount = 0,
+    this.organizationId,
+  });
+
+  const ActiveAiKey.none()
+      : key = '',
+        source = AiKeySource.none,
+        maskedOverride = null,
+        maskedKeys = const [],
+        manageableKeyCount = 0,
+        organizationId = null;
+
+  ActiveAiKey.configuredMasked({
+    required String masked,
+    List<String>? maskedKeys,
+    int? manageableKeyCount,
+    this.organizationId,
+    this.source = AiKeySource.user,
+  })  : key = '',
+        maskedOverride = masked,
+        maskedKeys = maskedKeys != null && maskedKeys.isNotEmpty
+            ? List<String>.unmodifiable(maskedKeys)
+            : (masked.isNotEmpty ? [masked] : const []),
+        manageableKeyCount = manageableKeyCount ??
+            (maskedKeys != null && maskedKeys.isNotEmpty
+                ? maskedKeys.length
+                : (masked.isNotEmpty ? 1 : 0));
 
   final String key;
   final AiKeySource source;
   final String? maskedOverride;
-  bool get isConfigured => maskedOverride != null && maskedOverride!.isNotEmpty;
-  String get masked => maskedOverride ?? '';
+  final List<String> maskedKeys;
+  final int manageableKeyCount;
+  final String? organizationId;
+
+  bool get isConfigured =>
+      maskedKeys.isNotEmpty || (maskedOverride != null && maskedOverride!.isNotEmpty);
+  String get masked => maskedOverride ?? (maskedKeys.isNotEmpty ? maskedKeys.first : '');
+  int get keyCount => maskedKeys.isNotEmpty ? maskedKeys.length : (isConfigured ? 1 : 0);
 
   @override
-  List<Object?> get props => [key, source, maskedOverride];
+  List<Object?> get props => [key, source, maskedOverride, maskedKeys, manageableKeyCount, organizationId];
 }
 
 class AiSettings extends Equatable {

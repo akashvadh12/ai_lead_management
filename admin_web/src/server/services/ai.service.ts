@@ -34,25 +34,32 @@ export const updateAiSettingsSchema = z.object({
 
 const MAX_USER_GEMINI_KEYS = 10;
 
+const optionalOrgId = z.string().trim().max(120).optional();
+
 export const saveProviderKeySchema = z.union([
   z.object({
     action: z.literal('add'),
     apiKey: z.string().trim().min(4).max(2000),
+    orgId: optionalOrgId,
   }),
   z.object({
     action: z.literal('remove'),
     index: z.number().int().min(0).max(MAX_USER_GEMINI_KEYS - 1),
+    orgId: optionalOrgId,
   }),
   z.object({
     action: z.literal('promote'),
     index: z.number().int().min(1).max(MAX_USER_GEMINI_KEYS - 1),
+    orgId: optionalOrgId,
   }),
   z.object({
     action: z.literal('reorder'),
     order: z.array(z.number().int().min(0).max(MAX_USER_GEMINI_KEYS - 1)).min(1).max(MAX_USER_GEMINI_KEYS),
+    orgId: optionalOrgId,
   }),
   z.object({
     apiKey: z.string().trim().min(4).max(2000),
+    orgId: optionalOrgId,
   }),
 ]);
 
@@ -266,26 +273,72 @@ async function loadOrgKeyBundles(
   return { bundles, activeMemberUids, latestOrgUpdatedAt };
 }
 
-async function resolveTargetUidsForOrgSignal(uid: string): Promise<string[]> {
+async function resolveTargetOrgId(
+  uid: string,
+  profileRes: SqlAiUserRow,
+  explicitOrgId?: string,
+): Promise<string> {
+  const requested = explicitOrgId?.trim() || '';
+  if (requested) {
+    const inLoaded = (profileRes.organizationMembers ?? []).some((m) => m.organizationId === requested);
+    if (inLoaded) return requested;
+    const memberRes = await gqlRead<{
+      organizationMember: { status: string } | null;
+    }>(
+      `query ServerVerifyOrgMemberForAiKeys($orgId: UUID!, $uid: String!) {
+        organizationMember(key: { organizationId: $orgId, userUid: $uid }) {
+          status
+        }
+      }`,
+      { orgId: requested, uid },
+    ).catch(() => null);
+    if (memberRes?.organizationMember?.status !== 'active') {
+      throw new ApiError(403, 'FORBIDDEN', 'You do not have access to this organization.');
+    }
+    return requested;
+  }
+  return (
+    profileRes.userProfile?.activeOrganizationId ||
+    profileRes.organizationMembers?.[0]?.organizationId ||
+    ''
+  );
+}
+
+async function loadOrganizationSecretRow(
+  orgId: string,
+  provider: string,
+): Promise<SecretKeyRow | null> {
+  if (!orgId) return null;
+  try {
+    const res = await gqlRead<{ organizationSecretKey: SecretKeyRow | null }>(
+      `query ServerLoadOrganizationSecretKey($orgId: UUID!, $provider: String!) {
+        organizationSecretKey(key: { organizationId: $orgId, provider: $provider }) {
+          provider encryptedKey iv salt authTag keyVersion updatedAt
+        }
+      }`,
+      { orgId, provider },
+    );
+    return res.organizationSecretKey ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveTargetUidsForOrgSignal(uid: string, explicitOrgId?: string): Promise<string[]> {
   try {
     const profileRes = await loadProfileAndSecrets(uid);
-    const { activeMemberUids } = await loadOrgKeyBundles(uid, profileRes);
+    const orgId = await resolveTargetOrgId(uid, profileRes, explicitOrgId);
+    const { activeMemberUids } = await loadOrgKeyBundles(uid, profileRes, orgId || undefined);
     return activeMemberUids;
   } catch {
     return [uid];
   }
 }
 
-export async function getAiSettingsMasked(ctx: AuthContext) {
+export async function getAiSettingsMasked(ctx: AuthContext, explicitOrgId?: string) {
   await ensureUserProfileRow(ctx.uid, { email: ctx.email, name: ctx.name });
   const res = await loadProfileAndSecrets(ctx.uid);
-  const personalRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
-  const { bundles, latestOrgUpdatedAt } = await loadOrgKeyBundles(ctx.uid, res);
-  const merged = mergeOrgGeminiKeys({
-    callerUid: ctx.uid,
-    bundles,
-    envKeys: [],
-  });
+  const orgId = await resolveTargetOrgId(ctx.uid, res, explicitOrgId);
 
   const decrypted: Array<{
     provider: string;
@@ -295,32 +348,87 @@ export async function getAiSettingsMasked(ctx: AuthContext) {
     source?: MaskedKeySource;
   }> = [];
 
-  if (merged.personalKeys.length > 0) {
-    decrypted.push({
-      provider: 'gemini',
-      plaintext: merged.personalKeys.join('\n'),
-      keyVersion: personalRow?.keyVersion ?? 1,
-      updatedAt: personalRow?.updatedAt,
-      source: 'personal',
-    });
+  let displayKeys: string[] = [];
+  let keyOwners: Record<string, string> = {};
+  let manageableKeyCount = 0;
+
+  if (orgId) {
+    const orgSecretRow = await loadOrganizationSecretRow(orgId, 'gemini');
+    let orgKeys: string[] = [];
+    if (orgSecretRow) {
+      try {
+        orgKeys = splitKeyList(decryptSecret(orgSecretRow, orgId));
+      } catch {
+        orgKeys = [];
+      }
+    }
+
+    if (orgKeys.length > 0) {
+      decrypted.push({
+        provider: 'gemini',
+        plaintext: orgKeys.join('\n'),
+        keyVersion: orgSecretRow?.keyVersion ?? 1,
+        updatedAt: orgSecretRow?.updatedAt,
+        source: 'organization',
+      });
+      displayKeys = orgKeys;
+      keyOwners = Object.fromEntries(orgKeys.map((k) => [k, ctx.uid]));
+      manageableKeyCount = orgKeys.length;
+    } else {
+      // Legacy fallback: read per-user keys merged across org members until first org-level write.
+      const { bundles, latestOrgUpdatedAt } = await loadOrgKeyBundles(ctx.uid, res, orgId);
+      const merged = mergeOrgGeminiKeys({
+        callerUid: ctx.uid,
+        bundles,
+        envKeys: [],
+      });
+      if (merged.byokKeys.length > 0) {
+        const personalRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
+        decrypted.push({
+          provider: 'gemini',
+          plaintext: merged.byokKeys.join('\n'),
+          keyVersion: personalRow?.keyVersion ?? 1,
+          updatedAt: latestOrgUpdatedAt ?? personalRow?.updatedAt,
+          source: 'organization',
+        });
+        displayKeys = merged.byokKeys;
+        keyOwners = merged.keyOwners;
+        manageableKeyCount = merged.byokKeys.length;
+      }
+    }
+  } else {
+    const personalRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
+    let personalKeys: string[] = [];
+    if (personalRow) {
+      try {
+        personalKeys = splitKeyList(decryptSecret(personalRow, ctx.uid));
+      } catch {
+        personalKeys = [];
+      }
+    }
+    if (personalKeys.length > 0) {
+      decrypted.push({
+        provider: 'gemini',
+        plaintext: personalKeys.join('\n'),
+        keyVersion: personalRow?.keyVersion ?? 1,
+        updatedAt: personalRow?.updatedAt,
+        source: 'personal',
+      });
+      displayKeys = personalKeys;
+      keyOwners = Object.fromEntries(personalKeys.map((k) => [k, ctx.uid]));
+      manageableKeyCount = personalKeys.length;
+    }
   }
-  if (merged.orgSharedKeys.length > 0) {
-    decrypted.push({
-      provider: 'gemini',
-      plaintext: merged.orgSharedKeys.join('\n'),
-      keyVersion: 1,
-      updatedAt: latestOrgUpdatedAt,
-      source: 'organization',
-    });
-  }
+
   const envBackup = envGeminiKeys();
-  if (merged.byokKeys.length === 0 && envBackup.length > 0) {
+  if (displayKeys.length === 0 && envBackup.length > 0) {
     decrypted.push({
       provider: 'gemini',
       plaintext: envBackup.join('\n'),
       keyVersion: 1,
       source: 'server',
     });
+    displayKeys = envBackup;
   }
 
   const masked = buildMaskedAiSettings({
@@ -329,14 +437,16 @@ export async function getAiSettingsMasked(ctx: AuthContext) {
     analysisModel: normalizeGeminiModel(res.userProfile?.aiAnalysisModel || AI_PROVIDERS.gemini.defaultModel),
     decryptedKeys: decrypted,
   });
-  const displayKeys = merged.byokKeys.length > 0 ? merged.byokKeys : envBackup;
-  masked.keys.gemini.keyUsage = await getAiKeyUsageByOwners(displayKeys, merged.keyOwners, ctx.uid);
+  if (orgId) masked.organizationId = orgId;
+  masked.keys.gemini.manageableKeyCount = manageableKeyCount;
+  masked.keys.gemini.keyUsage = await getAiKeyUsageByOwners(displayKeys, keyOwners, ctx.uid);
   return masked;
 }
 
 export async function updateAiSettingsPreferences(
   ctx: AuthContext,
   input: z.infer<typeof updateAiSettingsSchema>,
+  explicitOrgId?: string,
 ) {
   await ensureUserProfileRow(ctx.uid, { email: ctx.email, name: ctx.name });
   const vars: Record<string, unknown> = { uid: ctx.uid };
@@ -371,21 +481,71 @@ export async function updateAiSettingsPreferences(
     actorUid: ctx.uid,
     source: 'server',
   });
-  return getAiSettingsMasked(ctx);
+  return getAiSettingsMasked(ctx, explicitOrgId);
 }
 
 export async function saveEncryptedProviderKey(
   ctx: AuthContext,
   providerRaw: string,
   apiKey: string,
+  explicitOrgId?: string,
 ) {
   const provider = providerRaw.toLowerCase();
   if (provider !== 'gemini') {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Gemini is the only supported AI provider.');
   }
   await ensureUserProfileRow(ctx.uid, { email: ctx.email, name: ctx.name });
-  const encrypted = encryptSecret(apiKey, ctx.uid);
+  const profileRes = await loadProfileAndSecrets(ctx.uid);
+  const orgId = await resolveTargetOrgId(ctx.uid, profileRes, explicitOrgId);
 
+  if (orgId) {
+    const encrypted = encryptSecret(apiKey, orgId);
+    await gqlWrite(
+      `mutation ServerUpsertOrgSecret(
+        $organizationId: UUID!
+        $provider: String!
+        $encryptedKey: String!
+        $iv: String!
+        $salt: String!
+        $authTag: String!
+        $keyVersion: Int!
+        $updatedByUid: String
+      ) {
+        organizationSecretKey_upsert(
+          data: {
+            organizationId: $organizationId
+            provider: $provider
+            encryptedKey: $encryptedKey
+            iv: $iv
+            salt: $salt
+            authTag: $authTag
+            keyVersion: $keyVersion
+            updatedByUid: $updatedByUid
+            updatedAt_expr: "request.time"
+          }
+        )
+      }`,
+      {
+        organizationId: orgId,
+        provider,
+        ...encrypted,
+        updatedByUid: ctx.uid,
+      },
+    );
+
+    const targetUids = await resolveTargetUidsForOrgSignal(ctx.uid, orgId);
+    scheduleRealtimeSignal({
+      targetUids,
+      channels: ['profile'],
+      entityType: 'organization',
+      entityId: orgId,
+      actorUid: ctx.uid,
+      source: 'server',
+    });
+    return { provider, organizationId: orgId, configured: true, masked: maskSecret(apiKey), keyVersion: encrypted.keyVersion };
+  }
+
+  const encrypted = encryptSecret(apiKey, ctx.uid);
   await gqlWrite(
     `mutation ServerUpsertSecret(
       $userUid: String!
@@ -416,9 +576,8 @@ export async function saveEncryptedProviderKey(
     },
   );
 
-  const targetUids = await resolveTargetUidsForOrgSignal(ctx.uid);
   scheduleRealtimeSignal({
-    targetUids,
+    targetUids: [ctx.uid],
     channels: ['profile'],
     entityType: 'profile',
     entityId: ctx.uid,
@@ -432,6 +591,7 @@ export async function manageEncryptedProviderKeys(
   ctx: AuthContext,
   providerRaw: string,
   input: z.infer<typeof saveProviderKeySchema>,
+  explicitOrgId?: string,
 ) {
   const provider = providerRaw.toLowerCase();
   if (provider !== 'gemini') {
@@ -443,17 +603,35 @@ export async function manageEncryptedProviderKeys(
     if (!keys.length) {
       throw new ApiError(400, 'VALIDATION_ERROR', 'Provide at least one valid Gemini API key.');
     }
-    return saveEncryptedProviderKey(ctx, provider, keys.join('\n'));
+    return saveEncryptedProviderKey(ctx, provider, keys.join('\n'), explicitOrgId);
   }
 
   const res = await loadProfileAndSecrets(ctx.uid);
-  const existingRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
+  const orgId = await resolveTargetOrgId(ctx.uid, res, explicitOrgId);
+
   let existingKeys: string[] = [];
-  if (existingRow) {
-    try {
-      existingKeys = splitKeyList(decryptSecret(existingRow, ctx.uid));
-    } catch {
-      existingKeys = [];
+  if (orgId) {
+    const orgRow = await loadOrganizationSecretRow(orgId, 'gemini');
+    if (orgRow) {
+      try {
+        existingKeys = splitKeyList(decryptSecret(orgRow, orgId));
+      } catch {
+        existingKeys = [];
+      }
+    } else {
+      // Lazy migration: seed from legacy per-user org keys on first write.
+      const { bundles } = await loadOrgKeyBundles(ctx.uid, res, orgId);
+      const merged = mergeOrgGeminiKeys({ callerUid: ctx.uid, bundles, envKeys: [] });
+      existingKeys = merged.byokKeys;
+    }
+  } else {
+    const existingRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
+    if (existingRow) {
+      try {
+        existingKeys = splitKeyList(decryptSecret(existingRow, ctx.uid));
+      } catch {
+        existingKeys = [];
+      }
     }
   }
 
@@ -466,7 +644,7 @@ export async function manageEncryptedProviderKeys(
     if (merged.length > MAX_USER_GEMINI_KEYS) {
       throw new ApiError(400, 'VALIDATION_ERROR', `You can configure up to ${MAX_USER_GEMINI_KEYS} Gemini API keys.`);
     }
-    return saveEncryptedProviderKey(ctx, provider, merged.join('\n'));
+    return saveEncryptedProviderKey(ctx, provider, merged.join('\n'), orgId || undefined);
   }
 
   if (input.action === 'remove') {
@@ -475,9 +653,9 @@ export async function manageEncryptedProviderKeys(
     }
     const remaining = existingKeys.filter((_, idx) => idx !== input.index);
     if (remaining.length === 0) {
-      return deleteProviderKey(ctx, provider);
+      return deleteProviderKey(ctx, provider, orgId || undefined);
     }
-    return saveEncryptedProviderKey(ctx, provider, remaining.join('\n'));
+    return saveEncryptedProviderKey(ctx, provider, remaining.join('\n'), orgId || undefined);
   }
 
   if (input.action === 'promote') {
@@ -486,7 +664,7 @@ export async function manageEncryptedProviderKeys(
     }
     const selected = existingKeys[input.index]!;
     const reordered = [selected, ...existingKeys.filter((_, idx) => idx !== input.index)];
-    return saveEncryptedProviderKey(ctx, provider, reordered.join('\n'));
+    return saveEncryptedProviderKey(ctx, provider, reordered.join('\n'), orgId || undefined);
   }
 
   if (input.action === 'reorder') {
@@ -494,23 +672,37 @@ export async function manageEncryptedProviderKeys(
     if (input.order.length !== existingKeys.length || sortedOrder.some((index, position) => index !== position)) {
       throw new ApiError(400, 'VALIDATION_ERROR', 'Key order must contain every configured key exactly once.');
     }
-    return saveEncryptedProviderKey(ctx, provider, input.order.map((index) => existingKeys[index]!).join('\n'));
+    return saveEncryptedProviderKey(ctx, provider, input.order.map((index) => existingKeys[index]!).join('\n'), orgId || undefined);
   }
 
   throw new ApiError(400, 'VALIDATION_ERROR', 'Unsupported key action.');
 }
 
-export async function deleteProviderKey(ctx: AuthContext, providerRaw: string) {
+export async function deleteProviderKey(ctx: AuthContext, providerRaw: string, explicitOrgId?: string) {
   const provider = providerRaw.toLowerCase();
   if (provider !== 'gemini') {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Gemini is the only supported AI provider.');
   }
+  const profileRes = await loadProfileAndSecrets(ctx.uid);
+  const orgId = await resolveTargetOrgId(ctx.uid, profileRes, explicitOrgId);
+
+  if (orgId) {
+    await gqlWrite(
+      `mutation ServerDeleteOrgSecret($organizationId: UUID!, $provider: String!) {
+        organizationSecretKey_delete(key: { organizationId: $organizationId, provider: $provider })
+      }`,
+      { organizationId: orgId, provider },
+    ).catch(() => undefined);
+  }
+
+  // Also clear caller's legacy personal row so delete is clean even before migration.
   await gqlWrite(
     `mutation ServerDeleteSecret($uid: String!, $provider: String!) {
       userSecretKey_delete(key: { userUid: $uid, provider: $provider })
     }`,
     { uid: ctx.uid, provider },
-  );
+  ).catch(() => undefined);
+
   if (provider === 'gemini') {
     await gqlWrite(
       `mutation DeleteAiKeyUsage($uid: String!, $provider: String!) {
@@ -519,16 +711,17 @@ export async function deleteProviderKey(ctx: AuthContext, providerRaw: string) {
       { uid: ctx.uid, provider: 'gemini_usage_v1' },
     ).catch(() => undefined);
   }
-  const targetUids = await resolveTargetUidsForOrgSignal(ctx.uid);
+
+  const targetUids = await resolveTargetUidsForOrgSignal(ctx.uid, orgId || undefined);
   scheduleRealtimeSignal({
     targetUids,
     channels: ['profile'],
-    entityType: 'profile',
-    entityId: ctx.uid,
+    entityType: orgId ? 'organization' : 'profile',
+    entityId: orgId || ctx.uid,
     actorUid: ctx.uid,
     source: 'server',
   });
-  return { provider, configured: false };
+  return { provider, ...(orgId ? { organizationId: orgId } : {}), configured: false };
 }
 
 export async function resolveServerAiConfigForUser(
@@ -537,26 +730,57 @@ export async function resolveServerAiConfigForUser(
 ): Promise<ResolvedAiExecutionConfig> {
   const res = await loadProfileAndSecrets(uid);
   const candidate = overrides.candidateApiKey?.trim() || '';
-  const secretRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
-  let personalDecryptFailed = false;
-  if (secretRow && !candidate) {
-    try {
-      decryptSecret(secretRow, uid);
-    } catch {
-      personalDecryptFailed = true;
+  const orgId =
+    overrides.organizationId ||
+    res.userProfile?.activeOrganizationId ||
+    res.organizationMembers?.[0]?.organizationId ||
+    '';
+
+  let orgKeys: string[] = [];
+  let decryptFailed = false;
+  if (orgId && !candidate) {
+    const orgRow = await loadOrganizationSecretRow(orgId, 'gemini');
+    if (orgRow) {
+      try {
+        orgKeys = splitKeyList(decryptSecret(orgRow, orgId));
+      } catch {
+        decryptFailed = true;
+      }
     }
   }
 
-  const { bundles } = await loadOrgKeyBundles(uid, res, overrides.organizationId);
-  const merged = mergeOrgGeminiKeys({
-    callerUid: uid,
-    bundles: candidate
-      ? [{ uid, role: 'member', keys: splitKeyList(candidate) }, ...bundles]
-      : bundles,
-    envKeys: envGeminiKeys(),
-  });
+  let geminiKeys: string[];
+  let byokKeys: string[];
+  let keyOwners: Record<string, string>;
 
-  if (personalDecryptFailed && merged.keys.length === 0) {
+  if (orgKeys.length > 0) {
+    const candidateKeys = candidate ? splitKeyList(candidate) : [];
+    byokKeys = Array.from(new Set([...candidateKeys, ...orgKeys]));
+    geminiKeys = Array.from(new Set([...byokKeys, ...envGeminiKeys()]));
+    keyOwners = Object.fromEntries(byokKeys.map((k) => [k, uid]));
+  } else {
+    const secretRow = (res.userSecretKeys ?? []).find((r) => r.provider === 'gemini');
+    if (secretRow && !candidate) {
+      try {
+        decryptSecret(secretRow, uid);
+      } catch {
+        decryptFailed = true;
+      }
+    }
+    const { bundles } = await loadOrgKeyBundles(uid, res, orgId || undefined);
+    const merged = mergeOrgGeminiKeys({
+      callerUid: uid,
+      bundles: candidate
+        ? [{ uid, role: 'member', keys: splitKeyList(candidate) }, ...bundles]
+        : bundles,
+      envKeys: envGeminiKeys(),
+    });
+    byokKeys = merged.byokKeys;
+    geminiKeys = candidate ? geminiKeyChain(merged.keys.join('\n')) : merged.keys;
+    keyOwners = merged.keyOwners;
+  }
+
+  if (decryptFailed && geminiKeys.length === 0) {
     throw new ApiError(
       409,
       'CONFLICT',
@@ -564,7 +788,6 @@ export async function resolveServerAiConfigForUser(
     );
   }
 
-  const geminiKeys = candidate ? geminiKeyChain(merged.keys.join('\n')) : merged.keys;
   const apiKey = geminiKeys[0] ?? '';
   if (!apiKey) {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Configure a Gemini API key in AI settings first.');
@@ -580,8 +803,8 @@ export async function resolveServerAiConfigForUser(
     ),
     geminiKeys,
     userUid: uid,
-    userGeminiKeys: merged.byokKeys,
-    keyOwners: merged.keyOwners,
+    userGeminiKeys: byokKeys,
+    keyOwners,
   };
 }
 

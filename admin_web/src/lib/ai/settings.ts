@@ -8,6 +8,7 @@ export interface MaskedKeyMeta {
   keyCount?: number;
   personalKeyCount?: number;
   sharedKeyCount?: number;
+  manageableKeyCount?: number;
   keySources?: Array<'personal' | 'organization' | 'server'>;
   keyVersion: number;
   updatedAt?: string;
@@ -15,6 +16,7 @@ export interface MaskedKeyMeta {
 }
 
 export interface MaskedAiSettings extends AiSettingsState {
+  organizationId?: string;
   maskedKeys: Partial<Record<AiProviderKey, MaskedKeyMeta>>;
 }
 
@@ -38,18 +40,25 @@ export function clearAiSettingsCache(): void {
   cachedSettings = defaultAiSettings();
 }
 
-export async function syncAiSettingsFromSql(): Promise<MaskedAiSettings> {
+function orgQuery(orgId?: string | null): string {
+  const clean = orgId?.trim();
+  return clean ? `?orgId=${encodeURIComponent(clean)}` : '';
+}
+
+export async function syncAiSettingsFromSql(orgId?: string | null): Promise<MaskedAiSettings> {
   try {
     const res = await apiGet<{
       provider: AiProviderKey;
       transcriptionModel: string;
       analysisModel: string;
+      organizationId?: string;
       keys: Record<AiProviderKey, MaskedKeyMeta>;
-    }>('/ai/settings');
+    }>(`/ai/settings${orgQuery(orgId)}`);
     const provider = res.provider in AI_PROVIDERS ? res.provider : 'gemini';
     const meta = AI_PROVIDERS[provider];
     cachedSettings = {
       provider,
+      organizationId: res.organizationId,
       apiKeys: {},
       maskedKeys: res.keys ?? {},
       transcriptionModel: res.transcriptionModel || AI_PROVIDERS.gemini.transcriptionModel,
@@ -64,8 +73,9 @@ export async function syncAiSettingsFromSql(): Promise<MaskedAiSettings> {
 export async function saveAiSettings(
   next: AiSettingsState,
   candidateKey?: string,
+  orgId?: string | null,
 ): Promise<MaskedAiSettings> {
-  await apiPatch('/ai/settings', {
+  await apiPatch(`/ai/settings${orgQuery(orgId)}`, {
     provider: next.provider,
     transcriptionModel: next.transcriptionModel,
     analysisModel: next.analysisModel,
@@ -73,34 +83,34 @@ export async function saveAiSettings(
 
   const clean = candidateKey?.trim() || '';
   if (clean) {
-    await apiPut(`/ai/keys/${next.provider}`, { action: 'add', apiKey: clean });
+    await apiPut(`/ai/keys/${next.provider}${orgQuery(orgId)}`, { action: 'add', apiKey: clean });
   }
-  return syncAiSettingsFromSql();
+  return syncAiSettingsFromSql(orgId);
 }
 
-export async function addAiBackupKey(provider: AiProviderKey, apiKey: string): Promise<MaskedAiSettings> {
-  await apiPut(`/ai/keys/${provider}`, { action: 'add', apiKey: apiKey.trim() });
-  return syncAiSettingsFromSql();
+export async function addAiBackupKey(provider: AiProviderKey, apiKey: string, orgId?: string | null): Promise<MaskedAiSettings> {
+  await apiPut(`/ai/keys/${provider}${orgQuery(orgId)}`, { action: 'add', apiKey: apiKey.trim() });
+  return syncAiSettingsFromSql(orgId);
 }
 
-export async function removeAiApiKeyAt(provider: AiProviderKey, index: number): Promise<MaskedAiSettings> {
-  await apiPut(`/ai/keys/${provider}`, { action: 'remove', index });
-  return syncAiSettingsFromSql();
+export async function removeAiApiKeyAt(provider: AiProviderKey, index: number, orgId?: string | null): Promise<MaskedAiSettings> {
+  await apiPut(`/ai/keys/${provider}${orgQuery(orgId)}`, { action: 'remove', index });
+  return syncAiSettingsFromSql(orgId);
 }
 
-export async function promoteAiApiKey(provider: AiProviderKey, index: number): Promise<MaskedAiSettings> {
-  await apiPut(`/ai/keys/${provider}`, { action: 'promote', index });
-  return syncAiSettingsFromSql();
+export async function promoteAiApiKey(provider: AiProviderKey, index: number, orgId?: string | null): Promise<MaskedAiSettings> {
+  await apiPut(`/ai/keys/${provider}${orgQuery(orgId)}`, { action: 'promote', index });
+  return syncAiSettingsFromSql(orgId);
 }
 
-export async function reorderAiApiKeys(provider: AiProviderKey, order: number[]): Promise<MaskedAiSettings> {
-  await apiPut(`/ai/keys/${provider}`, { action: 'reorder', order });
-  return syncAiSettingsFromSql();
+export async function reorderAiApiKeys(provider: AiProviderKey, order: number[], orgId?: string | null): Promise<MaskedAiSettings> {
+  await apiPut(`/ai/keys/${provider}${orgQuery(orgId)}`, { action: 'reorder', order });
+  return syncAiSettingsFromSql(orgId);
 }
 
-export async function deleteAiApiKey(provider: AiProviderKey): Promise<MaskedAiSettings> {
-  await apiDelete(`/ai/keys/${provider}`);
-  return syncAiSettingsFromSql();
+export async function deleteAiApiKey(provider: AiProviderKey, orgId?: string | null): Promise<MaskedAiSettings> {
+  await apiDelete(`/ai/keys/${provider}${orgQuery(orgId)}`);
+  return syncAiSettingsFromSql(orgId);
 }
 
 export function hasConfiguredApiKey(settings: MaskedAiSettings, provider = settings.provider): boolean {

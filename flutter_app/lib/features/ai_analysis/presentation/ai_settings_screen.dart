@@ -58,9 +58,11 @@ class _AiSettingsView extends StatelessWidget {
                       Row(children: [
                         const IconBadge(icon: Icons.key_rounded, size: 40),
                         const SizedBox(width: 12),
-                        Expanded(child: Text('Gemini API key', style: theme.textTheme.titleMedium)),
+                        Expanded(child: Text('Organization Gemini keys', style: theme.textTheme.titleMedium)),
                         StatusChip(
-                          label: key.isConfigured ? 'Connected' : 'Not set',
+                          label: key.isConfigured
+                              ? '${key.keyCount} ${key.keyCount == 1 ? 'key' : 'keys'}'
+                              : 'Not set',
                           color: key.isConfigured ? AppPalette.success : AppPalette.warning,
                           icon: key.isConfigured ? Icons.check_circle_outline : Icons.error_outline,
                         ),
@@ -68,44 +70,67 @@ class _AiSettingsView extends StatelessWidget {
                       const SizedBox(height: 12),
                       Text(
                         key.isConfigured
-                            ? 'A Gemini key is configured for your account. It is stored securely on the server and shared by the Flutter app and web admin panel.'
-                            : 'Add a Gemini API key to enable transcription and meeting analysis across the Flutter app and web admin panel.',
+                            ? 'API keys are shared across your active organization and tried in priority order across web and mobile. Use arrows to move keys up or down.'
+                            : 'Add a Gemini API key for your active organization to enable transcription and analysis for all team members on web and mobile.',
                         style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                       ),
-                      if (key.isConfigured) ...[
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(AppRadius.sm),
-                          ),
-                          child: Row(children: [
-                            Icon(Icons.lock_outline_rounded, size: 18, color: theme.colorScheme.onSurfaceVariant),
-                            const SizedBox(width: 8),
-                            Text('Saved key', style: theme.textTheme.labelMedium),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                key.masked,
-                                textAlign: TextAlign.end,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontFamily: 'monospace',
-                                  fontFeatures: const [FontFeature.tabularFigures()],
-                                ),
+                      if (key.maskedKeys.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        Column(
+                          children: [
+                            for (var i = 0; i < key.maskedKeys.length; i++) ...[
+                              if (i > 0) const SizedBox(height: 8),
+                              _ApiKeyTile(
+                                index: i,
+                                masked: key.maskedKeys[i],
+                                totalManageable: key.manageableKeyCount,
+                                busy: state.mutatingKey,
+                                onMoveUp: i > 0 && i < key.manageableKeyCount
+                                    ? () => runGuarded(
+                                          context,
+                                          () => cubit.moveKeyUp(i),
+                                          successMessage: 'Moved key up',
+                                        )
+                                    : null,
+                                onMoveDown: i < key.manageableKeyCount - 1
+                                    ? () => runGuarded(
+                                          context,
+                                          () => cubit.moveKeyDown(i),
+                                          successMessage: 'Moved key down',
+                                        )
+                                    : null,
+                                onRemove: i < key.manageableKeyCount
+                                    ? () async {
+                                        final ok = await confirmDialog(
+                                          context,
+                                          title: 'Remove API key?',
+                                          message: key.manageableKeyCount == 1
+                                              ? 'Removing the last key will disable AI features for your organization until a new key is added.'
+                                              : 'Remove ${key.maskedKeys[i]} from your organization?',
+                                          confirmLabel: 'Remove',
+                                          destructive: true,
+                                        );
+                                        if (ok && context.mounted) {
+                                          await runGuarded(
+                                            context,
+                                            () => cubit.removeKeyAt(i),
+                                            successMessage: 'Gemini API key removed',
+                                          );
+                                        }
+                                      }
+                                    : null,
                               ),
-                            ),
-                          ]),
+                            ],
+                          ],
                         ),
                       ],
                       const SizedBox(height: 16),
                       AppButton(
                         key: const Key('gemini-key-button'),
                         variant: key.isConfigured ? AppButtonVariant.secondary : AppButtonVariant.primary,
-                        onPressed: () => _editKey(context),
-                        icon: key.isConfigured ? Icons.edit_outlined : Icons.add_rounded,
-                        label: key.isConfigured ? 'Replace API key' : 'Add API key',
+                        onPressed: state.mutatingKey ? null : () => _editKey(context),
+                        icon: Icons.add_rounded,
+                        label: key.isConfigured ? 'Add backup API key' : 'Add API key',
                       ),
                       if (key.isConfigured) ...[
                         const SizedBox(height: 12),
@@ -131,20 +156,22 @@ class _AiSettingsView extends StatelessWidget {
                                 foregroundColor: theme.colorScheme.error,
                                 side: BorderSide(color: theme.colorScheme.error.withValues(alpha: 0.5)),
                               ),
-                              onPressed: () async {
-                                final ok = await confirmDialog(
-                                  context,
-                                  title: 'Remove Gemini API key?',
-                                  message: 'Gemini features will stop working until another key is configured.',
-                                  confirmLabel: 'Remove',
-                                  destructive: true,
-                                );
-                                if (ok && context.mounted) {
-                                  await runGuarded(context, cubit.removeUserKey, successMessage: 'Gemini API key removed');
-                                }
-                              },
+                              onPressed: state.mutatingKey
+                                  ? null
+                                  : () async {
+                                      final ok = await confirmDialog(
+                                        context,
+                                        title: 'Remove all Gemini API keys?',
+                                        message: 'Gemini features will stop working for your organization until another key is configured.',
+                                        confirmLabel: 'Remove all',
+                                        destructive: true,
+                                      );
+                                      if (ok && context.mounted) {
+                                        await runGuarded(context, cubit.removeUserKey, successMessage: 'All Gemini API keys removed');
+                                      }
+                                    },
                               icon: const Icon(Icons.delete_outline, size: 20),
-                              label: const Text('Remove key'),
+                              label: const Text('Remove all'),
                             ),
                           ),
                         ]),
@@ -231,7 +258,7 @@ class _AiSettingsView extends StatelessWidget {
     final key = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Gemini API key'),
+        title: const Text('Add Gemini API key'),
         content: SizedBox(
           width: 420,
           child: Column(
@@ -239,7 +266,7 @@ class _AiSettingsView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Paste the key from Google AI Studio. It is saved on the server, never on this device.',
+                'Paste the key from Google AI Studio. It is encrypted on the server and shared with your active organization.',
                 style: Theme.of(dialogContext).textTheme.bodySmall,
               ),
               const SizedBox(height: 16),
@@ -261,7 +288,7 @@ class _AiSettingsView extends StatelessWidget {
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size(88, 40)),
             onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('Save key'),
+            child: const Text('Add key'),
           ),
         ],
       ),
@@ -276,5 +303,97 @@ class _AiSettingsView extends StatelessWidget {
     } catch (e) {
       if (context.mounted) showSnack(context, describeError(e), isError: true);
     }
+  }
+}
+
+class _ApiKeyTile extends StatelessWidget {
+  const _ApiKeyTile({
+    required this.index,
+    required this.masked,
+    required this.totalManageable,
+    required this.busy,
+    this.onMoveUp,
+    this.onMoveDown,
+    this.onRemove,
+  });
+
+  final int index;
+  final String masked;
+  final int totalManageable;
+  final bool busy;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isPrimary = index == 0;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        border: Border.all(
+          color: isPrimary
+              ? scheme.primary.withValues(alpha: 0.35)
+              : scheme.outlineVariant.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: isPrimary
+                  ? scheme.primary.withValues(alpha: 0.14)
+                  : scheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              isPrimary ? 'Primary' : 'Backup ${index + 1}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: isPrimary ? scheme.primary : scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              masked,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontFamily: 'monospace',
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          if (totalManageable > 1) ...[
+            IconButton(
+              tooltip: 'Move up',
+              visualDensity: VisualDensity.compact,
+              onPressed: busy ? null : onMoveUp,
+              icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+            ),
+            IconButton(
+              tooltip: 'Move down',
+              visualDensity: VisualDensity.compact,
+              onPressed: busy ? null : onMoveDown,
+              icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+            ),
+          ],
+          if (onRemove != null)
+            IconButton(
+              tooltip: 'Remove key',
+              visualDensity: VisualDensity.compact,
+              onPressed: busy ? null : onRemove,
+              icon: Icon(Icons.delete_outline_rounded, size: 18, color: scheme.error),
+            ),
+        ],
+      ),
+    );
   }
 }

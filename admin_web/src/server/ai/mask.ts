@@ -13,6 +13,7 @@ export interface MaskedProviderKeyInfo {
   keyCount: number;
   personalKeyCount?: number;
   sharedKeyCount?: number;
+  manageableKeyCount?: number;
   keySources?: MaskedKeySource[];
   keyVersion: number;
   updatedAt?: string;
@@ -23,6 +24,7 @@ export interface MaskedAiSettingsResponse {
   provider: AiProviderKey;
   transcriptionModel: string;
   analysisModel: string;
+  organizationId?: string;
   keys: Record<AiProviderKey, MaskedProviderKeyInfo>;
 }
 
