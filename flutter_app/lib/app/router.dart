@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../features/activity/presentation/activity_screen.dart';
 import '../features/ai_analysis/presentation/ai_settings_screen.dart';
 import '../features/ai_analysis/presentation/analysis_details_screen.dart';
+import '../features/app_version/presentation/app_version_screen.dart';
 import '../features/authentication/presentation/session_cubit.dart';
 import '../features/authentication/presentation/forgot_password_screen.dart';
 import '../features/authentication/presentation/login_screen.dart';
@@ -240,6 +241,11 @@ GoRouter createRouter({required SessionCubit session, required OrganizationCubit
                   path: 'ai',
                   parentNavigatorKey: rootKey,
                   builder: (_, _) => const AiSettingsScreen(),
+                ),
+                GoRoute(
+                  path: 'version',
+                  parentNavigatorKey: rootKey,
+                  builder: (_, _) => const AppVersionScreen(),
                 ),
               ],
             ),

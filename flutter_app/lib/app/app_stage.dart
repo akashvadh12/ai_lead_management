@@ -32,6 +32,7 @@ class AppRoutes {
   static const roles = '/profile/roles';
   static const activity = '/profile/activity';
   static const aiSettings = '/profile/ai';
+  static const appVersion = '/profile/version';
   static String newAiAnalysis(String leadId, String projectId) => startMeeting(leadId: leadId, projectId: projectId);
 
   /// Full-screen "start a meeting" flow (outside the tab shell).
