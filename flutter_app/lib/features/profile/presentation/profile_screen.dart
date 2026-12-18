@@ -11,6 +11,7 @@ import '../../../app/theme/theme_cubit.dart';
 import '../../../core/permissions/app_permissions.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/common.dart';
+import '../../app_version/data/app_version_service.dart';
 import '../../authentication/data/auth_repository.dart';
 import '../../authentication/presentation/session_cubit.dart';
 import '../../organizations/presentation/organization_cubit.dart';
@@ -115,6 +116,8 @@ class ProfileScreen extends StatelessWidget {
               label: const Text('Sign out'),
             ),
             const SizedBox(height: 16),
+            _AppVersionTile(onTap: () => context.push(AppRoutes.appVersion)),
+            const SizedBox(height: 12),
             Text(AppConfig.appName, textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
           ],
         ),
@@ -172,6 +175,59 @@ class ProfileScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _AppVersionTile extends StatelessWidget {
+  const _AppVersionTile({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final service = context.read<AppVersionService>();
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final hasUpdate = service.cachedInfo?.updateAvailable == true;
+
+    return FutureBuilder<String>(
+      future: service.getInstalledVersion(),
+      builder: (context, snapshot) {
+        final version = snapshot.data;
+        return AppListGroup(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.system_update_outlined, size: 22),
+              title: const Text('App version'),
+              subtitle: Text(version != null ? 'v$version' : 'Loading…'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hasUpdate)
+                    Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: scheme.primary.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        'Update',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  const Icon(Icons.chevron_right_rounded),
+                ],
+              ),
+              onTap: onTap,
+            ),
+          ],
+        );
+      },
     );
   }
 }

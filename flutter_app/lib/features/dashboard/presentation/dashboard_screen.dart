@@ -13,6 +13,8 @@ import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/fade_in_list.dart';
 import '../../../shared/widgets/scroll_padding.dart';
 import '../../../shared/widgets/state_views.dart';
+import '../../app_version/data/app_version_service.dart';
+import '../../app_version/presentation/update_available_dialog.dart';
 import '../../authentication/presentation/session_cubit.dart';
 import '../../meetings/data/meeting_repository.dart';
 import '../../meetings/domain/meeting.dart';
@@ -55,7 +57,7 @@ class _DashboardView extends StatefulWidget {
   State<_DashboardView> createState() => _DashboardViewState();
 }
 
-class _DashboardViewState extends State<_DashboardView> {
+class _DashboardViewState extends State<_DashboardView> with WidgetsBindingObserver {
   late Stream<DashboardStats> _statsStream;
   late Stream<List<Meeting>> _meetingsStream;
   _MeetingFilter _filter = _MeetingFilter.all;
@@ -63,7 +65,30 @@ class _DashboardViewState extends State<_DashboardView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initStreams();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkAppVersion());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkAppVersion();
+    }
+  }
+
+  Future<void> _checkAppVersion() async {
+    if (!mounted) return;
+    final service = context.read<AppVersionService>();
+    final info = await service.checkForUpdate();
+    if (!mounted || info == null || !info.updateAvailable) return;
+    await showUpdateAvailableDialog(context, info: info, service: service);
   }
 
   @override

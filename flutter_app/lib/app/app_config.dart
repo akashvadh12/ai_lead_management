@@ -44,6 +44,11 @@ class AppConfig {
   /// Page size used for list screens (leads, projects).
   static const int pageSize = 50;
 
+  /// Store URLs used when prompting users to update the mobile app.
+  static const String androidPlayStoreUrl =
+      'https://play.google.com/store/apps/details?id=com.resiliencesoft.briefly_ai';
+  static const String iosAppStoreUrl = String.fromEnvironment('IOS_APP_STORE_URL');
+
   /// Base URL for the unified Next.js `/api/v1` backend.
   /// Override with `--dart-define=API_BASE_URL=https://...` when building.
   static const String apiBaseUrlOverride = String.fromEnvironment('API_BASE_URL');

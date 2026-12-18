@@ -8,6 +8,7 @@ import '../../features/activity/data/activity_repository.dart';
 import '../../features/ai_analysis/data/ai_analysis_repository.dart';
 import '../../features/ai_analysis/data/ai_service.dart';
 import '../../features/ai_analysis/data/ai_settings_repository.dart';
+import '../../features/app_version/data/app_version_service.dart';
 import '../../features/authentication/data/auth_repository.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
 import '../../features/leads/data/lead_repository.dart';
@@ -38,6 +39,7 @@ class AppDependencies {
     required this.meetingAudio,
     required this.meetingStorage,
     required this.plans,
+    required this.appVersion,
     required this.api,
     this.realtimeSync,
   });
@@ -70,6 +72,7 @@ class AppDependencies {
       meetingAudio: MeetingAudioStore(),
       meetingStorage: MeetingStorageService(api),
       plans: PlanRepository(api),
+      appVersion: AppVersionService(api: api),
       realtimeSync: RealtimeSyncService(),
     );
   }
@@ -89,6 +92,7 @@ class AppDependencies {
   final MeetingAudioStore meetingAudio;
   final MeetingStorageService meetingStorage;
   final PlanRepository plans;
+  final AppVersionService appVersion;
   final RealtimeSyncService? realtimeSync;
 
   MeetingProcessor get meetingProcessor =>
@@ -111,6 +115,7 @@ class AppDependencies {
       RepositoryProvider.value(value: meetingAudio),
       RepositoryProvider.value(value: meetingStorage),
       RepositoryProvider.value(value: plans),
+      RepositoryProvider.value(value: appVersion),
       RepositoryProvider(create: (_) => meetingProcessor),
     ],
     child: child,
