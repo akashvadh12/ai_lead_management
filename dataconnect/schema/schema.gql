@@ -478,3 +478,20 @@ type PdfShareLink
   firstViewedAt: Timestamp
   lastViewedAt: Timestamp
 }
+
+"Mobile application release version and force-update rules managed by Superadmins."
+type MobileAppVersion
+  @table(key: "id")
+  @unique(fields: ["version"])
+  @index(fields: ["isActive", "createdAt"], order: [ASC, DESC]) {
+  id: UUID! @default(expr: "uuidV4()")
+  version: String!
+  androidEnabled: Boolean! @default(value: true)
+  iosEnabled: Boolean! @default(value: true)
+  releaseNotes: String! @default(value: "")
+  forceUpdate: Boolean! @default(value: false)
+  isActive: Boolean! @default(value: true)
+  createdBy: UserProfile
+  createdAt: Timestamp! @default(expr: "request.time")
+  updatedAt: Timestamp! @default(expr: "request.time")
+}
