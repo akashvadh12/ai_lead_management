@@ -22,6 +22,7 @@ import {
   Search,
   Settings,
   Shield,
+  Smartphone,
   Sun,
   Users,
   UserSquare2,
@@ -81,6 +82,7 @@ const SUPERADMIN_NAV: NavItem[] = [
   { to: '/admin/access', label: 'Access & Permissions', icon: Shield, group: 'governance' },
   { to: '/admin/recordings', label: 'Recordings', icon: AudioLines, group: 'governance' },
   { to: '/admin/activity', label: 'Audit Activity', icon: Activity, group: 'governance' },
+  { to: '/admin/versions', label: 'Mobile Versions', icon: Smartphone, group: 'governance' },
 ];
 
 type NotificationItem = Awaited<ReturnType<typeof brieflyApi.notifications>>['items'][number];
@@ -338,6 +340,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
       } else if (to === '/admin/activity') {
         prefetchApiGet('/superadmin/activity?limit=150');
         prefetchApiGet('/superadmin/organizations?limit=200');
+      } else if (to === '/admin/versions') {
+        prefetchApiGet('/superadmin/mobile-versions');
       } else if (activeOrgId) {
         if (to === '/') prefetchApiGet(`/organizations/${activeOrgId}/dashboard`);
         else if (to === '/projects') prefetchApiGet(`/organizations/${activeOrgId}/projects?limit=200`);
